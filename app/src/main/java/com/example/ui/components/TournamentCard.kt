@@ -439,15 +439,22 @@ fun RegistrationResultDialog(
         },
         title = {
             Text(
-                text = if (isSuccess) "Registration Simulated" else "Registration Failed",
+                text = if (isSuccess) "Registration Confirmed" else "Registration Failed",
                 style = MaterialTheme.typography.headlineSmall
             )
         },
         text = {
             Text(
                 text = when (result) {
-                    is RegistrationResult.Success ->
-                        "Your mock slot has been reserved in My Matches. No real payment was processed."
+                    is RegistrationResult.Success -> buildString {
+                        val r = result.registration
+                        append("Your slot has been confirmed in My Matches.")
+                        r.slotNumber?.let { append("\nSlot: #${it.toString().padStart(2, '0')}") }
+                        append("\nFee Paid: ${if (r.entryFeePaid <= 0) "Free (₹0)" else "₹${r.entryFeePaid}"}")
+                        r.transactionReference?.let { append("\nTX Ref: $it") }
+                        r.playerIgn?.let { append("\nIGN: $it") }
+                        r.teamName?.let { append("\nTeam: $it") }
+                    }
                     is RegistrationResult.Failure -> result.reason
                 },
                 style = MaterialTheme.typography.bodyMedium,

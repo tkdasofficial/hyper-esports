@@ -89,19 +89,19 @@ import kotlinx.coroutines.launch
 fun TeamSettingsScreen(
     state: HyperUiState,
     validateTeamName: (String, String?) -> String?,
-    onUpdateTeamInfo: (
+    onUpdateTeamInfo: suspend (
         name: String,
         description: String,
         logoUri: String?,
         visibility: TeamVisibility,
         requiresApproval: Boolean
     ) -> TeamOperationResult,
-    onInviteMember: (String) -> TeamOperationResult,
-    onRespondToInvitation: (String, Boolean) -> TeamOperationResult,
-    onRespondToRequest: (String, Boolean) -> TeamOperationResult,
-    onTransferLeadership: (String) -> TeamOperationResult,
-    onLeaveTeam: () -> TeamOperationResult,
-    onDisbandTeam: () -> TeamOperationResult,
+    onInviteMember: suspend (String) -> TeamOperationResult,
+    onRespondToInvitation: suspend (String, Boolean) -> TeamOperationResult,
+    onRespondToRequest: suspend (String, Boolean) -> TeamOperationResult,
+    onTransferLeadership: suspend (String) -> TeamOperationResult,
+    onLeaveTeam: suspend () -> TeamOperationResult,
+    onDisbandTeam: suspend () -> TeamOperationResult,
     onLeftOrDisbanded: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -273,20 +273,22 @@ fun TeamSettingsScreen(
                                                     nameError = err
                                                     return@HyperPrimaryButton
                                                 }
-                                                when (
-                                                    val res = onUpdateTeamInfo(
-                                                        draftName,
-                                                        draftDesc,
-                                                        draftLogo,
-                                                        draftVisibility,
-                                                        draftApproval
-                                                    )
-                                                ) {
-                                                    is TeamOperationResult.Success -> {
-                                                        scope.launch { snackbarHostState.showSnackbar(res.message) }
-                                                    }
-                                                    is TeamOperationResult.Failure -> {
-                                                        nameError = res.reason
+                                                scope.launch {
+                                                    when (
+                                                        val res = onUpdateTeamInfo(
+                                                            draftName,
+                                                            draftDesc,
+                                                            draftLogo,
+                                                            draftVisibility,
+                                                            draftApproval
+                                                        )
+                                                    ) {
+                                                        is TeamOperationResult.Success -> {
+                                                            snackbarHostState.showSnackbar(res.message)
+                                                        }
+                                                        is TeamOperationResult.Failure -> {
+                                                            nameError = res.reason
+                                                        }
                                                     }
                                                 }
                                             },
@@ -572,12 +574,14 @@ fun TeamSettingsScreen(
                         confirmText = "Transfer",
                         onConfirm = {
                             pendingTransferTarget = null
-                            val res = onTransferLeadership(target.username)
-                            val msg = when (res) {
-                                is TeamOperationResult.Success -> res.message
-                                is TeamOperationResult.Failure -> res.reason
+                            scope.launch {
+                                val res = onTransferLeadership(target.username)
+                                val msg = when (res) {
+                                    is TeamOperationResult.Success -> res.message
+                                    is TeamOperationResult.Failure -> res.reason
+                                }
+                                snackbarHostState.showSnackbar(msg)
                             }
-                            scope.launch { snackbarHostState.showSnackbar(msg) }
                         },
                         onDismiss = { pendingTransferTarget = null }
                     )
@@ -590,10 +594,10 @@ fun TeamSettingsScreen(
                         confirmText = "Leave Team",
                         onConfirm = {
                             showLeaveDialog = false
-                            when (val res = onLeaveTeam()) {
-                                is TeamOperationResult.Success -> onLeftOrDisbanded()
-                                is TeamOperationResult.Failure -> {
-                                    scope.launch { snackbarHostState.showSnackbar(res.reason) }
+                            scope.launch {
+                                when (val res = onLeaveTeam()) {
+                                    is TeamOperationResult.Success -> onLeftOrDisbanded()
+                                    is TeamOperationResult.Failure -> snackbarHostState.showSnackbar(res.reason)
                                 }
                             }
                         },
@@ -608,10 +612,10 @@ fun TeamSettingsScreen(
                         confirmText = "Disband Team",
                         onConfirm = {
                             showDisbandDialog = false
-                            when (val res = onDisbandTeam()) {
-                                is TeamOperationResult.Success -> onLeftOrDisbanded()
-                                is TeamOperationResult.Failure -> {
-                                    scope.launch { snackbarHostState.showSnackbar(res.reason) }
+                            scope.launch {
+                                when (val res = onDisbandTeam()) {
+                                    is TeamOperationResult.Success -> onLeftOrDisbanded()
+                                    is TeamOperationResult.Failure -> snackbarHostState.showSnackbar(res.reason)
                                 }
                             }
                         },

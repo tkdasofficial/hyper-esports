@@ -11,11 +11,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -110,23 +114,55 @@ fun HyperApp(viewModel: HyperViewModel) {
     val showBottomBar = currentRoute in bottomTabsRoutes &&
         !(currentRoute == HyperRoutes.HOME && state.isSearchActive)
 
-    // Ensure session changes navigate properly on cold resume and mid-session expiry
-    LaunchedEffect(state.isInitialized, state.isAuthenticated) {
-        if (state.isInitialized) {
-            if (!state.isAuthenticated &&
-                currentRoute != null &&
-                currentRoute != HyperRoutes.AUTH &&
-                currentRoute != HyperRoutes.TERMS &&
-                currentRoute != HyperRoutes.PRIVACY
-            ) {
-                navController.navigate(HyperRoutes.AUTH) {
-                    popUpTo(0) { inclusive = true }
-                }
+    // Auth route guard: unauthenticated users stay on AUTH (except legal docs).
+    // All authenticated accounts — regardless of any backend administrative role — use the User Panel only.
+    LaunchedEffect(
+        state.isInitialized,
+        state.isAuthenticated,
+        currentRoute
+    ) {
+        if (!state.isInitialized || currentRoute == null) return@LaunchedEffect
+        if (!state.isAuthenticated &&
+            currentRoute != HyperRoutes.AUTH &&
+            currentRoute != HyperRoutes.TERMS &&
+            currentRoute != HyperRoutes.PRIVACY
+        ) {
+            navController.navigate(HyperRoutes.AUTH) {
+                popUpTo(0) { inclusive = true }
             }
         }
     }
 
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> viewModel.onAppForegrounded()
+                Lifecycle.Event.ON_STOP -> viewModel.onAppBackgrounded()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            viewModel.onAppBackgrounded()
+        }
+    }
+
+    // Refresh relevant live data automatically whenever user navigates to a screen
+    LaunchedEffect(currentRoute, state.isAuthenticated) {
+        if (!state.isAuthenticated || currentRoute == null) return@LaunchedEffect
+        when (currentRoute) {
+            HyperRoutes.HOME, HyperRoutes.MATCHES, HyperRoutes.TOURNAMENT_DETAILS -> viewModel.refreshTournaments()
+            HyperRoutes.WALLET -> viewModel.refreshWallet()
+            HyperRoutes.LEADERBOARD -> viewModel.refreshLeaderboard()
+            HyperRoutes.NOTIFICATIONS -> viewModel.refreshNotifications()
+            HyperRoutes.SUPPORT -> viewModel.refreshSupport()
+            HyperRoutes.TEAMS, HyperRoutes.MY_TEAM, HyperRoutes.TEAM_DETAILS -> viewModel.refreshTeams()
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -257,8 +293,8 @@ fun HyperApp(viewModel: HyperViewModel) {
                         state = state,
                         onOpenProfile = { navController.navigate(HyperRoutes.PROFILE) },
                         onOpenNotifications = { navController.navigate(HyperRoutes.NOTIFICATIONS) },
-                        onAddMoneyMock = viewModel::addMoneyMock,
-                        onWithdrawMock = viewModel::withdrawMoneyMock,
+                        onRequestDeposit = viewModel::requestDeposit,
+                        onRequestWithdrawal = viewModel::requestWithdrawal,
                         onSelectTransactionFilter = viewModel::setTransactionFilter
                     )
                 }
@@ -286,7 +322,12 @@ fun HyperApp(viewModel: HyperViewModel) {
                         registration = registration,
                         profile = state.profile,
                         walletBalance = state.wallet.totalBalance,
+                        liveSyncRevision = state.liveSyncRevision,
+                        isRealtimeConnected = state.isRealtimeConnected,
                         onBack = { navController.popBackStack() },
+                        onRefresh = { viewModel.refreshTournaments() },
+                        onFetchSlots = viewModel::fetchTournamentSlots,
+                        onFetchMatches = viewModel::fetchTournamentMatches,
                         onRegister = viewModel::registerForTournament
                     )
                 }

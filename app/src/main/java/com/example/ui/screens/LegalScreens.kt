@@ -25,15 +25,28 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.data.mock.MockDataSource
 import com.example.ui.components.HyperTopBar
 import com.example.ui.theme.HyperTheme
+
+private val termsPlaceholderSections = listOf(
+    "Document Pending Publication" to
+        "Hyper eSports Terms & Conditions are currently pending final legal review and will be published before commercial launch.",
+    "Fair Play & Account Integrity" to
+        "Players must use accurate Free Fire IGN and UID information. Emulators, scripts, exploits, and account sharing are strictly prohibited."
+)
+
+private val privacyPlaceholderSections = listOf(
+    "Document Pending Publication" to
+        "The Hyper eSports Privacy Policy is currently pending final legal review and will be published before commercial launch.",
+    "Account & Data Security" to
+        "Authentication tokens are stored securely on your device using Android Keystore encryption, and database access is protected by row-level security."
+)
 
 @Composable
 fun TermsScreen(onBack: () -> Unit) {
     LegalDocumentScreen(
         title = "Terms & Conditions",
-        sections = MockDataSource.sampleTermsSections,
+        sections = termsPlaceholderSections,
         onBack = onBack
     )
 }
@@ -42,7 +55,7 @@ fun TermsScreen(onBack: () -> Unit) {
 fun PrivacyPolicyScreen(onBack: () -> Unit) {
     LegalDocumentScreen(
         title = "Privacy Policy",
-        sections = MockDataSource.samplePrivacySections,
+        sections = privacyPlaceholderSections,
         onBack = onBack
     )
 }
@@ -78,7 +91,7 @@ private fun LegalDocumentScreen(
                     color = MaterialTheme.colorScheme.primaryContainer
                 ) {
                     Text(
-                        text = "SAMPLE PLACEHOLDER CONTENT — For Phase 1 review only. Not legally approved.",
+                        text = "PENDING LEGAL REVIEW — Official policy text will be published prior to live launch.",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier

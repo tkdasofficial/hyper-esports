@@ -70,8 +70,8 @@ fun TeamDetailsScreen(
     team: ManagedTeam?,
     state: HyperUiState,
     hasPendingRequest: Boolean,
-    onJoinOrRequestTeam: (String) -> TeamOperationResult,
-    onAcceptInvitation: (String) -> TeamOperationResult,
+    onJoinOrRequestTeam: suspend (String) -> TeamOperationResult,
+    onAcceptInvitation: suspend (String) -> TeamOperationResult,
     onOpenMyTeam: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -425,21 +425,23 @@ fun TeamDetailsScreen(
                         },
                         onConfirm = {
                             showConfirmJoin = false
-                            val res = if (isInviteAccept) {
-                                onAcceptInvitation(pendingInvite!!.id)
-                            } else {
-                                onJoinOrRequestTeam(team.id)
-                            }
-                            when (res) {
-                                is TeamOperationResult.Success -> {
-                                    if (isInviteAccept || !team.requiresApproval) {
-                                        onOpenMyTeam()
-                                    } else {
-                                        scope.launch { snackbarHostState.showSnackbar(res.message) }
-                                    }
+                            scope.launch {
+                                val res = if (isInviteAccept) {
+                                    onAcceptInvitation(pendingInvite!!.id)
+                                } else {
+                                    onJoinOrRequestTeam(team.id)
                                 }
-                                is TeamOperationResult.Failure -> {
-                                    scope.launch { snackbarHostState.showSnackbar(res.reason) }
+                                when (res) {
+                                    is TeamOperationResult.Success -> {
+                                        if (isInviteAccept || !team.requiresApproval) {
+                                            onOpenMyTeam()
+                                        } else {
+                                            snackbarHostState.showSnackbar(res.message)
+                                        }
+                                    }
+                                    is TeamOperationResult.Failure -> {
+                                        snackbarHostState.showSnackbar(res.reason)
+                                    }
                                 }
                             }
                         },

@@ -20,6 +20,7 @@ interface AuthRepository {
     ): AuthResult<RemoteProfile>
     suspend fun syncProfile(): AuthResult<RemoteProfile>
     suspend fun signOut()
+    suspend fun getValidSessionToken(): String?
     fun currentSession(): AuthSession?
 }
 
@@ -41,6 +42,8 @@ class SupabaseAuthRepository(
     private var activeSession: AuthSession? = null
 
     override fun currentSession(): AuthSession? = activeSession
+
+    override suspend fun getValidSessionToken(): String? = getValidSession()?.accessToken
 
     override suspend fun restoreSession(): AuthResult<AuthenticatedUserBundle?> {
         val stored = sessionStore.load() ?: return AuthResult.Success(null)

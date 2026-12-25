@@ -53,8 +53,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import com.example.data.mock.MockDataSource
-import com.example.data.model.HomeAdBanner
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import com.example.data.model.HomeQuickFilter
 import com.example.data.model.RegistrationResult
 import com.example.data.model.TournamentStatus
@@ -87,12 +87,13 @@ fun HomeScreen(
     onSelectHomeFilter: (HomeQuickFilter) -> Unit,
     onAdRedirect: (String) -> Unit,
     onViewTournament: (String) -> Unit,
-    onJoinTournament: (String) -> RegistrationResult
+    onJoinTournament: suspend (String) -> RegistrationResult
 ) {
     if (state.isSearchActive) return
 
-    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var joinDialogResult by remember { mutableStateOf<RegistrationResult?>(null) }
+    var isJoining by remember { mutableStateOf(false) }
 
     val joinedIds = remember(state.registrations) {
         state.registrations.map { it.tournamentId }.toSet()
@@ -105,22 +106,6 @@ fun HomeScreen(
                 !t.isFull &&
                 t.id !in joinedIds &&
                 state.selectedHomeFilter.matches(t)
-        }
-    }
-
-    val adBanner = MockDataSource.homeAdBanner
-
-    val handleBannerAction: () -> Unit = {
-        val ext = adBanner.externalUrl?.trim()
-        val internal = adBanner.internalRoute?.trim()
-        when {
-            !ext.isNullOrEmpty() && (ext.startsWith("http://") || ext.startsWith("https://")) -> {
-                runCatching {
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(ext))
-                    context.startActivity(intent)
-                }
-            }
-            !internal.isNullOrEmpty() -> onAdRedirect(internal)
         }
     }
 
@@ -165,27 +150,26 @@ fun HomeScreen(
                     }
                 }
 
-                // 2. 16:9 Advertising Banner directly below the filters
-                item(key = "home_ad_banner") {
-                    HomeAdvertisingBanner(
-                        banner = adBanner,
-                        onActionClick = handleBannerAction,
-                        modifier = Modifier.padding(horizontal = 16.dp)
-                    )
-                }
-
-                // 3. Clean flat list of strictly Upcoming, slot-available matches
+                // 2. Clean flat list of strictly Upcoming, slot-available matches from Supabase
                 if (availableTournaments.isEmpty()) {
                     item(key = "home_empty") {
                         HyperEmptyState(
                             icon = Icons.Outlined.SportsEsports,
-                            title = if (state.selectedHomeFilter == HomeQuickFilter.ALL) {
+                            title = if (state.isDataLoading) {
+                                "Loading Matches..."
+                            } else if (state.dataError != null) {
+                                "Unable to Load Matches"
+                            } else if (state.selectedHomeFilter == HomeQuickFilter.ALL) {
                                 "No Open Matches Right Now"
                             } else {
                                 "No Open ${state.selectedHomeFilter.label} Matches"
                             },
-                            description = if (state.selectedHomeFilter == HomeQuickFilter.ALL) {
-                                "All upcoming slots are currently booked. Check back soon for new lobbies."
+                            description = if (state.isDataLoading) {
+                                "Fetching live tournaments from the server."
+                            } else if (state.dataError != null) {
+                                state.dataError
+                            } else if (state.selectedHomeFilter == HomeQuickFilter.ALL) {
+                                "No published upcoming tournaments are available yet. Check back soon."
                             } else {
                                 "Try another mode or show all available upcoming matches."
                             },
@@ -203,7 +187,15 @@ fun HomeScreen(
                             tournament = tournament,
                             isJoined = false,
                             onViewDetails = onViewTournament,
-                            onJoinClick = { id -> joinDialogResult = onJoinTournament(id) },
+                            onJoinClick = { id ->
+                                if (!isJoining) {
+                                    isJoining = true
+                                    scope.launch {
+                                        joinDialogResult = onJoinTournament(id)
+                                        isJoining = false
+                                    }
+                                }
+                            },
                             showFeaturedBadge = false,
                             modifier = Modifier.padding(horizontal = 16.dp)
                         )
@@ -218,126 +210,5 @@ fun HomeScreen(
             result = res,
             onDismiss = { joinDialogResult = null }
         )
-    }
-}
-
-/**
- * 16:9 Advertising / Sponsored Banner with artwork, text, and capsule CTA button.
- * Supports both external URLs (ACTION_VIEW) and internal app route redirects.
- */
-@Composable
-private fun HomeAdvertisingBanner(
-    banner: HomeAdBanner,
-    onActionClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val previewPainter = if (LocalInspectionMode.current) {
-        painterResource(banner.imageRes)
-    } else null
-
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = ObsidianBlack,
-        border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
-        modifier = modifier
-            .fillMaxWidth()
-            .aspectRatio(16f / 9f)
-            .clickable(role = Role.Button, onClick = onActionClick)
-            .testTag("home_ad_banner")
-    ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            AsyncImage(
-                model = banner.imageRes,
-                contentDescription = banner.title,
-                placeholder = previewPainter,
-                error = previewPainter,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-
-            // Scrim for crisp white copy over artwork
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                ObsidianBlack.copy(alpha = 0.22f),
-                                ObsidianBlack.copy(alpha = 0.18f),
-                                ObsidianBlack.copy(alpha = 0.90f)
-                            )
-                        )
-                    )
-            )
-
-            // Top-left AD badge
-            HyperBadge(
-                text = banner.badgeText,
-                backgroundColor = ObsidianBlack.copy(alpha = 0.78f),
-                contentColor = IceWhite,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(12.dp)
-            )
-
-            // Bottom overlay: headline, subtitle, and capsule redirect button
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    Text(
-                        text = banner.title,
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = IceWhite,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = banner.subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = IceWhite.copy(alpha = 0.82f),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Button(
-                    onClick = onActionClick,
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = CrimsonRed,
-                        contentColor = IceWhite
-                    ),
-                    elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                    modifier = Modifier
-                        .height(40.dp)
-                        .testTag("home_ad_banner_cta")
-                ) {
-                    Text(
-                        text = banner.buttonLabel,
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                        maxLines = 1
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                        contentDescription = null,
-                        modifier = Modifier.size(15.dp)
-                    )
-                }
-            }
-        }
     }
 }

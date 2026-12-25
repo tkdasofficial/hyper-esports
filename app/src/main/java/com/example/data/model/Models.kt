@@ -82,11 +82,54 @@ data class Tournament(
     val prizeDistribution: List<PrizeSlot>,
     val isFeatured: Boolean = false,
     val isRecommended: Boolean = false,
-    val isRecentlyAdded: Boolean = false
+    val isRecentlyAdded: Boolean = false,
+    val gameName: String = "Garena Free Fire MAX",
+    val gameVersion: String = "free_fire_max",
+    val region: String = "IND",
+    val perspective: String = "TPP",
+    val devicePolicy: String = "Mobile Only (No Emulators)",
+    val scoringFormat: String? = null,
+    val killPoint: Int? = null,
+    val roundsToWin: Int? = null,
+    val tiebreaker: String? = null,
+    val placementPoints: List<Pair<Int, Int>> = emptyList(),
+    val roomSettings: List<Pair<String, String>> = emptyList(),
+    val maxTeamSize: Int = 4,
+    val totalMatches: Int = 1,
+    val checkInText: String? = null,
+    val organizerName: String = "Hyper eSports",
+    val isTestData: Boolean = false,
+    val updatedAt: String? = null
 ) {
     val availableSlots: Int get() = (totalSlots - filledSlots).coerceAtLeast(0)
     val isFull: Boolean get() = availableSlots == 0
+    val gameVersionLabel: String
+        get() = when (gameVersion.lowercase()) {
+            "free_fire" -> "Free Fire"
+            "both" -> "FF / FF MAX"
+            else -> "Free Fire MAX"
+        }
 }
+
+data class TournamentMatch(
+    val id: String,
+    val roundNumber: Int,
+    val matchNumber: Int,
+    val stageLabel: String,
+    val title: String,
+    val mapName: String,
+    val gameVersion: String,
+    val roomType: String,
+    val perspective: String,
+    val maxPlayers: Int?,
+    val winnerTeamName: String?,
+    val scheduleText: String,
+    val status: String,
+    val isRoomPublished: Boolean = false,
+    val roomId: String? = null,
+    val roomPassword: String? = null,
+    val roomPublishedAt: String? = null
+)
 
 data class TournamentFilter(
     val query: String = "",
@@ -244,7 +287,20 @@ data class TournamentRegistration(
     val matchResultLabel: String? = null,
     val finalScore: String? = null,
     val isResultPublished: Boolean = true,
-    val registeredAt: String
+    val registeredAt: String,
+    val slotNumber: Int? = null,
+    val entryFeePaid: Int = 0,
+    val paidFromDeposit: Int = 0,
+    val paidFromWinning: Int = 0,
+    val transactionReference: String? = null,
+    val playerIgn: String? = null,
+    val playerGameUid: String? = null,
+    val teamName: String? = null,
+    val teamCode: String? = null,
+    val damageDealt: Int? = null,
+    val headshots: Int? = null,
+    val isMvp: Boolean = false,
+    val isBooyah: Boolean = false
 )
 
 data class Wallet(

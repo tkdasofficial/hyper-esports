@@ -8,6 +8,7 @@ import com.example.data.auth.AuthConstants
 import com.example.data.auth.AuthError
 import com.example.data.auth.AuthRepository
 import com.example.data.auth.AuthResult
+import com.example.data.auth.AuthSession
 import com.example.data.auth.AuthenticatedUserBundle
 import com.example.data.auth.EncryptedSessionStore
 import com.example.data.auth.NativeGoogleSignInHelper
@@ -33,6 +34,8 @@ import com.example.data.model.SpecialFormat
 import com.example.data.model.SupportTicket
 import com.example.data.model.Tournament
 import com.example.data.model.TournamentFilter
+import com.example.data.model.TournamentMatch
+import com.example.data.model.TournamentParticipantSlot
 import com.example.data.model.TournamentRegistration
 import com.example.data.model.TournamentStatus
 import com.example.data.model.Transaction
@@ -49,18 +52,24 @@ import com.example.data.model.TeamUserDirectoryEntry
 import com.example.data.model.TeamVisibility
 import com.example.data.repository.LeaderboardRepository
 import com.example.data.repository.MatchRepository
-import com.example.data.repository.MockLeaderboardRepository
-import com.example.data.repository.MockMatchRepository
-import com.example.data.repository.MockNotificationRepository
-import com.example.data.repository.MockSupportRepository
-import com.example.data.repository.MockTeamRepository
-import com.example.data.repository.MockTournamentRepository
-import com.example.data.repository.MockWalletRepository
 import com.example.data.repository.NotificationRepository
 import com.example.data.repository.SupportRepository
 import com.example.data.repository.TeamRepository
 import com.example.data.repository.TournamentRepository
 import com.example.data.repository.WalletRepository
+import com.example.data.supabase.SupabaseLeaderboardRepository
+import com.example.data.supabase.SupabaseMatchRepository
+import com.example.data.supabase.SupabaseNotificationRepository
+import com.example.data.supabase.SupabasePreferencesSync
+import com.example.data.supabase.SupabaseRealtimeClient
+import com.example.data.supabase.SupabaseRestClient
+import com.example.data.supabase.SupabaseSupportRepository
+import com.example.data.supabase.SupabaseTeamRepository
+import com.example.data.supabase.SupabaseTournamentRepository
+import com.example.data.supabase.SupabaseWalletRepository
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -69,6 +78,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 enum class AuthStage {
@@ -103,12 +113,18 @@ data class HyperUiState(
     val transactions: List<Transaction> = emptyList(),
     val selectedTransactionFilter: TransactionType? = null,
     val leaderboardCategory: LeaderboardCategory = LeaderboardCategory.OVERALL,
+    val leaderboardEntries: Map<LeaderboardCategory, List<LeaderboardEntry>> = emptyMap(),
     val notifications: List<AppNotification> = emptyList(),
     val faqs: List<FaqItem> = emptyList(),
     val tickets: List<SupportTicket> = emptyList(),
     val notificationPrefs: NotificationPreferences = NotificationPreferences(),
     val securityPrefs: SecurityPreferences = SecurityPreferences(),
     val statusBannerMessage: String? = null,
+    val isDataLoading: Boolean = false,
+    val dataError: String? = null,
+    val isRealtimeConnected: Boolean = false,
+    val liveSyncRevision: Long = 0L,
+    val lastSyncedAtLabel: String? = null,
     val teams: List<ManagedTeam> = emptyList(),
     val currentTeamId: String? = null,
     val teamInvitations: List<TeamInvitation> = emptyList(),
@@ -170,25 +186,31 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
     private val prefsStore = PreferencesStore(application.applicationContext)
     private val sessionStore = EncryptedSessionStore(application.applicationContext)
     private val authRepo: AuthRepository = SupabaseAuthRepository.create(sessionStore, prefsStore)
-    private val tournamentRepo: TournamentRepository = MockTournamentRepository()
-    private val matchRepo: MatchRepository = MockMatchRepository()
-    private val walletRepo: WalletRepository = MockWalletRepository()
-    private val leaderboardRepo: LeaderboardRepository = MockLeaderboardRepository()
-    private val notificationRepo: NotificationRepository = MockNotificationRepository()
-    private val supportRepo: SupportRepository = MockSupportRepository()
-    private val teamRepo: TeamRepository = MockTeamRepository(notificationRepo)
+    private val restClient = SupabaseRestClient(tokenProvider = { authRepo.getValidSessionToken() })
+    private val currentUserIdProvider: () -> String? = {
+        _uiState.value.user?.id ?: authRepo.currentSession()?.userId
+    }
+    private val tournamentRepo: TournamentRepository = SupabaseTournamentRepository(restClient)
+    private val matchRepo: MatchRepository = SupabaseMatchRepository(restClient)
+    private val walletRepo: WalletRepository = SupabaseWalletRepository(restClient, currentUserIdProvider)
+    private val leaderboardRepoImpl = SupabaseLeaderboardRepository(restClient)
+    private val leaderboardRepo: LeaderboardRepository = leaderboardRepoImpl
+    private val notificationRepo: NotificationRepository = SupabaseNotificationRepository(restClient, currentUserIdProvider)
+    private val supportRepo: SupportRepository = SupabaseSupportRepository(restClient, currentUserIdProvider)
+    private val teamRepo: TeamRepository = SupabaseTeamRepository(restClient, notificationRepo)
+    private val prefsSync = SupabasePreferencesSync(restClient, currentUserIdProvider)
+    private val realtimeClient = SupabaseRealtimeClient(tokenProvider = { authRepo.getValidSessionToken() })
 
-    private val _uiState = MutableStateFlow(
-        HyperUiState(
-            faqs = supportRepo.faqs,
-            teamUserDirectory = teamRepo.userDirectory
-        )
-    )
+    private val _uiState = MutableStateFlow(HyperUiState())
     val uiState: StateFlow<HyperUiState> = _uiState.asStateFlow()
 
     private var otpTimerJob: Job? = null
     private var otpExpiresAtEpochSec: Long = 0L
     private var otpUsed: Boolean = false
+    private var foregroundPollJob: Job? = null
+    private var realtimeDebounceJob: Job? = null
+    private val pendingChangedTables = LinkedHashSet<String>()
+    private var isAppInForeground: Boolean = false
 
     init {
         viewModelScope.launch {
@@ -198,8 +220,6 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
                     val bundle = restored.data
                     if (bundle != null) {
                         val syncedProfile = bundle.profile.toPlayerProfile()
-                        teamRepo.restoreFromJson(initial.teamStateJson, syncedProfile.username)
-                        val restoredTeam = teamRepo.currentTeamId.value?.let { teamRepo.findById(it) }
                         _uiState.update {
                             it.copy(
                                 isInitialized = true,
@@ -211,15 +231,13 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
                                     email = bundle.session.email,
                                     authProvider = bundle.session.authProvider
                                 ),
-                                profile = syncedProfile.copy(team = restoredTeam?.toLegacyTeam()),
+                                profile = syncedProfile,
                                 notificationPrefs = initial.notificationPrefs,
-                                securityPrefs = initial.securityPrefs,
-                                teams = teamRepo.teams.value,
-                                currentTeamId = teamRepo.currentTeamId.value,
-                                teamInvitations = teamRepo.invitations.value,
-                                teamJoinRequests = teamRepo.joinRequests.value
+                                securityPrefs = initial.securityPrefs
                             )
                         }
+                        refreshAllData()
+                        if (isAppInForeground) startLiveSync()
                     } else {
                         _uiState.update {
                             it.copy(
@@ -249,8 +267,6 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
                             isVerified = initial.savedIsVerified,
                             memberSince = initial.savedMemberSince.ifBlank { "New" }
                         )
-                        teamRepo.restoreFromJson(initial.teamStateJson, cachedProfile.username)
-                        val restoredTeam = teamRepo.currentTeamId.value?.let { teamRepo.findById(it) }
                         _uiState.update {
                             it.copy(
                                 isInitialized = true,
@@ -258,13 +274,10 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
                                 isAuthenticated = true,
                                 registrationStep = initial.registrationStep.coerceIn(1, 3),
                                 user = User(initial.userId, initial.authEmail, initial.authProvider),
-                                profile = cachedProfile.copy(team = restoredTeam?.toLegacyTeam()),
+                                profile = cachedProfile,
                                 notificationPrefs = initial.notificationPrefs,
                                 securityPrefs = initial.securityPrefs,
-                                teams = teamRepo.teams.value,
-                                currentTeamId = teamRepo.currentTeamId.value,
-                                teamInvitations = teamRepo.invitations.value,
-                                teamJoinRequests = teamRepo.joinRequests.value
+                                dataError = "You appear to be offline. Showing cached profile details."
                             )
                         }
                     } else {
@@ -326,8 +339,14 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         viewModelScope.launch {
-            supportRepo.tickets.collect { tickets ->
-                _uiState.update { it.copy(tickets = tickets) }
+            combine(
+                supportRepo.faqs,
+                supportRepo.tickets,
+                leaderboardRepo.entriesByCategory
+            ) { faqs, tickets, lb ->
+                Triple(faqs, tickets, lb)
+            }.collect { (faqs, tickets, lb) ->
+                _uiState.update { it.copy(faqs = faqs, tickets = tickets, leaderboardEntries = lb) }
             }
         }
 
@@ -337,10 +356,20 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
                 teamRepo.teams,
                 teamRepo.currentTeamId,
                 teamRepo.invitations,
-                teamRepo.joinRequests
-            ) { teams, currentId, invitations, requests ->
-                Quadruple(teams, currentId, invitations, requests)
-            }.collect { (teams, currentId, invitations, requests) ->
+                teamRepo.joinRequests,
+                teamRepo.userDirectory
+            ) { teams, currentId, invitations, requests, directory ->
+                listOf(teams, currentId, invitations, requests, directory)
+            }.collect { values ->
+                @Suppress("UNCHECKED_CAST")
+                val teams = values[0] as List<ManagedTeam>
+                val currentId = values[1] as String?
+                @Suppress("UNCHECKED_CAST")
+                val invitations = values[2] as List<TeamInvitation>
+                @Suppress("UNCHECKED_CAST")
+                val requests = values[3] as List<TeamJoinRequest>
+                @Suppress("UNCHECKED_CAST")
+                val directory = values[4] as List<TeamUserDirectoryEntry>
                 val activeTeam = currentId?.let { id -> teams.find { it.id == id } }
                 _uiState.update { state ->
                     state.copy(
@@ -348,16 +377,198 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
                         currentTeamId = currentId,
                         teamInvitations = invitations,
                         teamJoinRequests = requests,
+                        teamUserDirectory = directory,
                         profile = state.profile.copy(team = activeTeam?.toLegacyTeam())
                     )
                 }
             }
         }
+
+        // Observe live Supabase Realtime WebSocket state & table change events
+        viewModelScope.launch {
+            realtimeClient.isConnected.collect { connected ->
+                _uiState.update { it.copy(isRealtimeConnected = connected) }
+            }
+        }
+        viewModelScope.launch {
+            realtimeClient.changedTables.collect { table ->
+                synchronized(pendingChangedTables) {
+                    pendingChangedTables.add(table)
+                }
+                scheduleDebouncedRealtimeRefresh()
+            }
+        }
     }
+
+    private fun currentTimeLabel(): String =
+        SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+
+    private fun bumpSyncedRevision() {
+        _uiState.update {
+            it.copy(
+                liveSyncRevision = it.liveSyncRevision + 1L,
+                lastSyncedAtLabel = currentTimeLabel()
+            )
+        }
+    }
+
+    private fun scheduleDebouncedRealtimeRefresh() {
+        realtimeDebounceJob?.cancel()
+        realtimeDebounceJob = viewModelScope.launch {
+            delay(400L)
+            val tables = synchronized(pendingChangedTables) {
+                val copy = pendingChangedTables.toSet()
+                pendingChangedTables.clear()
+                copy
+            }
+            if (tables.isEmpty() || !_uiState.value.isAuthenticated) return@launch
+
+            var shouldBumpRevision = false
+            if ("tournaments" in tables) {
+                tournamentRepo.refresh()
+                matchRepo.refresh()
+                shouldBumpRevision = true
+            }
+            if (tables.any { it in setOf("tournament_registrations", "match_participants", "tournament_activity_logs") }) {
+                tournamentRepo.refresh()
+                matchRepo.refresh()
+                leaderboardRepo.refresh(_uiState.value.leaderboardCategory)
+                refreshMyStats()
+                shouldBumpRevision = true
+            }
+            if (tables.any { it in setOf("wallets", "transactions") }) {
+                walletRepo.refresh()
+                shouldBumpRevision = true
+            }
+            if ("notifications" in tables) {
+                notificationRepo.refresh()
+                shouldBumpRevision = true
+            }
+            if (tables.any { it in setOf("teams", "team_members", "team_invitations", "team_join_requests") }) {
+                teamRepo.refresh()
+                teamRepo.refreshUserDirectory()
+                shouldBumpRevision = true
+            }
+            if (tables.any { it in setOf("support_tickets", "faqs") }) {
+                supportRepo.refresh()
+                shouldBumpRevision = true
+            }
+            if (shouldBumpRevision) bumpSyncedRevision()
+        }
+    }
+
+    private suspend fun refreshMyStats() {
+        val stats = leaderboardRepoImpl.fetchMyStats()
+        _uiState.update { state ->
+            state.copy(
+                profile = state.profile.copy(
+                    matchesPlayed = stats.matchesPlayed,
+                    tournamentsWon = stats.tournamentsWon,
+                    totalEarnings = stats.totalEarnings,
+                    currentRank = stats.currentRank
+                )
+            )
+        }
+    }
+
+    fun onAppForegrounded() {
+        isAppInForeground = true
+        if (!_uiState.value.isAuthenticated) return
+        refreshAllData(silent = true)
+        startLiveSync()
+    }
+
+    fun onAppBackgrounded() {
+        isAppInForeground = false
+        stopLiveSync()
+    }
+
+    private fun startLiveSync() {
+        if (!_uiState.value.isAuthenticated) return
+        realtimeClient.start()
+        foregroundPollJob?.cancel()
+        foregroundPollJob = viewModelScope.launch {
+            while (isActive && isAppInForeground && _uiState.value.isAuthenticated) {
+                delay(25_000L)
+                // Safety fallback sync (also catches room_id/room_password publishes on public.matches)
+                tournamentRepo.refresh()
+                matchRepo.refresh()
+                walletRepo.refresh()
+                notificationRepo.refresh()
+                bumpSyncedRevision()
+            }
+        }
+    }
+
+    private fun stopLiveSync() {
+        foregroundPollJob?.cancel()
+        foregroundPollJob = null
+        realtimeDebounceJob?.cancel()
+        realtimeDebounceJob = null
+        realtimeClient.stop()
+    }
+
+    fun refreshAllData(silent: Boolean = false) {
+        if (!_uiState.value.isAuthenticated) return
+        viewModelScope.launch {
+            if (!silent) {
+                _uiState.update { it.copy(isDataLoading = true, dataError = null) }
+            }
+            tournamentRepo.refresh()
+            matchRepo.refresh()
+            walletRepo.refresh()
+            leaderboardRepo.refresh(_uiState.value.leaderboardCategory)
+            notificationRepo.refresh()
+            supportRepo.refresh()
+            teamRepo.refresh()
+            teamRepo.refreshUserDirectory()
+            refreshMyStats()
+            val combinedError = listOfNotNull(
+                tournamentRepo.error.value,
+                matchRepo.error.value,
+                walletRepo.error.value,
+                teamRepo.error.value
+            ).firstOrNull()
+            _uiState.update { state ->
+                state.copy(
+                    isDataLoading = false,
+                    dataError = combinedError,
+                    liveSyncRevision = state.liveSyncRevision + 1L,
+                    lastSyncedAtLabel = currentTimeLabel()
+                )
+            }
+        }
+    }
+
+    fun refreshTournaments() = viewModelScope.launch {
+        tournamentRepo.refresh()
+        matchRepo.refresh()
+        bumpSyncedRevision()
+    }
+    fun refreshWallet() = viewModelScope.launch { walletRepo.refresh(); bumpSyncedRevision() }
+    fun refreshLeaderboard() = viewModelScope.launch {
+        leaderboardRepo.refresh(_uiState.value.leaderboardCategory)
+        refreshMyStats()
+        bumpSyncedRevision()
+    }
+    fun refreshNotifications() = viewModelScope.launch { notificationRepo.refresh() }
+    fun refreshSupport() = viewModelScope.launch { supportRepo.refresh() }
+    fun refreshTeams() = viewModelScope.launch { teamRepo.refresh(); teamRepo.refreshUserDirectory() }
+    fun refreshDirectory(query: String = "") = viewModelScope.launch { teamRepo.refreshUserDirectory(query) }
+
+    suspend fun fetchTournamentSlots(tournament: Tournament): List<TournamentParticipantSlot> =
+        tournamentRepo.fetchSlots(tournament)
+
+    suspend fun fetchTournamentMatches(tournamentId: String): List<TournamentMatch> =
+        tournamentRepo.fetchMatches(tournamentId)
 
     fun setAppearanceMode(mode: AppearanceMode) {
         _uiState.update { it.copy(appearanceMode = mode) }
-        viewModelScope.launch { prefsStore.setAppearanceMode(mode) }
+        viewModelScope.launch {
+            prefsStore.setAppearanceMode(mode)
+            val s = _uiState.value
+            prefsSync.sync(mode, s.notificationPrefs, s.securityPrefs)
+        }
     }
 
     // --- Real Supabase Authentication ---
@@ -597,7 +808,7 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun applyAuthenticatedBundle(
+    private suspend fun applyAuthenticatedBundle(
         bundle: AuthenticatedUserBundle,
         googleNameHint: String?,
         onAuthenticated: (needsOnboarding: Boolean) -> Unit
@@ -624,6 +835,8 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
                 profile = remoteProfile.copy(team = it.currentTeam?.toLegacyTeam())
             )
         }
+        refreshAllData()
+        if (isAppInForeground) startLiveSync()
         onAuthenticated(needsOnboarding)
     }
 
@@ -785,60 +998,26 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
 
     fun isRegisteredFor(tournamentId: String): Boolean = matchRepo.isRegistered(tournamentId)
 
-    fun registerForTournament(tournamentId: String): RegistrationResult {
-        val tournament = tournamentRepo.getById(tournamentId)
-            ?: return RegistrationResult.Failure("Tournament not found.")
-        val wallet = walletRepo.wallet.value
-        val result = matchRepo.register(tournament, wallet.depositBalance, wallet.winningBalance)
+    suspend fun registerForTournament(tournamentId: String): RegistrationResult {
+        val result = matchRepo.register(tournamentId, _uiState.value.currentTeamId)
         if (result is RegistrationResult.Success) {
-            walletRepo.deductEntryFee(tournament)
-            tournamentRepo.incrementFilledSlot(tournamentId)
-            notificationRepo.pushLocal(
-                AppNotification(
-                    id = "n_${System.currentTimeMillis()}",
-                    category = NotificationCategory.MATCHES,
-                    group = NotificationGroup.TODAY,
-                    title = "Registered: ${tournament.title}",
-                    description = "Simulated entry fee ₹${tournament.entryFee} deducted. Room details will appear once published.",
-                    timestamp = "Just now",
-                    isRead = false
-                )
-            )
+            tournamentRepo.refresh()
+            walletRepo.refresh()
+            notificationRepo.refresh()
         }
         return result
     }
 
-    // --- Wallet ---
-    fun addMoneyMock(amount: Int) {
-        walletRepo.addMoneyMock(amount)
-        notificationRepo.pushLocal(
-            AppNotification(
-                id = "n_${System.currentTimeMillis()}",
-                category = NotificationCategory.WALLET,
-                group = NotificationGroup.TODAY,
-                title = "Mock Deposit Successful",
-                description = "₹$amount added to your Deposit Balance (simulated).",
-                timestamp = "Just now",
-                isRead = false
-            )
-        )
+    // --- Wallet (Real Pending Requests via Supabase RPC) ---
+    suspend fun requestDeposit(amount: Int, paymentReference: String): Result<String> {
+        val res = walletRepo.requestDeposit(amount, paymentReference)
+        if (res.isSuccess) notificationRepo.refresh()
+        return res
     }
 
-    fun withdrawMoneyMock(amount: Int): Result<Unit> {
-        val res = walletRepo.withdrawMock(amount)
-        if (res.isSuccess) {
-            notificationRepo.pushLocal(
-                AppNotification(
-                    id = "n_${System.currentTimeMillis()}",
-                    category = NotificationCategory.WALLET,
-                    group = NotificationGroup.TODAY,
-                    title = "Mock Withdrawal Queued",
-                    description = "₹$amount simulated withdrawal is pending review.",
-                    timestamp = "Just now",
-                    isRead = false
-                )
-            )
-        }
+    suspend fun requestWithdrawal(amount: Int, payoutNote: String): Result<String> {
+        val res = walletRepo.requestWithdrawal(amount, payoutNote)
+        if (res.isSuccess) notificationRepo.refresh()
         return res
     }
 
@@ -853,14 +1032,20 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
     // --- Leaderboard ---
     fun setLeaderboardCategory(category: LeaderboardCategory) {
         _uiState.update { it.copy(leaderboardCategory = category) }
+        viewModelScope.launch { leaderboardRepo.refresh(category) }
     }
 
     fun getLeaderboardEntries(category: LeaderboardCategory): List<LeaderboardEntry> =
-        leaderboardRepo.getEntries(category, _uiState.value.profile)
+        _uiState.value.leaderboardEntries[category].orEmpty()
 
     // --- Notifications ---
-    fun markNotificationRead(id: String) = notificationRepo.markRead(id)
-    fun markAllNotificationsRead() = notificationRepo.markAllRead()
+    fun markNotificationRead(id: String) {
+        viewModelScope.launch { notificationRepo.markRead(id) }
+    }
+
+    fun markAllNotificationsRead() {
+        viewModelScope.launch { notificationRepo.markAllRead() }
+    }
 
     // --- Profile & Settings ---
     fun updateProfileDetails(
@@ -913,25 +1098,28 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateNotificationPrefs(prefs: NotificationPreferences) {
-        viewModelScope.launch { prefsStore.updateNotificationPrefs(prefs) }
+        viewModelScope.launch {
+            prefsStore.updateNotificationPrefs(prefs)
+            val s = _uiState.value
+            prefsSync.sync(s.appearanceMode, prefs, s.securityPrefs)
+        }
     }
 
     fun updateSecurityPrefs(prefs: SecurityPreferences) {
-        viewModelScope.launch { prefsStore.updateSecurityPrefs(prefs) }
+        viewModelScope.launch {
+            prefsStore.updateSecurityPrefs(prefs)
+            val s = _uiState.value
+            prefsSync.sync(s.appearanceMode, s.notificationPrefs, prefs)
+        }
     }
 
-    // --- Team Management ---
-    private fun persistTeamState() {
-        val snapshot = teamRepo.exportToJson()
-        viewModelScope.launch { prefsStore.saveTeamStateJson(snapshot) }
-    }
-
+    // --- Team Management (Supabase Transactional RPCs) ---
     fun validateTeamCode(rawCode: String): String? = teamRepo.validateTeamCode(rawCode)
 
     fun validateTeamName(name: String, excludeTeamId: String? = null): String? =
         teamRepo.validateTeamName(name, excludeTeamId)
 
-    fun findTeamByCode(rawCode: String): ManagedTeam? = teamRepo.findByCode(rawCode)
+    suspend fun findTeamByCode(rawCode: String): ManagedTeam? = teamRepo.findByCode(rawCode)
 
     fun findTeamById(id: String): ManagedTeam? = teamRepo.findById(id)
 
@@ -944,84 +1132,60 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun createTeam(
+    suspend fun createTeam(
         name: String,
         description: String,
         logoUri: String?,
         visibility: TeamVisibility,
         requiresApproval: Boolean
-    ): TeamOperationResult {
-        val res = teamRepo.createTeam(
-            name = name,
-            description = description,
-            logoUri = logoUri,
-            visibility = visibility,
-            requiresApproval = requiresApproval,
-            creator = _uiState.value.profile
-        )
-        if (res is TeamOperationResult.Success) persistTeamState()
-        return res
-    }
+    ): TeamOperationResult = teamRepo.createTeam(
+        name = name,
+        description = description,
+        logoUri = logoUri,
+        visibility = visibility,
+        requiresApproval = requiresApproval
+    )
 
-    fun joinOrRequestTeam(teamId: String): TeamOperationResult {
-        val res = teamRepo.joinOrRequestTeam(teamId, _uiState.value.profile)
-        if (res is TeamOperationResult.Success) persistTeamState()
-        return res
-    }
+    suspend fun joinOrRequestTeam(teamId: String): TeamOperationResult =
+        teamRepo.joinOrRequestTeam(teamId)
 
-    fun inviteTeamMember(username: String): TeamOperationResult {
+    suspend fun inviteTeamMember(username: String): TeamOperationResult {
         val teamId = _uiState.value.currentTeamId
             ?: return TeamOperationResult.Failure("You do not belong to a team.")
-        val res = teamRepo.inviteMember(teamId, username, _uiState.value.profile.username)
-        if (res is TeamOperationResult.Success) persistTeamState()
-        return res
+        return teamRepo.inviteMember(teamId, username)
     }
 
-    fun respondToTeamInvitation(invitationId: String, accept: Boolean): TeamOperationResult {
-        val res = teamRepo.respondToInvitation(invitationId, accept, _uiState.value.profile)
-        if (res is TeamOperationResult.Success) persistTeamState()
-        return res
-    }
+    suspend fun respondToTeamInvitation(invitationId: String, accept: Boolean): TeamOperationResult =
+        teamRepo.respondToInvitation(invitationId, accept)
 
-    fun respondToTeamJoinRequest(requestId: String, accept: Boolean): TeamOperationResult {
-        val res = teamRepo.respondToJoinRequest(requestId, accept, _uiState.value.profile.username)
-        if (res is TeamOperationResult.Success) persistTeamState()
-        return res
-    }
+    suspend fun respondToTeamJoinRequest(requestId: String, accept: Boolean): TeamOperationResult =
+        teamRepo.respondToJoinRequest(requestId, accept)
 
-    fun removeTeamMember(targetUsername: String): TeamOperationResult {
+    suspend fun removeTeamMember(targetUsername: String): TeamOperationResult {
         val teamId = _uiState.value.currentTeamId
             ?: return TeamOperationResult.Failure("You do not belong to a team.")
-        val res = teamRepo.removeMember(teamId, targetUsername, _uiState.value.profile.username)
-        if (res is TeamOperationResult.Success) persistTeamState()
-        return res
+        return teamRepo.removeMember(teamId, targetUsername)
     }
 
-    fun transferTeamLeadership(newLeaderUsername: String): TeamOperationResult {
+    suspend fun transferTeamLeadership(newLeaderUsername: String): TeamOperationResult {
         val teamId = _uiState.value.currentTeamId
             ?: return TeamOperationResult.Failure("You do not belong to a team.")
-        val res = teamRepo.transferLeadership(teamId, newLeaderUsername, _uiState.value.profile.username)
-        if (res is TeamOperationResult.Success) persistTeamState()
-        return res
+        return teamRepo.transferLeadership(teamId, newLeaderUsername)
     }
 
-    fun leaveCurrentTeam(): TeamOperationResult {
+    suspend fun leaveCurrentTeam(): TeamOperationResult {
         val teamId = _uiState.value.currentTeamId
             ?: return TeamOperationResult.Failure("You do not belong to a team.")
-        val res = teamRepo.leaveTeam(teamId, _uiState.value.profile.username)
-        if (res is TeamOperationResult.Success) persistTeamState()
-        return res
+        return teamRepo.leaveTeam(teamId)
     }
 
-    fun disbandCurrentTeam(): TeamOperationResult {
+    suspend fun disbandCurrentTeam(): TeamOperationResult {
         val teamId = _uiState.value.currentTeamId
             ?: return TeamOperationResult.Failure("You do not belong to a team.")
-        val res = teamRepo.disbandTeam(teamId, _uiState.value.profile.username)
-        if (res is TeamOperationResult.Success) persistTeamState()
-        return res
+        return teamRepo.disbandTeam(teamId)
     }
 
-    fun updateCurrentTeamInfo(
+    suspend fun updateCurrentTeamInfo(
         name: String,
         description: String,
         logoUri: String?,
@@ -1030,23 +1194,19 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
     ): TeamOperationResult {
         val teamId = _uiState.value.currentTeamId
             ?: return TeamOperationResult.Failure("You do not belong to a team.")
-        val res = teamRepo.updateTeamInfo(
+        return teamRepo.updateTeamInfo(
             teamId = teamId,
             name = name,
             description = description,
             logoUri = logoUri,
             visibility = visibility,
-            requiresApproval = requiresApproval,
-            actorUsername = _uiState.value.profile.username
+            requiresApproval = requiresApproval
         )
-        if (res is TeamOperationResult.Success) persistTeamState()
-        return res
     }
 
     // --- Support ---
-    fun submitSupportTicket(subject: String, category: String, message: String) {
+    suspend fun submitSupportTicket(subject: String, category: String, message: String): Result<SupportTicket> =
         supportRepo.submitTicket(subject, category, message)
-    }
 
     fun clearStatusBanner() {
         _uiState.update { it.copy(statusBannerMessage = null) }
@@ -1056,8 +1216,17 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
         otpTimerJob?.cancel()
         otpUsed = false
         otpExpiresAtEpochSec = 0L
+        stopLiveSync()
+        synchronized(pendingChangedTables) { pendingChangedTables.clear() }
         viewModelScope.launch {
             authRepo.signOut()
+            tournamentRepo.clear()
+            matchRepo.clear()
+            walletRepo.clear()
+            leaderboardRepo.clear()
+            notificationRepo.clear()
+            supportRepo.clear()
+            teamRepo.clear()
             _uiState.update {
                 it.copy(
                     isAuthenticated = false,
@@ -1075,13 +1244,23 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
                     onboardingError = null,
                     prefillGoogleName = null,
                     statusBannerMessage = null,
+                    dataError = null,
+                    isDataLoading = false,
+                    isRealtimeConnected = false,
+                    lastSyncedAtLabel = null,
                     isAuthLoading = false,
                     isSearchActive = false,
-                    filter = TournamentFilter()
+                    filter = TournamentFilter(),
+                    leaderboardEntries = emptyMap()
                 )
             }
             onLoggedOut()
         }
+    }
+
+    override fun onCleared() {
+        realtimeClient.shutdown()
+        super.onCleared()
     }
 }
 

@@ -21,6 +21,8 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MonetizationOn
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PersonOutline
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.Tournament
+import com.example.data.model.TournamentMatch
 import com.example.data.model.TournamentParticipantSlot
 import com.example.data.model.TournamentRegistration
 import com.example.data.model.TournamentStatus
@@ -127,9 +130,33 @@ internal fun RegisteredMatchStateCard(
                     }
 
                     val hasExtraStats = registration.kills != null ||
+                        registration.damageDealt != null ||
+                        registration.headshots != null ||
                         registration.totalPoints != null ||
-                        !registration.finalScore.isNullOrBlank()
+                        !registration.finalScore.isNullOrBlank() ||
+                        registration.isBooyah ||
+                        registration.isMvp
                     if (hasExtraStats) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (registration.isBooyah) {
+                                HyperBadge(
+                                    text = "BOOYAH",
+                                    backgroundColor = HyperTheme.colors.rewardGold.copy(alpha = 0.18f),
+                                    contentColor = HyperTheme.colors.rewardGold
+                                )
+                            }
+                            if (registration.isMvp) {
+                                HyperBadge(
+                                    text = "MVP",
+                                    backgroundColor = CrimsonRed.copy(alpha = 0.16f),
+                                    contentColor = CrimsonRed
+                                )
+                            }
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -137,8 +164,14 @@ internal fun RegisteredMatchStateCard(
                             registration.kills?.let {
                                 InlineStatChip("Kills", "$it")
                             }
+                            registration.damageDealt?.let {
+                                InlineStatChip("Dmg", "$it")
+                            }
+                            registration.headshots?.let {
+                                InlineStatChip("HS", "$it")
+                            }
                             registration.placementPoints?.let {
-                                InlineStatChip("Placement", "$it pts")
+                                InlineStatChip("Place", "$it pts")
                             }
                             registration.totalPoints?.let {
                                 InlineStatChip("Total", "$it pts")
@@ -148,6 +181,8 @@ internal fun RegisteredMatchStateCard(
                             }
                         }
                     }
+
+                    RegistrationSnapshotSummary(registration = registration)
                 }
             }
         }
@@ -254,6 +289,257 @@ internal fun RegisteredMatchStateCard(
                             testTag = "details_copy_room_password"
                         )
                     }
+
+                    RegistrationSnapshotSummary(registration = registration)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RegistrationSnapshotSummary(registration: TournamentRegistration) {
+    HorizontalDivider(thickness = 0.75.dp, color = HyperTheme.colors.subtleDivider)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        val feeText = if (registration.entryFeePaid <= 0) {
+            "Free (₹0)"
+        } else {
+            val splitParts = buildList {
+                if (registration.paidFromDeposit > 0) add("Dep ₹${registration.paidFromDeposit}")
+                if (registration.paidFromWinning > 0) add("Win ₹${registration.paidFromWinning}")
+            }
+            if (splitParts.isNotEmpty()) {
+                "₹${formatTournamentRupees(registration.entryFeePaid)} (${splitParts.joinToString(" + ")})"
+            } else {
+                "₹${formatTournamentRupees(registration.entryFeePaid)}"
+            }
+        }
+        SnapshotInfoRow("Your Slot", registration.slotNumber?.let { "#${it.toString().padStart(2, '0')}" } ?: "Assigned")
+        SnapshotInfoRow("Fee Paid", feeText)
+        registration.transactionReference?.let { SnapshotInfoRow("TX Ref", it) }
+        val playerLabel = listOfNotNull(
+            registration.playerIgn?.takeIf { it.isNotBlank() },
+            registration.playerGameUid?.takeIf { it.isNotBlank() }?.let { "UID $it" }
+        ).joinToString("  •  ")
+        if (playerLabel.isNotBlank()) {
+            SnapshotInfoRow("Player", playerLabel)
+        }
+        val teamLabel = listOfNotNull(
+            registration.teamName?.takeIf { it.isNotBlank() },
+            registration.teamCode?.takeIf { it.isNotBlank() }?.let { "($it)" }
+        ).joinToString(" ")
+        if (teamLabel.isNotBlank()) {
+            SnapshotInfoRow("Team", teamLabel)
+        }
+    }
+}
+
+@Composable
+private fun SnapshotInfoRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = HyperTheme.colors.mutedText
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.SemiBold,
+                fontFeatureSettings = "tnum"
+            ),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+internal fun FreeFireSpecsCard(tournament: Tournament) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("freefire_specs_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Settings,
+                    contentDescription = null,
+                    tint = CrimsonRed,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = "${tournament.gameVersionLabel} Specs & Room Rules",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                HyperBadge(
+                    text = tournament.region.uppercase(),
+                    backgroundColor = MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = MaterialTheme.colorScheme.onSurface
+                )
+                HyperBadge(
+                    text = tournament.perspective.uppercase(),
+                    backgroundColor = MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = MaterialTheme.colorScheme.onSurface
+                )
+                HyperBadge(
+                    text = "${tournament.totalMatches} MATCH${if (tournament.totalMatches == 1) "" else "ES"}",
+                    backgroundColor = CrimsonRed.copy(alpha = 0.14f),
+                    contentColor = CrimsonRed
+                )
+            }
+
+            SnapshotInfoRow("Device Policy", tournament.devicePolicy)
+            SnapshotInfoRow("Organizer", tournament.organizerName)
+            tournament.checkInText?.let { SnapshotInfoRow("Check-in Opens", it) }
+
+            if (tournament.scoringFormat != null || tournament.killPoint != null || tournament.roundsToWin != null) {
+                HorizontalDivider(thickness = 0.75.dp, color = HyperTheme.colors.subtleDivider)
+                Text(
+                    text = "SCORING SYSTEM",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = HyperTheme.colors.mutedText
+                )
+                tournament.scoringFormat?.let { SnapshotInfoRow("Format", it) }
+                tournament.killPoint?.let { SnapshotInfoRow("Per Kill", "$it pt${if (it == 1) "" else "s"}") }
+                tournament.roundsToWin?.let { SnapshotInfoRow("Rounds to Win", "$it") }
+                tournament.tiebreaker?.let { SnapshotInfoRow("Tiebreaker", it) }
+                if (tournament.placementPoints.isNotEmpty()) {
+                    val pointsText = tournament.placementPoints
+                        .filter { it.second > 0 }
+                        .joinToString("  •  ") { "#${it.first}: ${it.second}" }
+                    if (pointsText.isNotBlank()) {
+                        Text(
+                            text = "Placement Pts — $pointsText",
+                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+
+            if (tournament.roomSettings.isNotEmpty()) {
+                HorizontalDivider(thickness = 0.75.dp, color = HyperTheme.colors.subtleDivider)
+                Text(
+                    text = "CUSTOM ROOM SETTINGS",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = HyperTheme.colors.mutedText
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    tournament.roomSettings.forEach { (key, value) ->
+                        SnapshotInfoRow(key, value)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun TournamentScheduleCard(matches: List<TournamentMatch>) {
+    if (matches.isEmpty()) return
+
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("tournament_schedule_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Schedule,
+                    contentDescription = null,
+                    tint = CrimsonRed,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = "Match Schedule (${matches.size})",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+
+            matches.forEachIndexed { idx, match ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "${match.stageLabel} • ${match.title}",
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = buildString {
+                                append("${match.mapName} • ${match.perspective}")
+                                match.maxPlayers?.let { append(" • $it Players") }
+                                append(" • ${match.scheduleText}")
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = HyperTheme.colors.mutedText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        match.winnerTeamName?.let { winner ->
+                            Text(
+                                text = "Winner: $winner",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = HyperTheme.colors.rewardGold
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    HyperBadge(
+                        text = match.status.uppercase(),
+                        backgroundColor = if (match.status.equals("live", ignoreCase = true)) {
+                            CrimsonRed.copy(alpha = 0.16f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant
+                        },
+                        contentColor = if (match.status.equals("live", ignoreCase = true)) {
+                            CrimsonRed
+                        } else {
+                            HyperTheme.colors.mutedText
+                        }
+                    )
+                }
+                if (idx < matches.lastIndex) {
+                    HorizontalDivider(thickness = 0.5.dp, color = HyperTheme.colors.subtleDivider)
                 }
             }
         }

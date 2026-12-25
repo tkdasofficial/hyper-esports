@@ -40,7 +40,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.data.mock.TeamMockDataSource
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import com.example.data.validation.TeamValidation
 import com.example.data.model.MAX_TEAM_MEMBERS
 import com.example.data.model.ManagedTeam
 import com.example.data.model.TeamInvitation
@@ -68,12 +70,13 @@ import com.example.ui.theme.HyperTheme
 fun JoinByCodeSheet(
     userHasTeam: Boolean,
     validateCode: (String) -> String?,
-    findByCode: (String) -> ManagedTeam?,
+    findByCode: suspend (String) -> ManagedTeam?,
     hasPendingRequest: (String) -> Boolean,
-    onConfirmJoin: (String) -> TeamOperationResult,
+    onConfirmJoin: suspend (String) -> TeamOperationResult,
     onJoinedSuccess: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var codeInput by remember { mutableStateOf("#") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
@@ -130,11 +133,13 @@ fun JoinByCodeSheet(
                             errorMsg = formatErr
                             return@HyperPrimaryButton
                         }
-                        val found = findByCode(codeInput)
-                        if (found == null) {
-                            errorMsg = "No team found matching ${TeamMockDataSource.formatShortCode(codeInput)}."
-                        } else {
-                            previewTeam = found
+                        scope.launch {
+                            val found = findByCode(codeInput)
+                            if (found == null) {
+                                errorMsg = "No team found matching ${TeamValidation.formatShortCode(codeInput)}."
+                            } else {
+                                previewTeam = found
+                            }
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
@@ -207,12 +212,10 @@ fun JoinByCodeSheet(
                         text = if (team.requiresApproval) "Request to Join" else "Confirm Join",
                         enabled = canAct,
                         onClick = {
-                            when (val res = onConfirmJoin(team.id)) {
-                                is TeamOperationResult.Success -> {
-                                    onJoinedSuccess(res.message)
-                                }
-                                is TeamOperationResult.Failure -> {
-                                    errorMsg = res.reason
+                            scope.launch {
+                                when (val res = onConfirmJoin(team.id)) {
+                                    is TeamOperationResult.Success -> onJoinedSuccess(res.message)
+                                    is TeamOperationResult.Failure -> errorMsg = res.reason
                                 }
                             }
                         },
@@ -235,10 +238,11 @@ fun InviteMembersSheet(
     directory: List<TeamUserDirectoryEntry>,
     allTeams: List<ManagedTeam>,
     sentInvitations: List<TeamInvitation>,
-    onSendInvite: (String) -> TeamOperationResult,
+    onSendInvite: suspend (String) -> TeamOperationResult,
     onFeedback: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var query by remember { mutableStateOf("") }
     var feedback by remember { mutableStateOf<String?>(null) }
@@ -368,13 +372,15 @@ fun InviteMembersSheet(
                                     enabled = !team.isFull,
                                     height = 38.dp,
                                     onClick = {
-                                        when (val res = onSendInvite(entry.username)) {
-                                            is TeamOperationResult.Success -> {
-                                                feedback = null
-                                                onFeedback(res.message)
-                                            }
-                                            is TeamOperationResult.Failure -> {
-                                                feedback = res.reason
+                                        scope.launch {
+                                            when (val res = onSendInvite(entry.username)) {
+                                                is TeamOperationResult.Success -> {
+                                                    feedback = null
+                                                    onFeedback(res.message)
+                                                }
+                                                is TeamOperationResult.Failure -> {
+                                                    feedback = res.reason
+                                                }
                                             }
                                         }
                                     },
@@ -397,10 +403,11 @@ fun InviteMembersSheet(
 fun PendingInvitationsSheet(
     invitations: List<TeamInvitation>,
     userHasTeam: Boolean,
-    onRespond: (String, Boolean) -> TeamOperationResult,
+    onRespond: suspend (String, Boolean) -> TeamOperationResult,
     onFeedback: (String, Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(
@@ -473,10 +480,11 @@ fun PendingInvitationsSheet(
                                     leadingIcon = Icons.Filled.Close,
                                     height = 42.dp,
                                     onClick = {
-                                        val res = onRespond(inv.id, false)
-                                        when (res) {
-                                            is TeamOperationResult.Success -> onFeedback(res.message, false)
-                                            is TeamOperationResult.Failure -> onFeedback(res.reason, false)
+                                        scope.launch {
+                                            when (val res = onRespond(inv.id, false)) {
+                                                is TeamOperationResult.Success -> onFeedback(res.message, false)
+                                                is TeamOperationResult.Failure -> onFeedback(res.reason, false)
+                                            }
                                         }
                                     },
                                     modifier = Modifier.weight(1f),
@@ -488,10 +496,11 @@ fun PendingInvitationsSheet(
                                     enabled = !userHasTeam && inv.memberCount < inv.maxMembers,
                                     height = 42.dp,
                                     onClick = {
-                                        val res = onRespond(inv.id, true)
-                                        when (res) {
-                                            is TeamOperationResult.Success -> onFeedback(res.message, true)
-                                            is TeamOperationResult.Failure -> onFeedback(res.reason, false)
+                                        scope.launch {
+                                            when (val res = onRespond(inv.id, true)) {
+                                                is TeamOperationResult.Success -> onFeedback(res.message, true)
+                                                is TeamOperationResult.Failure -> onFeedback(res.reason, false)
+                                            }
                                         }
                                     },
                                     modifier = Modifier.weight(1f),
@@ -514,10 +523,11 @@ fun PendingInvitationsSheet(
 fun JoinRequestsSheet(
     team: ManagedTeam,
     requests: List<TeamJoinRequest>,
-    onRespond: (String, Boolean) -> TeamOperationResult,
+    onRespond: suspend (String, Boolean) -> TeamOperationResult,
     onFeedback: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(
@@ -594,13 +604,15 @@ fun JoinRequestsSheet(
                                     text = "Reject",
                                     height = 40.dp,
                                     onClick = {
-                                        val res = onRespond(req.id, false)
-                                        onFeedback(
-                                            when (res) {
-                                                is TeamOperationResult.Success -> res.message
-                                                is TeamOperationResult.Failure -> res.reason
-                                            }
-                                        )
+                                        scope.launch {
+                                            val res = onRespond(req.id, false)
+                                            onFeedback(
+                                                when (res) {
+                                                    is TeamOperationResult.Success -> res.message
+                                                    is TeamOperationResult.Failure -> res.reason
+                                                }
+                                            )
+                                        }
                                     },
                                     modifier = Modifier.weight(1f)
                                 )
@@ -609,13 +621,15 @@ fun JoinRequestsSheet(
                                     enabled = !team.isFull,
                                     height = 40.dp,
                                     onClick = {
-                                        val res = onRespond(req.id, true)
-                                        onFeedback(
-                                            when (res) {
-                                                is TeamOperationResult.Success -> res.message
-                                                is TeamOperationResult.Failure -> res.reason
-                                            }
-                                        )
+                                        scope.launch {
+                                            val res = onRespond(req.id, true)
+                                            onFeedback(
+                                                when (res) {
+                                                    is TeamOperationResult.Success -> res.message
+                                                    is TeamOperationResult.Failure -> res.reason
+                                                }
+                                            )
+                                        }
                                     },
                                     modifier = Modifier.weight(1f)
                                 )

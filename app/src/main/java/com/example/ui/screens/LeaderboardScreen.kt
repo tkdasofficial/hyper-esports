@@ -98,15 +98,23 @@ fun LeaderboardScreen(
                     }
                 }
 
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    items(entries, key = { "${it.category}_${it.rank}" }) { entry ->
-                        LeaderboardCapsuleCard(entry = entry)
+                if (entries.isEmpty()) {
+                    com.example.ui.components.HyperEmptyState(
+                        icon = Icons.Filled.Person,
+                        title = "No Rankings Yet",
+                        description = "Verified tournament results will appear here once matches are completed."
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(entries, key = { "${it.category}_${it.rank}" }) { entry ->
+                            LeaderboardCapsuleCard(entry = entry)
+                        }
+                        item { Spacer(modifier = Modifier.height(14.dp)) }
                     }
-                    item { Spacer(modifier = Modifier.height(14.dp)) }
                 }
             }
         }

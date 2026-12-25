@@ -76,10 +76,10 @@ fun TeamsScreen(
     onOpenTeamDetails: (String) -> Unit,
     onOpenMyTeamDashboard: () -> Unit,
     validateTeamCode: (String) -> String?,
-    findTeamByCode: (String) -> ManagedTeam?,
+    findTeamByCode: suspend (String) -> ManagedTeam?,
     hasPendingRequest: (String) -> Boolean,
-    onJoinOrRequestTeam: (String) -> TeamOperationResult,
-    onRespondInvitation: (String, Boolean) -> TeamOperationResult
+    onJoinOrRequestTeam: suspend (String) -> TeamOperationResult,
+    onRespondInvitation: suspend (String, Boolean) -> TeamOperationResult
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -223,18 +223,16 @@ fun TeamsScreen(
                                         isPendingRequest = isPending,
                                         onClick = { onOpenTeamDetails(team.id) },
                                         onActionClick = {
-                                            when (val res = onJoinOrRequestTeam(team.id)) {
-                                                is TeamOperationResult.Success -> {
-                                                    if (state.currentTeamId != null || !team.requiresApproval) {
-                                                        onOpenMyTeamDashboard()
-                                                    } else {
-                                                        scope.launch {
+                                            scope.launch {
+                                                when (val res = onJoinOrRequestTeam(team.id)) {
+                                                    is TeamOperationResult.Success -> {
+                                                        if (!team.requiresApproval) {
+                                                            onOpenMyTeamDashboard()
+                                                        } else {
                                                             snackbarHostState.showSnackbar(res.message)
                                                         }
                                                     }
-                                                }
-                                                is TeamOperationResult.Failure -> {
-                                                    scope.launch {
+                                                    is TeamOperationResult.Failure -> {
                                                         snackbarHostState.showSnackbar(res.reason)
                                                     }
                                                 }

@@ -56,6 +56,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -106,8 +107,10 @@ fun SearchScreen(
     onSelectStatus: (TournamentStatus?) -> Unit,
     onClearFilters: () -> Unit,
     onViewTournament: (String) -> Unit,
-    onJoinTournament: (String) -> RegistrationResult
+    onJoinTournament: suspend (String) -> RegistrationResult
 ) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var isJoining by remember { mutableStateOf(false) }
     BackHandler { onBackToHome() }
 
     var showFilterSheet by remember { mutableStateOf(false) }
@@ -367,7 +370,15 @@ fun SearchScreen(
                                 tournament = tournament,
                                 isJoined = tournament.id in joinedIds,
                                 onViewDetails = onViewTournament,
-                                onJoinClick = { id -> joinDialogResult = onJoinTournament(id) }
+                                onJoinClick = { id ->
+                                    if (!isJoining) {
+                                        isJoining = true
+                                        scope.launch {
+                                            joinDialogResult = onJoinTournament(id)
+                                            isJoining = false
+                                        }
+                                    }
+                                }
                             )
                         }
                         item { Spacer(modifier = Modifier.height(16.dp)) }

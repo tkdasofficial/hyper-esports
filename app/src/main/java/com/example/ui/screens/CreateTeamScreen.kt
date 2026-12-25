@@ -70,7 +70,7 @@ import kotlinx.coroutines.launch
 fun CreateTeamScreen(
     state: HyperUiState,
     validateTeamName: (String) -> String?,
-    onCreateTeam: (
+    onCreateTeam: suspend (
         name: String,
         description: String,
         logoUri: String?,
@@ -78,7 +78,7 @@ fun CreateTeamScreen(
         requiresApproval: Boolean
     ) -> TeamOperationResult,
     findTeamById: (String) -> ManagedTeam?,
-    onInviteMember: (String) -> TeamOperationResult,
+    onInviteMember: suspend (String) -> TeamOperationResult,
     onGoToDashboard: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -341,33 +341,24 @@ fun CreateTeamScreen(
                                         nameError = err
                                         return@HyperPrimaryButton
                                     }
-                                    when (
-                                        val res = onCreateTeam(
-                                            teamName,
-                                            description,
-                                            logoUri,
-                                            visibility,
-                                            requiresApproval
-                                        )
-                                    ) {
-                                        is TeamOperationResult.Success -> {
-                                            createdTeam = res.teamId?.let { id ->
-                                                findTeamById(id) ?: state.teams.find { it.id == id }
-                                            } ?: ManagedTeam(
-                                                id = res.teamId.orEmpty(),
-                                                name = teamName.trim(),
-                                                code = "#NEW0000",
-                                                description = description.trim(),
-                                                logoUri = logoUri,
-                                                visibility = visibility,
-                                                requiresApproval = requiresApproval,
-                                                leaderUsername = state.profile.username,
-                                                members = emptyList(),
-                                                createdAt = "Today"
+                                    scope.launch {
+                                        when (
+                                            val res = onCreateTeam(
+                                                teamName,
+                                                description,
+                                                logoUri,
+                                                visibility,
+                                                requiresApproval
                                             )
-                                        }
-                                        is TeamOperationResult.Failure -> {
-                                            nameError = res.reason
+                                        ) {
+                                            is TeamOperationResult.Success -> {
+                                                createdTeam = res.teamId?.let { id ->
+                                                    findTeamById(id) ?: state.teams.find { it.id == id }
+                                                }
+                                            }
+                                            is TeamOperationResult.Failure -> {
+                                                nameError = res.reason
+                                            }
                                         }
                                     }
                                 },

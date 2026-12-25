@@ -425,6 +425,79 @@ fun UniversalMyMatchCard(
                 }
             }
 
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // 2b. Compact join snapshot (Slot #, Fee Paid, Team / TX Ref)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                registration.slotNumber?.let { slot ->
+                    MatchTagChip(
+                        text = "SLOT #${slot.toString().padStart(2, '0')}",
+                        backgroundColor = CrimsonRed.copy(alpha = 0.14f),
+                        contentColor = CrimsonRed
+                    )
+                }
+                MatchTagChip(
+                    text = if (registration.entryFeePaid <= 0) "FREE" else "₹${registration.entryFeePaid}",
+                    backgroundColor = MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = MaterialTheme.colorScheme.onSurface
+                )
+                registration.teamName?.takeIf { it.isNotBlank() }?.let { team ->
+                    MatchTagChip(
+                        text = team.uppercase(),
+                        backgroundColor = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = HyperTheme.colors.mutedText
+                    )
+                } ?: registration.transactionReference?.let { txRef ->
+                    MatchTagChip(
+                        text = txRef,
+                        backgroundColor = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = HyperTheme.colors.mutedText
+                    )
+                }
+            }
+
+            if (isCompleted && (registration.isBooyah || registration.isMvp || registration.damageDealt != null || registration.kills != null)) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (registration.isBooyah) {
+                        MatchTagChip(
+                            text = "BOOYAH",
+                            backgroundColor = HyperTheme.colors.rewardGold.copy(alpha = 0.18f),
+                            contentColor = HyperTheme.colors.rewardGold
+                        )
+                    }
+                    if (registration.isMvp) {
+                        MatchTagChip(
+                            text = "MVP",
+                            backgroundColor = CrimsonRed.copy(alpha = 0.16f),
+                            contentColor = CrimsonRed
+                        )
+                    }
+                    val statLine = buildList {
+                        registration.kills?.let { add("$it Kills") }
+                        registration.damageDealt?.let { add("$it Dmg") }
+                        registration.headshots?.let { add("$it HS") }
+                    }.joinToString(" • ")
+                    if (statLine.isNotBlank()) {
+                        Text(
+                            text = statLine,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = HyperTheme.colors.mutedText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
             Spacer(modifier = Modifier.height(12.dp))
 
             // 4. Full-width capsule Crimson Red VIEW DETAILS button

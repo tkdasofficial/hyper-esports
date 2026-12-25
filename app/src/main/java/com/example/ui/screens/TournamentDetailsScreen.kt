@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -62,7 +63,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import com.example.data.mock.TournamentParticipantMockBuilder
+import androidx.compose.runtime.LaunchedEffect
+import com.example.data.model.TournamentParticipantSlot
 import com.example.data.model.GameMode
 import com.example.data.model.MatchType
 import com.example.data.model.PlayerProfile
@@ -70,9 +72,11 @@ import com.example.data.model.RegistrationResult
 import com.example.data.model.SpecialFormat
 import com.example.data.model.Tournament
 import com.example.data.model.TournamentDetailsTab
+import com.example.data.model.TournamentMatch
 import com.example.data.model.TournamentRegistration
 import com.example.data.model.TournamentStatus
 import com.example.ui.components.HyperBadge
+import com.example.ui.components.HyperCircleIconButton
 import com.example.ui.components.HyperEmptyState
 import com.example.ui.components.HyperPrimaryButton
 import com.example.ui.components.HyperTopBar
@@ -94,13 +98,28 @@ fun TournamentDetailsScreen(
     registration: TournamentRegistration?,
     profile: PlayerProfile,
     walletBalance: Int,
+    liveSyncRevision: Long = 0L,
+    isRealtimeConnected: Boolean = false,
     onBack: () -> Unit,
-    onRegister: (String) -> RegistrationResult
+    onRefresh: () -> Unit = {},
+    onFetchSlots: suspend (Tournament) -> List<TournamentParticipantSlot>,
+    onFetchMatches: suspend (String) -> List<TournamentMatch> = { emptyList() },
+    onRegister: suspend (String) -> RegistrationResult
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var resultDialog by remember { mutableStateOf<RegistrationResult?>(null) }
+    var isRegistering by remember { mutableStateOf(false) }
     var selectedTab by rememberSaveable { mutableStateOf(TournamentDetailsTab.PRIZE_DISTRIBUTION) }
+    var liveSlots by remember { mutableStateOf<List<TournamentParticipantSlot>>(emptyList()) }
+    var liveMatches by remember { mutableStateOf<List<TournamentMatch>>(emptyList()) }
+
+    LaunchedEffect(tournament?.id, tournament?.filledSlots, liveSyncRevision) {
+        if (tournament != null) {
+            liveSlots = onFetchSlots(tournament)
+            liveMatches = onFetchMatches(tournament.id)
+        }
+    }
 
     val isRegistered = registration != null
 
@@ -111,7 +130,29 @@ fun TournamentDetailsScreen(
             .windowInsetsPadding(WindowInsets.navigationBars)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            HyperTopBar(title = "Tournament Details", showBack = true, onBackClick = onBack)
+            HyperTopBar(
+                title = "Tournament Details",
+                showBack = true,
+                onBackClick = onBack,
+                rightContent = {
+                    HyperCircleIconButton(
+                        icon = Icons.Filled.Refresh,
+                        contentDescription = if (isRealtimeConnected) "Live synced — tap to refresh" else "Refresh details",
+                        onClick = {
+                            onRefresh()
+                            tournament?.let { t ->
+                                scope.launch {
+                                    liveSlots = onFetchSlots(t)
+                                    liveMatches = onFetchMatches(t.id)
+                                }
+                            }
+                        },
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        iconTint = if (isRealtimeConnected) CrimsonRed else MaterialTheme.colorScheme.onSurface,
+                        testTag = "details_refresh_button"
+                    )
+                }
+            )
 
             if (tournament == null) {
                 HyperEmptyState(
@@ -126,21 +167,7 @@ fun TournamentDetailsScreen(
                     painterResource(tournament.imageRes)
                 } else null
 
-                val slots = remember(
-                    tournament.id,
-                    tournament.filledSlots,
-                    tournament.totalSlots,
-                    profile.username,
-                    profile.ign,
-                    profile.team?.id,
-                    isRegistered
-                ) {
-                    TournamentParticipantMockBuilder.buildSlots(
-                        tournament = tournament,
-                        currentProfile = profile,
-                        isRegistered = isRegistered
-                    )
-                }
+                val slots = liveSlots
 
                 val formatTag = when {
                     tournament.gameMode == GameMode.LW -> {
@@ -217,6 +244,18 @@ fun TournamentDetailsScreen(
                                             text = "6V6 SPECIAL",
                                             backgroundColor = ObsidianBlack.copy(alpha = 0.82f),
                                             contentColor = IceWhite
+                                        )
+                                    }
+                                    HyperBadge(
+                                        text = tournament.gameVersionLabel.uppercase(),
+                                        backgroundColor = ObsidianBlack.copy(alpha = 0.82f),
+                                        contentColor = IceWhite
+                                    )
+                                    if (tournament.isTestData) {
+                                        HyperBadge(
+                                            text = "TEST",
+                                            backgroundColor = HyperTheme.colors.rewardGold.copy(alpha = 0.9f),
+                                            contentColor = ObsidianBlack
                                         )
                                     }
                                 }
@@ -395,6 +434,22 @@ fun TournamentDetailsScreen(
                             }
                         }
 
+                        // Free Fire MAX Specs & Custom Room Settings
+                        item(key = "freefire_specs") {
+                            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                                FreeFireSpecsCard(tournament = tournament)
+                            }
+                        }
+
+                        // Live Match Schedule / Rounds from public.matches
+                        if (liveMatches.isNotEmpty()) {
+                            item(key = "match_schedule") {
+                                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                                    TournamentScheduleCard(matches = liveMatches)
+                                }
+                            }
+                        }
+
                         // Registered Match State (Credentials w/ dot placeholders OR Completed Result)
                         if (registration != null) {
                             item(key = "registered_state") {
@@ -482,12 +537,23 @@ fun TournamentDetailsScreen(
                                 val ctaLabel = when {
                                     isRegistered -> "Already Registered"
                                     tournament.isFull -> "Match Full"
-                                    else -> "Register • ₹${formatTournamentRupees(tournament.entryFee)} (Mock)"
+                                    isRegistering -> "Registering..."
+                                    else -> "Register • ₹${formatTournamentRupees(tournament.entryFee)}"
                                 }
                                 HyperPrimaryButton(
                                     text = ctaLabel,
-                                    enabled = !isRegistered && !tournament.isFull,
-                                    onClick = { resultDialog = onRegister(tournament.id) },
+                                    enabled = !isRegistered && !tournament.isFull && !isRegistering,
+                                    onClick = {
+                                        isRegistering = true
+                                        scope.launch {
+                                            val res = onRegister(tournament.id)
+                                            resultDialog = res
+                                            if (res is RegistrationResult.Success) {
+                                                liveSlots = onFetchSlots(tournament)
+                                            }
+                                            isRegistering = false
+                                        }
+                                    },
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .widthIn(max = 600.dp),
@@ -524,15 +590,22 @@ fun TournamentDetailsScreen(
             },
             title = {
                 Text(
-                    text = if (isSuccess) "Registration Simulated" else "Registration Failed",
+                    text = if (isSuccess) "Registration Confirmed" else "Registration Failed",
                     style = MaterialTheme.typography.headlineSmall
                 )
             },
             text = {
                 Text(
                     text = when (res) {
-                        is RegistrationResult.Success ->
-                            "Your mock slot has been reserved in My Matches. No real payment was processed."
+                        is RegistrationResult.Success -> buildString {
+                            val r = res.registration
+                            append("Your slot has been confirmed in My Matches.")
+                            r.slotNumber?.let { append("\nSlot: #${it.toString().padStart(2, '0')}") }
+                            append("\nFee Paid: ${if (r.entryFeePaid <= 0) "Free (₹0)" else "₹${formatTournamentRupees(r.entryFeePaid)}"}")
+                            r.transactionReference?.let { append("\nTX Ref: $it") }
+                            r.playerIgn?.let { append("\nIGN: $it") }
+                            r.teamName?.let { append("\nTeam: $it") }
+                        }
                         is RegistrationResult.Failure -> res.reason
                     },
                     style = MaterialTheme.typography.bodyMedium,

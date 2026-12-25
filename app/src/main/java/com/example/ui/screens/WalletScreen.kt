@@ -45,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -77,10 +78,11 @@ fun WalletScreen(
     state: HyperUiState,
     onOpenProfile: () -> Unit,
     onOpenNotifications: () -> Unit,
-    onAddMoneyMock: (Int) -> Unit,
-    onWithdrawMock: (Int) -> Result<Unit>,
+    onRequestDeposit: suspend (Int, String) -> Result<String>,
+    onRequestWithdrawal: suspend (Int, String) -> Result<String>,
     onSelectTransactionFilter: (TransactionType?) -> Unit
 ) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     var showAddSheet by remember { mutableStateOf(false) }
     var showWithdrawSheet by remember { mutableStateOf(false) }
     var showAllTransactions by remember { mutableStateOf(false) }
@@ -221,7 +223,7 @@ fun WalletScreen(
                         HyperEmptyState(
                             icon = Icons.Filled.ReceiptLong,
                             title = "No transactions yet",
-                            description = "Your simulated deposits, entries, and prizes will show here."
+                            description = "Your deposits, tournament entries, withdrawals, and prizes will show here."
                         )
                     }
                 } else {
@@ -238,33 +240,46 @@ fun WalletScreen(
 
     if (showAddSheet) {
         WalletAmountSheet(
-            title = "Add Money (Simulated)",
-            helper = "Phase 1 mock top-up only. No real payment occurs.",
-            maxAmount = null,
-            ctaText = "Simulate Deposit",
+            title = "Request Deposit",
+            helper = "No live payment gateway is connected yet. Enter your payment/UTR reference to submit a Pending verification request — balance is credited only after approval.",
+            referenceLabel = "Payment / UTR Reference",
+            referencePlaceholder = "e.g. UTR1234567890",
+            minAmount = 10,
+            maxAmount = 50000,
+            ctaText = "Submit Deposit Request",
             onDismiss = { showAddSheet = false },
-            onConfirm = { amount ->
-                onAddMoneyMock(amount)
-                feedbackMessage = "Simulated deposit of ₹$amount added."
+            onConfirm = { amount, reference ->
                 showAddSheet = false
+                scope.launch {
+                    val result = onRequestDeposit(amount, reference)
+                    feedbackMessage = result.fold(
+                        onSuccess = { it },
+                        onFailure = { it.message ?: "Unable to submit deposit request." }
+                    )
+                }
             }
         )
     }
 
     if (showWithdrawSheet) {
         WalletAmountSheet(
-            title = "Withdraw (Simulated)",
-            helper = "Eligible Winning Balance: ₹${state.wallet.winningBalance}. No real payout occurs.",
+            title = "Request Withdrawal",
+            helper = "Eligible Winning Balance: ₹${state.wallet.winningBalance}. Submitted requests are held as Pending until reviewed and paid out.",
+            referenceLabel = "UPI ID or Payout Reference",
+            referencePlaceholder = "e.g. player@upi",
+            minAmount = 50,
             maxAmount = state.wallet.winningBalance,
-            ctaText = "Submit Mock Request",
+            ctaText = "Submit Withdrawal Request",
             onDismiss = { showWithdrawSheet = false },
-            onConfirm = { amount ->
-                val result = onWithdrawMock(amount)
-                feedbackMessage = result.fold(
-                    onSuccess = { "Mock withdrawal of ₹$amount submitted." },
-                    onFailure = { it.message ?: "Unable to withdraw." }
-                )
+            onConfirm = { amount, payoutNote ->
                 showWithdrawSheet = false
+                scope.launch {
+                    val result = onRequestWithdrawal(amount, payoutNote)
+                    feedbackMessage = result.fold(
+                        onSuccess = { it },
+                        onFailure = { it.message ?: "Unable to submit withdrawal request." }
+                    )
+                }
             }
         )
     }
@@ -413,14 +428,19 @@ private fun TransactionRow(
 private fun WalletAmountSheet(
     title: String,
     helper: String,
+    referenceLabel: String,
+    referencePlaceholder: String,
+    minAmount: Int,
     maxAmount: Int?,
     ctaText: String,
     onDismiss: () -> Unit,
-    onConfirm: (Int) -> Unit
+    onConfirm: (Int, String) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var amountText by remember { mutableStateOf("") }
+    var referenceText by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    var refError by remember { mutableStateOf<String?>(null) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -451,6 +471,18 @@ private fun WalletAmountSheet(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 testTag = "wallet_amount_input"
             )
+            HyperTextField(
+                value = referenceText,
+                onValueChange = {
+                    referenceText = it.take(64)
+                    refError = null
+                },
+                label = referenceLabel,
+                placeholder = referencePlaceholder,
+                leadingIcon = Icons.Filled.ReceiptLong,
+                error = refError,
+                testTag = "wallet_reference_input"
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(100, 250, 500).forEach { preset ->
                     HyperSecondaryButton(
@@ -467,8 +499,14 @@ private fun WalletAmountSheet(
             HyperPrimaryButton(
                 text = ctaText,
                 onClick = {
-                    val err = Validators.validateAmount(amountText, maxBalance = maxAmount, minAmount = 50)
-                    if (err != null) error = err else onConfirm(amountText.toInt())
+                    val err = Validators.validateAmount(amountText, maxBalance = maxAmount, minAmount = minAmount)
+                    val cleanRef = referenceText.trim()
+                    val rErr = if (cleanRef.length < 5) "Enter a valid reference (min 5 characters)." else null
+                    error = err
+                    refError = rErr
+                    if (err == null && rErr == null) {
+                        onConfirm(amountText.toInt(), cleanRef)
+                    }
                 },
                 modifier = Modifier.fillMaxWidth(),
                 testTag = "wallet_confirm_amount_button"

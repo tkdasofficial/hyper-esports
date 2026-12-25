@@ -50,19 +50,24 @@ import com.example.ui.theme.CrimsonRed
 import com.example.ui.theme.HyperTheme
 import com.example.ui.viewmodel.HyperUiState
 
+import kotlinx.coroutines.launch
+import com.example.data.model.SupportTicket
+
 @Composable
 fun SupportScreen(
     state: HyperUiState,
     onBack: () -> Unit,
-    onSubmitTicket: (subject: String, category: String, message: String) -> Unit
+    onSubmitTicket: suspend (subject: String, category: String, message: String) -> Result<SupportTicket>
 ) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val categories = listOf("Tournament", "Payment & Wallet", "Account")
     var selectedCategory by remember { mutableStateOf(categories.first()) }
     var subject by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var subjectErr by remember { mutableStateOf<String?>(null) }
     var messageErr by remember { mutableStateOf<String?>(null) }
-    var submittedBanner by remember { mutableStateOf(false) }
+    var feedbackMessage by remember { mutableStateOf<String?>(null) }
+    var isSubmitting by remember { mutableStateOf(false) }
     var expandedFaqId by remember { mutableStateOf<String?>(null) }
 
     Column(
@@ -178,7 +183,7 @@ fun SupportScreen(
                             }
                             HyperTextField(
                                 value = subject,
-                                onValueChange = { subject = it; subjectErr = null; submittedBanner = false },
+                                onValueChange = { subject = it; subjectErr = null; feedbackMessage = null },
                                 label = "Subject",
                                 placeholder = "Brief summary of your issue",
                                 error = subjectErr,
@@ -186,7 +191,7 @@ fun SupportScreen(
                             )
                             HyperTextField(
                                 value = message,
-                                onValueChange = { message = it; messageErr = null; submittedBanner = false },
+                                onValueChange = { message = it; messageErr = null; feedbackMessage = null },
                                 label = "Message",
                                 placeholder = "Describe how we can help...",
                                 error = messageErr,
@@ -194,24 +199,38 @@ fun SupportScreen(
                                 minLines = 3,
                                 testTag = "support_message_input"
                             )
-                            if (submittedBanner) {
+                            feedbackMessage?.let { msg ->
                                 Text(
-                                    text = "Support message saved locally (mock status: Open).",
+                                    text = msg,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = CrimsonRed
                                 )
                             }
                             HyperPrimaryButton(
-                                text = "Send Message",
+                                text = if (isSubmitting) "Sending..." else "Send Message",
+                                enabled = !isSubmitting,
                                 onClick = {
                                     val (sErr, mErr) = Validators.validateSupportForm(subject, message)
                                     subjectErr = sErr
                                     messageErr = mErr
                                     if (sErr == null && mErr == null) {
-                                        onSubmitTicket(subject, selectedCategory, message)
-                                        subject = ""
-                                        message = ""
-                                        submittedBanner = true
+                                        isSubmitting = true
+                                        val s = subject
+                                        val m = message
+                                        scope.launch {
+                                            val res = onSubmitTicket(s, selectedCategory, m)
+                                            res.fold(
+                                                onSuccess = { ticket ->
+                                                    subject = ""
+                                                    message = ""
+                                                    feedbackMessage = "Ticket ${ticket.id} submitted (Open)."
+                                                },
+                                                onFailure = { err ->
+                                                    feedbackMessage = err.message ?: "Unable to submit ticket."
+                                                }
+                                            )
+                                            isSubmitting = false
+                                        }
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth(),

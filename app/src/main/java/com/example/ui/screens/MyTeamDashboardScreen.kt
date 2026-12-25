@@ -83,11 +83,11 @@ import kotlinx.coroutines.launch
 @Composable
 fun MyTeamDashboardScreen(
     state: HyperUiState,
-    onInviteMember: (String) -> TeamOperationResult,
-    onRespondToRequest: (String, Boolean) -> TeamOperationResult,
-    onRemoveMember: (String) -> TeamOperationResult,
-    onTransferLeadership: (String) -> TeamOperationResult,
-    onLeaveTeam: () -> TeamOperationResult,
+    onInviteMember: suspend (String) -> TeamOperationResult,
+    onRespondToRequest: suspend (String, Boolean) -> TeamOperationResult,
+    onRemoveMember: suspend (String) -> TeamOperationResult,
+    onTransferLeadership: suspend (String) -> TeamOperationResult,
+    onLeaveTeam: suspend () -> TeamOperationResult,
     onOpenSettings: () -> Unit,
     onBrowseTeams: () -> Unit,
     onBack: () -> Unit
@@ -479,12 +479,14 @@ fun MyTeamDashboardScreen(
                         confirmText = "Transfer",
                         onConfirm = {
                             memberToPromote = null
-                            val res = onTransferLeadership(target.username)
-                            val msg = when (res) {
-                                is TeamOperationResult.Success -> res.message
-                                is TeamOperationResult.Failure -> res.reason
+                            scope.launch {
+                                val res = onTransferLeadership(target.username)
+                                val msg = when (res) {
+                                    is TeamOperationResult.Success -> res.message
+                                    is TeamOperationResult.Failure -> res.reason
+                                }
+                                snackbarHostState.showSnackbar(msg)
                             }
-                            scope.launch { snackbarHostState.showSnackbar(msg) }
                         },
                         onDismiss = { memberToPromote = null }
                     )
@@ -497,12 +499,14 @@ fun MyTeamDashboardScreen(
                         confirmText = "Remove",
                         onConfirm = {
                             memberToRemove = null
-                            val res = onRemoveMember(target.username)
-                            val msg = when (res) {
-                                is TeamOperationResult.Success -> res.message
-                                is TeamOperationResult.Failure -> res.reason
+                            scope.launch {
+                                val res = onRemoveMember(target.username)
+                                val msg = when (res) {
+                                    is TeamOperationResult.Success -> res.message
+                                    is TeamOperationResult.Failure -> res.reason
+                                }
+                                snackbarHostState.showSnackbar(msg)
                             }
-                            scope.launch { snackbarHostState.showSnackbar(msg) }
                         },
                         onDismiss = { memberToRemove = null }
                     )
@@ -515,10 +519,10 @@ fun MyTeamDashboardScreen(
                         confirmText = "Leave Team",
                         onConfirm = {
                             showLeaveDialog = false
-                            when (val res = onLeaveTeam()) {
-                                is TeamOperationResult.Success -> onBrowseTeams()
-                                is TeamOperationResult.Failure -> {
-                                    scope.launch { snackbarHostState.showSnackbar(res.reason) }
+                            scope.launch {
+                                when (val res = onLeaveTeam()) {
+                                    is TeamOperationResult.Success -> onBrowseTeams()
+                                    is TeamOperationResult.Failure -> snackbarHostState.showSnackbar(res.reason)
                                 }
                             }
                         },

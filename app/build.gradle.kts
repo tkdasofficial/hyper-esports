@@ -23,9 +23,9 @@ android {
 
     // Public client configuration (safe for mobile apps; protected by RLS and OAuth SHA-1).
     // Never place service_role, secret keys, or OAuth client secrets here.
-    buildConfigField("String", "SUPABASE_URL", "\"https://dmefngokavfhliyzxqjm.supabase.co\"")
-    buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"sb_publishable_ba3ZYfkfQw3MYPF4DAzh4g_ywBMTVcq\"")
-    buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"788008880758-q03n566prhcq5cjod18g8ilsq8g9r8cf.apps.googleusercontent.com\"")
+    buildConfigField("String", "SUPABASE_URL", "\"https://mkestgzcyybofaxwcteh.supabase.co\"")
+    buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"sb_publishable_5mXPFFqqDSNf0p01sSx7xg_jGwrwqvj\"")
+    buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"242872713837-6kbjj51jvehsncg5t0tpbiu4sn53rg9a.apps.googleusercontent.com\"")
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
