@@ -1,0 +1,6 @@
+{
+  "name": "Hyper eSports",
+  "description": "Competitive Garena Free Fire esports tournament platform — Phase 1 User App with Obsidian Crimson design system.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

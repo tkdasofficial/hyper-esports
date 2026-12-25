@@ -1,0 +1,498 @@
+package com.example.ui.navigation
+
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.example.ui.components.BottomNavTab
+import com.example.ui.components.HyperBottomBar
+import com.example.ui.screens.AuthScreen
+import com.example.ui.screens.CreateTeamScreen
+import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.LeaderboardScreen
+import com.example.ui.screens.MatchesScreen
+import com.example.ui.screens.MyTeamDashboardScreen
+import com.example.ui.screens.NotificationsScreen
+import com.example.ui.screens.OnboardingScreen
+import com.example.ui.screens.PlayerDetailsScreen
+import com.example.ui.screens.PrivacyPolicyScreen
+import com.example.ui.screens.ProfileScreen
+import com.example.ui.screens.SearchScreen
+import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.SupportScreen
+import com.example.ui.screens.TeamDetailsScreen
+import com.example.ui.screens.TeamSettingsScreen
+import com.example.ui.screens.TeamsScreen
+import com.example.ui.screens.TermsScreen
+import com.example.ui.screens.TournamentDetailsScreen
+import com.example.ui.screens.WalletScreen
+import com.example.ui.theme.CrimsonRed
+import com.example.ui.viewmodel.HyperViewModel
+
+object HyperRoutes {
+    const val AUTH = "auth"
+    const val ONBOARDING = "onboarding"
+    const val HOME = "home"
+    const val MATCHES = "matches"
+    const val WALLET = "wallet"
+    const val LEADERBOARD = "leaderboard"
+    const val TOURNAMENT_DETAILS = "tournament_details/{tournamentId}"
+    const val PROFILE = "profile"
+    const val PLAYER_DETAILS = "player_details"
+    const val NOTIFICATIONS = "notifications"
+    const val SETTINGS = "settings"
+    const val SUPPORT = "support"
+    const val TERMS = "terms"
+    const val PRIVACY = "privacy"
+    const val TEAMS = "teams"
+    const val CREATE_TEAM = "create_team"
+    const val TEAM_DETAILS = "team_details/{teamId}"
+    const val MY_TEAM = "my_team"
+    const val TEAM_SETTINGS = "team_settings"
+
+    fun tournamentDetails(id: String) = "tournament_details/$id"
+    fun teamDetails(id: String) = "team_details/$id"
+}
+
+@Composable
+fun HyperApp(viewModel: HyperViewModel) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+    if (!state.isInitialized) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background),
+            contentAlignment = Alignment.Center
+        ) {
+            CircularProgressIndicator(color = CrimsonRed)
+        }
+        return
+    }
+
+    val navController = rememberNavController()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route
+
+    val startDestination = when {
+        !state.isAuthenticated -> HyperRoutes.AUTH
+        state.registrationStep in 1..2 -> HyperRoutes.ONBOARDING
+        else -> HyperRoutes.HOME
+    }
+
+    val bottomTabsRoutes = setOf(
+        HyperRoutes.HOME,
+        HyperRoutes.MATCHES,
+        HyperRoutes.WALLET,
+        HyperRoutes.LEADERBOARD
+    )
+
+    // Hide bottom bar on Profile, secondary pages, and while Search replaces Home
+    val showBottomBar = currentRoute in bottomTabsRoutes &&
+        !(currentRoute == HyperRoutes.HOME && state.isSearchActive)
+
+    // Ensure session changes navigate properly on cold resume and mid-session expiry
+    LaunchedEffect(state.isInitialized, state.isAuthenticated) {
+        if (state.isInitialized) {
+            if (!state.isAuthenticated &&
+                currentRoute != null &&
+                currentRoute != HyperRoutes.AUTH &&
+                currentRoute != HyperRoutes.TERMS &&
+                currentRoute != HyperRoutes.PRIVACY
+            ) {
+                navController.navigate(HyperRoutes.AUTH) {
+                    popUpTo(0) { inclusive = true }
+                }
+            }
+        }
+    }
+
+    val context = LocalContext.current
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        ) {
+            NavHost(
+                navController = navController,
+                startDestination = startDestination
+            ) {
+                composable(HyperRoutes.AUTH) {
+                    AuthScreen(
+                        state = state,
+                        onOpenEmail = viewModel::openEmailAuth,
+                        onBackToWelcome = viewModel::backToAuthWelcome,
+                        onBackToEmail = viewModel::backToEmailEntry,
+                        onEmailChanged = viewModel::updateAuthEmail,
+                        onSendOtp = viewModel::sendEmailOtp,
+                        onOtpChanged = viewModel::updateOtpInput,
+                        onVerifyOtp = {
+                            viewModel.verifyEmailOtp { needsOnboarding ->
+                                val dest = if (needsOnboarding) HyperRoutes.ONBOARDING else HyperRoutes.HOME
+                                navController.navigate(dest) {
+                                    popUpTo(HyperRoutes.AUTH) { inclusive = true }
+                                }
+                            }
+                        },
+                        onResendOtp = viewModel::resendEmailOtp,
+                        onGoogleSignInClick = {
+                            val activity = context.findActivity() ?: return@AuthScreen
+                            viewModel.signInWithGoogle(activity) { needsOnboarding ->
+                                val dest = if (needsOnboarding) HyperRoutes.ONBOARDING else HyperRoutes.HOME
+                                navController.navigate(dest) {
+                                    popUpTo(HyperRoutes.AUTH) { inclusive = true }
+                                }
+                            }
+                        },
+                        onOpenTerms = { navController.navigate(HyperRoutes.TERMS) },
+                        onOpenPrivacy = { navController.navigate(HyperRoutes.PRIVACY) }
+                    )
+                }
+
+                composable(HyperRoutes.ONBOARDING) {
+                    OnboardingScreen(
+                        state = state,
+                        onPersonalCompleted = viewModel::completePersonalStep,
+                        onGameCompleted = { ign, uid ->
+                            viewModel.completeGameStep(ign, uid) {
+                                navController.navigate(HyperRoutes.HOME) {
+                                    popUpTo(0) { inclusive = true }
+                                }
+                            }
+                        },
+                        onBackToPersonal = viewModel::backToPersonalStep,
+                        onCancelToAuth = {
+                            viewModel.logout {
+                                navController.navigate(HyperRoutes.AUTH) {
+                                    popUpTo(0) { inclusive = true }
+                                }
+                            }
+                        }
+                    )
+                }
+
+                // Home — Search seamlessly replaces Home when isSearchActive == true
+                composable(HyperRoutes.HOME) {
+                    if (state.isSearchActive) {
+                        SearchScreen(
+                            state = state,
+                            onBackToHome = { viewModel.setSearchActive(false) },
+                            onQueryChange = viewModel::updateSearchQuery,
+                            onSelectGameMode = viewModel::updateFilterGameMode,
+                            onSelectMatchType = viewModel::updateFilterMatchType,
+                            onSelectSpecialFormat = viewModel::updateFilterSpecialFormat,
+                            onSelectMatchRule = viewModel::updateFilterMatchRule,
+                            onSelectStatus = viewModel::updateFilterStatus,
+                            onClearFilters = viewModel::clearFilters,
+                            onViewTournament = { id ->
+                                navController.navigate(HyperRoutes.tournamentDetails(id))
+                            },
+                            onJoinTournament = viewModel::registerForTournament
+                        )
+                    } else {
+                        HomeScreen(
+                            state = state,
+                            onOpenSearch = { viewModel.setSearchActive(true) },
+                            onOpenNotifications = { navController.navigate(HyperRoutes.NOTIFICATIONS) },
+                            onOpenProfile = { navController.navigate(HyperRoutes.PROFILE) },
+                            onSelectHomeFilter = viewModel::setHomeFilter,
+                            onAdRedirect = { route ->
+                                runCatching { navController.navigate(route) }
+                            },
+                            onViewTournament = { id ->
+                                navController.navigate(HyperRoutes.tournamentDetails(id))
+                            },
+                            onJoinTournament = viewModel::registerForTournament
+                        )
+                    }
+                }
+
+                composable(HyperRoutes.MATCHES) {
+                    MatchesScreen(
+                        state = state,
+                        onOpenProfile = { navController.navigate(HyperRoutes.PROFILE) },
+                        onOpenNotifications = { navController.navigate(HyperRoutes.NOTIFICATIONS) },
+                        onSelectFilter = viewModel::setMatchesFilter,
+                        onViewTournament = { id ->
+                            navController.navigate(HyperRoutes.tournamentDetails(id))
+                        },
+                        onExploreTournaments = {
+                            viewModel.setSearchActive(false)
+                            navController.navigate(HyperRoutes.HOME) {
+                                popUpTo(HyperRoutes.HOME) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        }
+                    )
+                }
+
+                composable(HyperRoutes.WALLET) {
+                    WalletScreen(
+                        state = state,
+                        onOpenProfile = { navController.navigate(HyperRoutes.PROFILE) },
+                        onOpenNotifications = { navController.navigate(HyperRoutes.NOTIFICATIONS) },
+                        onAddMoneyMock = viewModel::addMoneyMock,
+                        onWithdrawMock = viewModel::withdrawMoneyMock,
+                        onSelectTransactionFilter = viewModel::setTransactionFilter
+                    )
+                }
+
+                composable(HyperRoutes.LEADERBOARD) {
+                    val entries = viewModel.getLeaderboardEntries(state.leaderboardCategory)
+                    LeaderboardScreen(
+                        state = state,
+                        entries = entries,
+                        onOpenProfile = { navController.navigate(HyperRoutes.PROFILE) },
+                        onOpenNotifications = { navController.navigate(HyperRoutes.NOTIFICATIONS) },
+                        onSelectCategory = viewModel::setLeaderboardCategory
+                    )
+                }
+
+                composable(
+                    route = HyperRoutes.TOURNAMENT_DETAILS,
+                    arguments = listOf(navArgument("tournamentId") { type = NavType.StringType })
+                ) { entry ->
+                    val id = entry.arguments?.getString("tournamentId").orEmpty()
+                    val tournament = state.tournaments.find { it.id == id }
+                    val registration = state.registrations.find { it.tournamentId == id }
+                    TournamentDetailsScreen(
+                        tournament = tournament,
+                        registration = registration,
+                        profile = state.profile,
+                        walletBalance = state.wallet.totalBalance,
+                        onBack = { navController.popBackStack() },
+                        onRegister = viewModel::registerForTournament
+                    )
+                }
+
+                composable(HyperRoutes.PROFILE) {
+                    ProfileScreen(
+                        state = state,
+                        onBack = { navController.popBackStack() },
+                        onOpenPlayerDetails = { navController.navigate(HyperRoutes.PLAYER_DETAILS) },
+                        onOpenTeam = {
+                            if (state.currentTeam != null) {
+                                navController.navigate(HyperRoutes.MY_TEAM)
+                            } else {
+                                navController.navigate(HyperRoutes.TEAMS)
+                            }
+                        },
+                        onOpenSettings = { navController.navigate(HyperRoutes.SETTINGS) },
+                        onOpenSupport = { navController.navigate(HyperRoutes.SUPPORT) },
+                        onOpenTerms = { navController.navigate(HyperRoutes.TERMS) },
+                        onOpenPrivacy = { navController.navigate(HyperRoutes.PRIVACY) },
+                        onLogoutConfirmed = {
+                            viewModel.logout {
+                                navController.navigate(HyperRoutes.AUTH) {
+                                    popUpTo(0) { inclusive = true }
+                                }
+                            }
+                        }
+                    )
+                }
+
+                composable(HyperRoutes.TEAMS) {
+                    TeamsScreen(
+                        state = state,
+                        validateTeamCode = viewModel::validateTeamCode,
+                        findTeamByCode = viewModel::findTeamByCode,
+                        hasPendingRequest = viewModel::hasPendingJoinRequestFor,
+                        onOpenCreateTeam = { navController.navigate(HyperRoutes.CREATE_TEAM) },
+                        onOpenTeamDetails = { id ->
+                            navController.navigate(HyperRoutes.teamDetails(id))
+                        },
+                        onJoinOrRequestTeam = viewModel::joinOrRequestTeam,
+                        onRespondInvitation = viewModel::respondToTeamInvitation,
+                        onOpenMyTeamDashboard = {
+                            navController.navigate(HyperRoutes.MY_TEAM) {
+                                popUpTo(HyperRoutes.TEAMS) { inclusive = true }
+                            }
+                        },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable(HyperRoutes.CREATE_TEAM) {
+                    CreateTeamScreen(
+                        state = state,
+                        validateTeamName = { name -> viewModel.validateTeamName(name) },
+                        onCreateTeam = viewModel::createTeam,
+                        findTeamById = viewModel::findTeamById,
+                        onInviteMember = viewModel::inviteTeamMember,
+                        onGoToDashboard = {
+                            navController.navigate(HyperRoutes.MY_TEAM) {
+                                popUpTo(HyperRoutes.TEAMS) { inclusive = true }
+                                launchSingleTop = true
+                            }
+                        },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable(
+                    route = HyperRoutes.TEAM_DETAILS,
+                    arguments = listOf(navArgument("teamId") { type = NavType.StringType })
+                ) { entry ->
+                    val id = entry.arguments?.getString("teamId").orEmpty()
+                    val team = state.teams.find { it.id == id } ?: viewModel.findTeamById(id)
+                    TeamDetailsScreen(
+                        team = team,
+                        state = state,
+                        hasPendingRequest = viewModel.hasPendingJoinRequestFor(id),
+                        onJoinOrRequestTeam = viewModel::joinOrRequestTeam,
+                        onAcceptInvitation = { invId -> viewModel.respondToTeamInvitation(invId, true) },
+                        onOpenMyTeam = {
+                            navController.navigate(HyperRoutes.MY_TEAM) {
+                                popUpTo(HyperRoutes.TEAMS) { inclusive = true }
+                                launchSingleTop = true
+                            }
+                        },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable(HyperRoutes.MY_TEAM) {
+                    MyTeamDashboardScreen(
+                        state = state,
+                        onInviteMember = viewModel::inviteTeamMember,
+                        onRespondToRequest = viewModel::respondToTeamJoinRequest,
+                        onRemoveMember = viewModel::removeTeamMember,
+                        onTransferLeadership = viewModel::transferTeamLeadership,
+                        onLeaveTeam = viewModel::leaveCurrentTeam,
+                        onOpenSettings = { navController.navigate(HyperRoutes.TEAM_SETTINGS) },
+                        onBrowseTeams = {
+                            navController.navigate(HyperRoutes.TEAMS) {
+                                popUpTo(HyperRoutes.MY_TEAM) { inclusive = true }
+                                launchSingleTop = true
+                            }
+                        },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable(HyperRoutes.TEAM_SETTINGS) {
+                    TeamSettingsScreen(
+                        state = state,
+                        validateTeamName = viewModel::validateTeamName,
+                        onUpdateTeamInfo = viewModel::updateCurrentTeamInfo,
+                        onInviteMember = viewModel::inviteTeamMember,
+                        onRespondToInvitation = viewModel::respondToTeamInvitation,
+                        onRespondToRequest = viewModel::respondToTeamJoinRequest,
+                        onTransferLeadership = viewModel::transferTeamLeadership,
+                        onLeaveTeam = viewModel::leaveCurrentTeam,
+                        onDisbandTeam = viewModel::disbandCurrentTeam,
+                        onLeftOrDisbanded = {
+                            navController.navigate(HyperRoutes.TEAMS) {
+                                popUpTo(HyperRoutes.MY_TEAM) { inclusive = true }
+                                launchSingleTop = true
+                            }
+                        },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable(HyperRoutes.PLAYER_DETAILS) {
+                    PlayerDetailsScreen(
+                        state = state,
+                        onBack = { navController.popBackStack() },
+                        onSaveDetails = viewModel::updateProfileDetails
+                    )
+                }
+
+                composable(HyperRoutes.NOTIFICATIONS) {
+                    NotificationsScreen(
+                        state = state,
+                        onBack = { navController.popBackStack() },
+                        onMarkRead = viewModel::markNotificationRead,
+                        onMarkAllRead = viewModel::markAllNotificationsRead
+                    )
+                }
+
+                composable(HyperRoutes.SETTINGS) {
+                    SettingsScreen(
+                        state = state,
+                        onBack = { navController.popBackStack() },
+                        onSelectAppearance = viewModel::setAppearanceMode,
+                        onUpdateNotificationPrefs = viewModel::updateNotificationPrefs,
+                        onUpdateSecurityPrefs = viewModel::updateSecurityPrefs,
+                        onOpenPlayerDetails = { navController.navigate(HyperRoutes.PLAYER_DETAILS) },
+                        onOpenSupport = { navController.navigate(HyperRoutes.SUPPORT) },
+                        onOpenTerms = { navController.navigate(HyperRoutes.TERMS) },
+                        onOpenPrivacy = { navController.navigate(HyperRoutes.PRIVACY) },
+                        onLogoutConfirmed = {
+                            viewModel.logout {
+                                navController.navigate(HyperRoutes.AUTH) {
+                                    popUpTo(0) { inclusive = true }
+                                }
+                            }
+                        }
+                    )
+                }
+
+                composable(HyperRoutes.SUPPORT) {
+                    SupportScreen(
+                        state = state,
+                        onBack = { navController.popBackStack() },
+                        onSubmitTicket = viewModel::submitSupportTicket
+                    )
+                }
+
+                composable(HyperRoutes.TERMS) {
+                    TermsScreen(onBack = { navController.popBackStack() })
+                }
+
+                composable(HyperRoutes.PRIVACY) {
+                    PrivacyPolicyScreen(onBack = { navController.popBackStack() })
+                }
+            }
+        }
+
+        if (showBottomBar && currentRoute != null) {
+            HyperBottomBar(
+                currentRoute = currentRoute,
+                onTabSelected = { tab: BottomNavTab ->
+                    if (tab.route != currentRoute) {
+                        if (tab == BottomNavTab.HOME) viewModel.setSearchActive(false)
+                        navController.navigate(tab.route) {
+                            popUpTo(HyperRoutes.HOME) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    }
+                }
+            )
+        }
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}

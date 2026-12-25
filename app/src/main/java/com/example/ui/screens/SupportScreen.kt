@@ -1,0 +1,281 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.example.data.model.SupportTicketStatus
+import com.example.data.validation.Validators
+import com.example.ui.components.HyperBadge
+import com.example.ui.components.HyperCapsuleChip
+import com.example.ui.components.HyperPrimaryButton
+import com.example.ui.components.HyperTextField
+import com.example.ui.components.HyperTopBar
+import com.example.ui.theme.CrimsonRed
+import com.example.ui.theme.HyperTheme
+import com.example.ui.viewmodel.HyperUiState
+
+@Composable
+fun SupportScreen(
+    state: HyperUiState,
+    onBack: () -> Unit,
+    onSubmitTicket: (subject: String, category: String, message: String) -> Unit
+) {
+    val categories = listOf("Tournament", "Payment & Wallet", "Account")
+    var selectedCategory by remember { mutableStateOf(categories.first()) }
+    var subject by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }
+    var subjectErr by remember { mutableStateOf<String?>(null) }
+    var messageErr by remember { mutableStateOf<String?>(null) }
+    var submittedBanner by remember { mutableStateOf(false) }
+    var expandedFaqId by remember { mutableStateOf<String?>(null) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .windowInsetsPadding(WindowInsets.navigationBars)
+    ) {
+        HyperTopBar(title = "Help & Support", showBack = true, onBackClick = onBack)
+
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 600.dp),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                item {
+                    Text(
+                        text = "Frequently Asked Questions",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                    )
+                }
+
+                // Single clean grouped FAQ surface with dividers
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 1.dp
+                    ) {
+                        Column {
+                            state.faqs.forEachIndexed { idx, faq ->
+                                val expanded = expandedFaqId == faq.id
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { expandedFaqId = if (expanded) null else faq.id }
+                                        .padding(14.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = faq.category.uppercase(),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = CrimsonRed
+                                            )
+                                            Spacer(modifier = Modifier.height(2.dp))
+                                            Text(
+                                                text = faq.question,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                        Icon(
+                                            imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                            contentDescription = if (expanded) "Collapse" else "Expand",
+                                            tint = HyperTheme.colors.mutedText
+                                        )
+                                    }
+                                    AnimatedVisibility(visible = expanded) {
+                                        Text(
+                                            text = faq.answer,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = HyperTheme.colors.mutedText,
+                                            modifier = Modifier.padding(top = 8.dp)
+                                        )
+                                    }
+                                }
+                                if (idx < state.faqs.lastIndex) {
+                                    HorizontalDivider(thickness = 0.75.dp, color = HyperTheme.colors.subtleDivider)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Contact Support Form
+                item {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Contact Support",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 1.dp
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                categories.forEach { cat ->
+                                    HyperCapsuleChip(
+                                        label = cat,
+                                        selected = selectedCategory == cat,
+                                        onClick = { selectedCategory = cat }
+                                    )
+                                }
+                            }
+                            HyperTextField(
+                                value = subject,
+                                onValueChange = { subject = it; subjectErr = null; submittedBanner = false },
+                                label = "Subject",
+                                placeholder = "Brief summary of your issue",
+                                error = subjectErr,
+                                testTag = "support_subject_input"
+                            )
+                            HyperTextField(
+                                value = message,
+                                onValueChange = { message = it; messageErr = null; submittedBanner = false },
+                                label = "Message",
+                                placeholder = "Describe how we can help...",
+                                error = messageErr,
+                                singleLine = false,
+                                minLines = 3,
+                                testTag = "support_message_input"
+                            )
+                            if (submittedBanner) {
+                                Text(
+                                    text = "Support message saved locally (mock status: Open).",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = CrimsonRed
+                                )
+                            }
+                            HyperPrimaryButton(
+                                text = "Send Message",
+                                onClick = {
+                                    val (sErr, mErr) = Validators.validateSupportForm(subject, message)
+                                    subjectErr = sErr
+                                    messageErr = mErr
+                                    if (sErr == null && mErr == null) {
+                                        onSubmitTicket(subject, selectedCategory, message)
+                                        subject = ""
+                                        message = ""
+                                        submittedBanner = true
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                testTag = "support_submit_button"
+                            )
+                        }
+                    }
+                }
+
+                // Previous Support Messages
+                item {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Previous Support Messages",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                    )
+                }
+
+                items(state.tickets, key = { it.id }) { ticket ->
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 1.dp,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "${ticket.id} • ${ticket.category}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = HyperTheme.colors.mutedText
+                                )
+                                HyperBadge(
+                                    text = ticket.status.label.uppercase(),
+                                    backgroundColor = if (ticket.status == SupportTicketStatus.OPEN) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else HyperTheme.colors.badgeNeutralBg,
+                                    contentColor = if (ticket.status == SupportTicketStatus.OPEN) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else HyperTheme.colors.badgeNeutralText
+                                )
+                            }
+                            Text(ticket.subject, style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = ticket.message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = HyperTheme.colors.mutedText
+                            )
+                            Text(
+                                text = ticket.createdAt,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = HyperTheme.colors.mutedText
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
