@@ -27,6 +27,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.navigation.AppDeepLink
 import com.example.ui.components.BottomNavTab
 import com.example.ui.components.HyperBottomBar
 import com.example.ui.screens.AuthScreen
@@ -167,6 +168,76 @@ fun HyperApp(viewModel: HyperViewModel) {
         }
     }
 
+    // Consume validated deep links safely once initialized (and authenticated for protected routes)
+    LaunchedEffect(
+        state.pendingDeepLink,
+        state.isInitialized,
+        state.isAuthenticated,
+        state.registrationStep,
+        currentRoute
+    ) {
+        val link = state.pendingDeepLink ?: return@LaunchedEffect
+        if (!state.isInitialized || currentRoute == null) return@LaunchedEffect
+
+        if (link.requiresAuth && (!state.isAuthenticated || state.registrationStep in 1..2)) {
+            return@LaunchedEffect
+        }
+
+        when (link) {
+            is AppDeepLink.TournamentDetails -> {
+                navController.navigate(HyperRoutes.tournamentDetails(link.tournamentId)) {
+                    launchSingleTop = true
+                }
+            }
+            is AppDeepLink.TeamInvite -> {
+                viewModel.setOpenTeamInvitesFromLink(true)
+                navController.navigate(HyperRoutes.TEAMS) {
+                    launchSingleTop = true
+                }
+            }
+            is AppDeepLink.TeamJoinRequest -> {
+                navController.navigate(HyperRoutes.teamDetails(link.teamId)) {
+                    launchSingleTop = true
+                }
+            }
+            is AppDeepLink.TeamDetails -> {
+                navController.navigate(HyperRoutes.teamDetails(link.teamId)) {
+                    launchSingleTop = true
+                }
+            }
+            is AppDeepLink.Profile -> {
+                navController.navigate(HyperRoutes.PROFILE) {
+                    launchSingleTop = true
+                }
+            }
+            is AppDeepLink.Support -> {
+                navController.navigate(HyperRoutes.SUPPORT) {
+                    launchSingleTop = true
+                }
+            }
+            is AppDeepLink.Notifications -> {
+                navController.navigate(HyperRoutes.NOTIFICATIONS) {
+                    launchSingleTop = true
+                }
+            }
+            is AppDeepLink.Terms -> {
+                navController.navigate(HyperRoutes.TERMS) {
+                    launchSingleTop = true
+                }
+            }
+            is AppDeepLink.Privacy -> {
+                navController.navigate(HyperRoutes.PRIVACY) {
+                    launchSingleTop = true
+                }
+            }
+            is AppDeepLink.AuthCallback,
+            is AppDeepLink.EmailVerificationCallback,
+            is AppDeepLink.PasswordResetCallback,
+            is AppDeepLink.Invalid -> Unit
+        }
+        viewModel.consumePendingDeepLink()
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -200,7 +271,11 @@ fun HyperApp(viewModel: HyperViewModel) {
                         },
                         onResendOtp = viewModel::resendEmailOtp,
                         onGoogleSignInClick = {
-                            val activity = context.findActivity() ?: return@AuthScreen
+                            val activity = context.findActivity()
+                            if (activity == null) {
+                                viewModel.handleGoogleActivityMissing()
+                                return@AuthScreen
+                            }
                             viewModel.signInWithGoogle(activity) { needsOnboarding ->
                                 val dest = if (needsOnboarding) HyperRoutes.ONBOARDING else HyperRoutes.HOME
                                 navController.navigate(dest) {
@@ -379,7 +454,9 @@ fun HyperApp(viewModel: HyperViewModel) {
                                 popUpTo(HyperRoutes.TEAMS) { inclusive = true }
                             }
                         },
-                        onBack = { navController.popBackStack() }
+                        onBack = { navController.popBackStack() },
+                        openInvitationsInitially = state.openTeamInvitesFromLink,
+                        onInvitationsSheetConsumed = { viewModel.setOpenTeamInvitesFromLink(false) }
                     )
                 }
 

@@ -111,6 +111,53 @@ class SupabaseRestClient(
         )
     }
 
+    suspend fun rpcPublicObject(
+        functionName: String,
+        params: JSONObject = JSONObject()
+    ): SupabaseResult<JSONObject?> = withContext(Dispatchers.IO) {
+        val req = Request.Builder()
+            .url("$baseUrl/rest/v1/rpc/$functionName")
+            .header("apikey", publishableKey)
+            .header("Authorization", "Bearer $publishableKey")
+            .header("Accept", "application/json")
+            .header("Content-Type", "application/json")
+            .post(params.toString().toRequestBody(jsonMediaType))
+            .build()
+        execute(req) { raw ->
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty() || trimmed == "null") null else JSONObject(trimmed)
+        }
+    }
+
+    suspend fun uploadStorageObject(
+        bucket: String,
+        objectPath: String,
+        bytes: ByteArray,
+        contentType: String
+    ): SupabaseResult<String> = withContext(Dispatchers.IO) {
+        if (bytes.isEmpty()) {
+            return@withContext SupabaseResult.Failure("Selected image is empty.")
+        }
+        if (bytes.size > MAX_TEAM_LOGO_BYTES) {
+            return@withContext SupabaseResult.Failure("Team logo must be 100 KB or smaller.")
+        }
+        val safeMime = contentType.lowercase()
+        if (safeMime !in ALLOWED_IMAGE_MIME_TYPES) {
+            return@withContext SupabaseResult.Failure("Only PNG, JPEG, or WebP images are allowed.")
+        }
+        val token = tokenProvider()
+            ?: return@withContext SupabaseResult.Failure("Please sign in again.", isUnauthorized = true)
+        val cleanPath = objectPath.trimStart('/')
+        val req = Request.Builder()
+            .url("$baseUrl/storage/v1/object/$bucket/$cleanPath")
+            .header("apikey", publishableKey)
+            .header("Authorization", "Bearer $token")
+            .header("x-upsert", "true")
+            .post(bytes.toRequestBody(safeMime.toMediaType()))
+            .build()
+        execute(req) { "$baseUrl/storage/v1/object/public/$bucket/$cleanPath" }
+    }
+
     private fun baseRequest(url: String, accessToken: String): Request.Builder =
         Request.Builder()
             .url(url)
@@ -160,6 +207,9 @@ class SupabaseRestClient(
     }
 
     companion object {
+        const val MAX_TEAM_LOGO_BYTES = 102400
+        val ALLOWED_IMAGE_MIME_TYPES = setOf("image/png", "image/jpeg", "image/webp")
+
         private fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)

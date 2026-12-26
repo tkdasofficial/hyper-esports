@@ -30,9 +30,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountCircle
-import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -99,6 +98,7 @@ fun AuthScreen(
             AuthStage.WELCOME -> AuthWelcomeContent(
                 isLoading = state.isAuthLoading,
                 errorMessage = state.authWelcomeError,
+                bannerMessage = state.statusBannerMessage,
                 onEmailClick = onOpenEmail,
                 onGoogleClick = onGoogleSignInClick,
                 onOpenTerms = onOpenTerms,
@@ -166,6 +166,7 @@ private fun AuthHeroBackdrop(content: @Composable () -> Unit) {
 private fun AuthWelcomeContent(
     isLoading: Boolean,
     errorMessage: String?,
+    bannerMessage: String?,
     onEmailClick: () -> Unit,
     onGoogleClick: () -> Unit,
     onOpenTerms: () -> Unit,
@@ -206,11 +207,11 @@ private fun AuthWelcomeContent(
                         )
                         Spacer(modifier = Modifier.height(18.dp))
                         Text(
-                            text = "HYPER ESPORTS",
+                            text = "Hyper eSports",
                             style = MaterialTheme.typography.headlineMedium.copy(
-                                fontWeight = FontWeight.Black,
-                                fontStyle = FontStyle.Italic,
-                                letterSpacing = 1.sp
+                                fontWeight = FontWeight.Bold,
+                                fontStyle = FontStyle.Normal,
+                                letterSpacing = 0.sp
                             ),
                             color = MaterialTheme.colorScheme.onSurface,
                             textAlign = TextAlign.Center
@@ -227,19 +228,30 @@ private fun AuthWelcomeContent(
 
                         HyperAuthButton(
                             text = "Continue with Email",
-                            icon = Icons.Filled.Email,
+                            icon = Icons.Outlined.MailOutline,
                             onClick = { if (!isLoading) onEmailClick() },
                             testTag = "auth_email_button"
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         HyperAuthButton(
                             text = if (isLoading) "Connecting to Google..." else "Continue with Google",
-                            icon = Icons.Filled.AccountCircle,
+                            iconContainerColor = Color.White,
+                            iconBorderColor = if (HyperTheme.colors.isDark) null else HyperTheme.colors.subtleDivider,
                             onClick = { if (!isLoading) onGoogleClick() },
-                            testTag = "auth_google_button"
+                            testTag = "auth_google_button",
+                            leadingIcon = {
+                                Image(
+                                    painter = painterResource(id = R.drawable.ic_google_logo),
+                                    contentDescription = "Google",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         )
 
-                        if (!errorMessage.isNullOrBlank()) {
+                        val welcomeNotice = errorMessage?.takeIf { it.isNotBlank() }
+                            ?: bannerMessage?.takeIf { it.isNotBlank() }
+                        if (welcomeNotice != null) {
                             Spacer(modifier = Modifier.height(16.dp))
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
@@ -260,7 +272,7 @@ private fun AuthWelcomeContent(
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = errorMessage,
+                                        text = welcomeNotice,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = HyperTheme.colors.supportingText
                                     )
@@ -368,7 +380,7 @@ private fun AuthEmailContent(
                             onValueChange = onEmailChange,
                             label = "Email Address",
                             placeholder = "player@example.com",
-                            leadingIcon = Icons.Filled.Email,
+                            leadingIcon = Icons.Outlined.MailOutline,
                             error = error,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                             testTag = "auth_email_input"

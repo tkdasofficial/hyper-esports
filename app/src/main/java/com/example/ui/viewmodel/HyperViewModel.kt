@@ -2,8 +2,12 @@ package com.example.ui.viewmodel
 
 import android.app.Activity
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.navigation.AppDeepLink
+import com.example.navigation.DeepLinkDeduplicator
+import com.example.navigation.DeepLinkParser
 import com.example.data.auth.AuthConstants
 import com.example.data.auth.AuthError
 import com.example.data.auth.AuthRepository
@@ -146,7 +150,9 @@ data class HyperUiState(
     val aiTypingPhase: AiTypingPhase = AiTypingPhase.IDLE,
     val aiQuickSuggestions: List<String> = emptyList(),
     val aiChatUsingLocalCache: Boolean = false,
-    val isAiChatLoading: Boolean = false
+    val isAiChatLoading: Boolean = false,
+    val pendingDeepLink: AppDeepLink? = null,
+    val openTeamInvitesFromLink: Boolean = false
 ) {
     val currentTeam: ManagedTeam?
         get() = currentTeamId?.let { id -> teams.find { it.id == id } }
@@ -188,7 +194,7 @@ data class HyperUiState(
             val matchMode = filter.gameMode == null || t.gameMode == filter.gameMode
             val matchType = filter.matchType == null || t.matchType == filter.matchType
             val matchFormat = filter.specialFormat == SpecialFormat.STANDARD ||
-                (t.gameMode.supportsSixVsSix() && t.specialFormat == filter.specialFormat)
+                t.specialFormat == filter.specialFormat
             val matchRule = filter.matchRule == null || t.matchRule == filter.matchRule
             val matchStatus = filter.status == null || t.status == filter.status
             matchQ && matchMode && matchType && matchFormat && matchRule && matchStatus
@@ -844,6 +850,86 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun handleGoogleActivityMissing() {
+        _uiState.update {
+            it.copy(
+                isAuthLoading = false,
+                authWelcomeError = "Unable to open Google account selector. Please restart the app or continue with Email."
+            )
+        }
+    }
+
+    private val deepLinkDeduplicator = DeepLinkDeduplicator()
+
+    fun handleIncomingDeepLink(uri: Uri?) {
+        if (uri == null) return
+        val dedupKey = DeepLinkParser.canonicalDedupKey(uri)
+        if (!deepLinkDeduplicator.shouldHandle(dedupKey)) return
+        val parsed = DeepLinkParser.parse(uri) ?: return
+
+        when (parsed) {
+            is AppDeepLink.Invalid -> {
+                _uiState.update {
+                    if (it.isAuthenticated) {
+                        it.copy(statusBannerMessage = parsed.reason)
+                    } else {
+                        it.copy(authWelcomeError = parsed.reason)
+                    }
+                }
+            }
+            is AppDeepLink.AuthCallback -> {
+                _uiState.update {
+                    if (parsed.hasError) {
+                        it.copy(authWelcomeError = "Authentication did not complete. Please try signing in again.")
+                    } else if (it.isAuthenticated) {
+                        it.copy(statusBannerMessage = "You are already signed in.")
+                    } else {
+                        it.copy(statusBannerMessage = "Finish signing in with Email OTP or Google Sign-In.")
+                    }
+                }
+            }
+            is AppDeepLink.EmailVerificationCallback -> {
+                _uiState.update {
+                    if (it.isAuthenticated) {
+                        it.copy(statusBannerMessage = "Your email is verified.")
+                    } else {
+                        it.copy(statusBannerMessage = "Enter your 8-digit verification code from email to complete sign-in.")
+                    }
+                }
+            }
+            is AppDeepLink.PasswordResetCallback -> {
+                _uiState.update {
+                    if (it.isAuthenticated) {
+                        it.copy(statusBannerMessage = "Hyper eSports uses passwordless Email OTP and Google Sign-In.")
+                    } else {
+                        it.copy(statusBannerMessage = "Hyper eSports uses passwordless Email OTP or Google Sign-In — no password reset is needed.")
+                    }
+                }
+            }
+            else -> {
+                _uiState.update { state ->
+                    val shouldNoteSignIn = parsed.requiresAuth && !state.isAuthenticated
+                    state.copy(
+                        pendingDeepLink = parsed,
+                        statusBannerMessage = if (shouldNoteSignIn) {
+                            "Sign in to open the requested link."
+                        } else {
+                            state.statusBannerMessage
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    fun consumePendingDeepLink() {
+        _uiState.update { it.copy(pendingDeepLink = null) }
+    }
+
+    fun setOpenTeamInvitesFromLink(open: Boolean) {
+        _uiState.update { it.copy(openTeamInvitesFromLink = open) }
+    }
+
     private suspend fun applyAuthenticatedBundle(
         bundle: AuthenticatedUserBundle,
         googleNameHint: String?,
@@ -984,8 +1070,12 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
             val safeMatchType = if (mode != null && currentMatchType != null &&
                 currentMatchType !in mode.supportedMatchTypes()
             ) null else currentMatchType
-            // Enforce: 6v6 only valid for CS!
-            val safeSpecial = if (mode == GameMode.CS) state.filter.specialFormat else SpecialFormat.STANDARD
+            // Enforce: 6v6 only valid for CS; 1v1/2v2 valid for CS and LW.
+            val safeSpecial = when {
+                mode == GameMode.CS -> state.filter.specialFormat
+                mode == GameMode.LW && state.filter.specialFormat != SpecialFormat.SIX_VS_SIX -> state.filter.specialFormat
+                else -> SpecialFormat.STANDARD
+            }
             state.copy(
                 filter = state.filter.copy(
                     gameMode = mode,
@@ -1008,7 +1098,14 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateFilterSpecialFormat(format: SpecialFormat) {
         _uiState.update { state ->
-            val safe = if (state.filter.gameMode == GameMode.CS) format else SpecialFormat.STANDARD
+            val mode = state.filter.gameMode
+            val safe = when {
+                format == SpecialFormat.STANDARD -> format
+                format == SpecialFormat.SIX_VS_SIX && mode == GameMode.CS -> format
+                (format == SpecialFormat.ONE_VS_ONE || format == SpecialFormat.TWO_VS_TWO) &&
+                    (mode == GameMode.CS || mode == GameMode.LW) -> format
+                else -> SpecialFormat.STANDARD
+            }
             state.copy(filter = state.filter.copy(specialFormat = safe))
         }
     }
@@ -1452,9 +1549,12 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
                     aiTypingPhase = AiTypingPhase.IDLE,
                     aiQuickSuggestions = emptyList(),
                     aiChatUsingLocalCache = false,
-                    isAiChatLoading = false
+                    isAiChatLoading = false,
+                    pendingDeepLink = null,
+                    openTeamInvitesFromLink = false
                 )
             }
+            deepLinkDeduplicator.reset()
             onLoggedOut()
         }
     }

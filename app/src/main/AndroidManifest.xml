@@ -27,7 +27,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- Deep-link callback for Supabase auth redirects -->
+            <!-- Custom scheme deep links: Auth callbacks & in-app routes -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
 
@@ -38,6 +38,65 @@
                     android:scheme="com.heaven.hyperesports"
                     android:host="auth"
                     android:pathPrefix="/callback" />
+                <data
+                    android:scheme="com.heaven.hyperesports"
+                    android:host="auth"
+                    android:pathPrefix="/verify" />
+                <data
+                    android:scheme="com.heaven.hyperesports"
+                    android:host="auth"
+                    android:pathPrefix="/reset-password" />
+            </intent-filter>
+
+            <!-- Custom scheme deep links: Tournaments, Teams, Profile, Support, Notifications, Legal -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data
+                    android:scheme="com.heaven.hyperesports"
+                    android:host="tournament" />
+                <data
+                    android:scheme="com.heaven.hyperesports"
+                    android:host="team" />
+                <data
+                    android:scheme="com.heaven.hyperesports"
+                    android:host="profile" />
+                <data
+                    android:scheme="com.heaven.hyperesports"
+                    android:host="support" />
+                <data
+                    android:scheme="com.heaven.hyperesports"
+                    android:host="notifications" />
+                <data
+                    android:scheme="com.heaven.hyperesports"
+                    android:host="legal" />
+            </intent-filter>
+
+            <!--
+                Verified HTTPS Android App Links.
+                TODO: Replace YOUR_OFFICIAL_DOMAIN with your verified production domain
+                (matching DeepLinkConfig.OFFICIAL_HOST_PLACEHOLDER and /.well-known/assetlinks.json).
+            -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data android:scheme="https" />
+                <data android:host="YOUR_OFFICIAL_DOMAIN" />
+                <data android:pathPrefix="/auth/" />
+                <data android:pathPrefix="/tournament/" />
+                <data android:pathPrefix="/team/" />
+                <data android:pathPrefix="/profile" />
+                <data android:pathPrefix="/support" />
+                <data android:pathPrefix="/notifications" />
+                <data android:pathPrefix="/legal/" />
+                <data android:path="/terms" />
+                <data android:path="/privacy" />
             </intent-filter>
         </activity>
     </application>

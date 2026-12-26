@@ -38,6 +38,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -84,7 +85,9 @@ fun TeamsScreen(
     findTeamByCode: suspend (String) -> ManagedTeam?,
     hasPendingRequest: (String) -> Boolean,
     onJoinOrRequestTeam: suspend (String) -> TeamOperationResult,
-    onRespondInvitation: suspend (String, Boolean) -> TeamOperationResult
+    onRespondInvitation: suspend (String, Boolean) -> TeamOperationResult,
+    openInvitationsInitially: Boolean = false,
+    onInvitationsSheetConsumed: () -> Unit = {}
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -92,6 +95,13 @@ fun TeamsScreen(
     var searchQuery by remember { mutableStateOf("") }
     var showCodeSheet by remember { mutableStateOf(false) }
     var showInvitesSheet by remember { mutableStateOf(false) }
+
+    LaunchedEffect(openInvitationsInitially) {
+        if (openInvitationsInitially) {
+            showInvitesSheet = true
+            onInvitationsSheetConsumed()
+        }
+    }
 
     val receivedInvites = state.receivedPendingInvitations
     val filteredPublicTeams = remember(state.publicTeams, searchQuery) {

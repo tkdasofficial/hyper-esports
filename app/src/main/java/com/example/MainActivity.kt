@@ -30,7 +30,7 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT)
         )
-        handleAuthDeepLink(intent)
+        handleDeepLink(intent)
 
         setContent {
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -65,15 +65,13 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleAuthDeepLink(intent)
+        handleDeepLink(intent)
     }
 
-    private fun handleAuthDeepLink(intent: Intent?) {
+    private fun handleDeepLink(intent: Intent?) {
         val uri = intent?.data ?: return
-        if (uri.scheme == "com.heaven.hyperesports" && uri.host == "auth") {
-            // Native Email OTP and Google Credential Manager handle sign-in directly.
-            // Ignore any unexpected token payloads in external URIs to prevent token injection.
-            intent.data = null
-        }
+        // Consume immediately so Activity recreation / config changes cannot replay the link.
+        intent.data = null
+        viewModel.handleIncomingDeepLink(uri)
     }
 }

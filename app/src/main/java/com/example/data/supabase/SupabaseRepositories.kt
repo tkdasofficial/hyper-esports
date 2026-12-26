@@ -142,7 +142,7 @@ class SupabaseTournamentRepository(
             val matchesMode = filter.gameMode == null || t.gameMode == filter.gameMode
             val matchesType = filter.matchType == null || t.matchType == filter.matchType
             val matchesSpecial = filter.specialFormat == SpecialFormat.STANDARD ||
-                (t.gameMode.supportsSixVsSix() && t.specialFormat == filter.specialFormat)
+                t.specialFormat == filter.specialFormat
             val matchesRule = filter.matchRule == null || t.matchRule == filter.matchRule
             val matchesStatus = filter.status == null || t.status == filter.status
             matchesQuery && matchesMode && matchesType && matchesSpecial && matchesRule && matchesStatus
@@ -182,6 +182,8 @@ class SupabaseTournamentRepository(
         }
         val memberCapacity = when {
             tournament.specialFormat == SpecialFormat.SIX_VS_SIX -> 6
+            tournament.specialFormat == SpecialFormat.TWO_VS_TWO -> 2
+            tournament.specialFormat == SpecialFormat.ONE_VS_ONE -> 1
             tournament.matchType == MatchType.SQUAD -> 4
             tournament.matchType == MatchType.DUO -> 2
             else -> 1
@@ -254,6 +256,8 @@ class SupabaseTournamentRepository(
         }
         val specialFormat = when (obj.optString("special_format", "standard").lowercase(Locale.US)) {
             "6v6" -> SpecialFormat.SIX_VS_SIX
+            "1v1" -> SpecialFormat.ONE_VS_ONE
+            "2v2" -> SpecialFormat.TWO_VS_TWO
             else -> SpecialFormat.STANDARD
         }
         val matchRule = when (obj.optString("match_rule", "normal").lowercase(Locale.US)) {
@@ -767,6 +771,69 @@ class SupabaseSupportRepository(
         }
     }
 
+    suspend fun fetchTicketMessages(ticketId: String): SupabaseResult<List<com.example.data.model.SupportTicketMessage>> {
+        val encoded = URLEncoder.encode(ticketId, "UTF-8")
+        return when (val res = client.getArray("support_ticket_messages?ticket_id=eq.$encoded&select=*&order=created_at.asc")) {
+            is SupabaseResult.Success -> SupabaseResult.Success(
+                buildList {
+                    for (i in 0 until res.data.length()) {
+                        val obj = res.data.optJSONObject(i) ?: continue
+                        add(
+                            com.example.data.model.SupportTicketMessage(
+                                id = obj.optString("id"),
+                                ticketId = obj.optString("ticket_id"),
+                                body = obj.optString("body"),
+                                isStaffReply = obj.optBoolean("is_staff_reply", false),
+                                createdAt = SupabaseDateFormatter.formatDateTime(obj.optString("created_at", null), "Just now")
+                            )
+                        )
+                    }
+                }
+            )
+            is SupabaseResult.Failure -> res
+        }
+    }
+
+    suspend fun postTicketMessage(
+        ticketId: String,
+        body: String
+    ): SupabaseResult<com.example.data.model.SupportTicketMessage?> {
+        val params = JSONObject()
+            .put("p_ticket_id", ticketId)
+            .put("p_body", body.trim())
+        return when (val res = client.rpcObject("post_my_support_ticket_message", params)) {
+            is SupabaseResult.Success -> {
+                val obj = res.data ?: return SupabaseResult.Success(null)
+                SupabaseResult.Success(
+                    com.example.data.model.SupportTicketMessage(
+                        id = obj.optString("id"),
+                        ticketId = obj.optString("ticket_id"),
+                        body = obj.optString("body"),
+                        isStaffReply = obj.optBoolean("is_staff_reply", false),
+                        createdAt = SupabaseDateFormatter.formatDateTime(obj.optString("created_at", null), "Just now")
+                    )
+                )
+            }
+            is SupabaseResult.Failure -> res
+        }
+    }
+
+    suspend fun submitMatchDispute(
+        tournamentId: String,
+        matchId: String?,
+        reasonCategory: String,
+        description: String,
+        evidenceUrl: String? = null
+    ): SupabaseResult<JSONObject?> {
+        val params = JSONObject()
+            .put("p_tournament_id", tournamentId)
+            .put("p_match_id", matchId ?: JSONObject.NULL)
+            .put("p_reason_category", reasonCategory.trim().lowercase(Locale.US))
+            .put("p_description", description.trim())
+            .put("p_evidence_url", evidenceUrl?.trim()?.takeIf { it.isNotEmpty() } ?: JSONObject.NULL)
+        return client.rpcObject("submit_match_dispute", params)
+    }
+
     override fun clear() {
         _faqs.value = emptyList()
         _tickets.value = emptyList()
@@ -849,5 +916,112 @@ class SupabasePreferencesSync(
             .put("login_alerts", security.loginAlerts)
             .put("confirm_withdrawals", security.confirmWithdrawals)
         client.upsertObject("user_preferences", payload, onConflict = "user_id")
+    }
+}
+
+class SupabaseLegalRepository(
+    private val client: SupabaseRestClient
+) {
+    suspend fun fetchPublishedPage(pageType: String): SupabaseResult<com.example.data.model.LegalPage?> {
+        val params = JSONObject().put("p_page_type", pageType.trim().uppercase(Locale.US))
+        return when (val res = client.rpcPublicObject("get_published_legal_page", params)) {
+            is SupabaseResult.Success -> {
+                val obj = res.data ?: return SupabaseResult.Success(null)
+                val content = obj.optString("content", "").trim()
+                if (content.isEmpty() || !obj.optBoolean("is_published", false)) {
+                    SupabaseResult.Success(null)
+                } else {
+                    SupabaseResult.Success(
+                        com.example.data.model.LegalPage(
+                            pageType = obj.optString("page_type", pageType),
+                            title = obj.optString("title", "Legal Document"),
+                            content = content,
+                            version = obj.optString("version", "1.0"),
+                            publishedAt = obj.optString("published_at", "")
+                                .takeIf { it.isNotBlank() && it != "null" }
+                                ?.let { SupabaseDateFormatter.formatDate(it) }
+                        )
+                    )
+                }
+            }
+            is SupabaseResult.Failure -> res
+        }
+    }
+}
+
+class SupabaseGameRepository(
+    private val client: SupabaseRestClient,
+    private val userIdProvider: () -> String?
+) {
+    suspend fun fetchActiveGames(): SupabaseResult<List<com.example.data.model.GameCatalogItem>> {
+        return when (val res = client.getArray("games?is_active=eq.true&select=*&order=name.asc")) {
+            is SupabaseResult.Success -> SupabaseResult.Success(
+                buildList {
+                    for (i in 0 until res.data.length()) {
+                        val obj = res.data.optJSONObject(i) ?: continue
+                        add(
+                            com.example.data.model.GameCatalogItem(
+                                id = obj.optString("id"),
+                                name = obj.optString("name"),
+                                slug = obj.optString("slug"),
+                                description = obj.optString("description", ""),
+                                iconUrl = obj.optString("icon_url", "").takeIf { it.isNotBlank() && it != "null" }
+                            )
+                        )
+                    }
+                }
+            )
+            is SupabaseResult.Failure -> res
+        }
+    }
+
+    suspend fun fetchMyGameProfile(): SupabaseResult<com.example.data.model.UserGameProfile?> {
+        val uid = userIdProvider()?.takeIf { it.isNotBlank() } ?: return SupabaseResult.Success(null)
+        val encoded = URLEncoder.encode(uid, "UTF-8")
+        return when (val res = client.getArray("user_game_profiles?user_id=eq.$encoded&select=*,games(slug)&limit=1")) {
+            is SupabaseResult.Success -> {
+                if (res.data.length() == 0) return SupabaseResult.Success(null)
+                val obj = res.data.getJSONObject(0)
+                val gameSlug = obj.optJSONObject("games")?.optString("slug", "free_fire") ?: "free_fire"
+                SupabaseResult.Success(
+                    com.example.data.model.UserGameProfile(
+                        id = obj.optString("id"),
+                        gameId = obj.optString("game_id"),
+                        gameSlug = gameSlug,
+                        inGameName = obj.optString("in_game_name", ""),
+                        gameUid = obj.optString("game_uid", ""),
+                        verificationStatus = obj.optString("verification_status", "unverified")
+                    )
+                )
+            }
+            is SupabaseResult.Failure -> res
+        }
+    }
+
+    suspend fun upsertMyGameProfile(
+        gameSlug: String,
+        inGameName: String,
+        gameUid: String
+    ): SupabaseResult<com.example.data.model.UserGameProfile?> {
+        val params = JSONObject()
+            .put("p_game_slug", gameSlug.trim().lowercase(Locale.US))
+            .put("p_in_game_name", inGameName.trim())
+            .put("p_game_uid", gameUid.trim())
+        return when (val res = client.rpcObject("upsert_my_game_profile", params)) {
+            is SupabaseResult.Success -> {
+                val obj = res.data ?: return SupabaseResult.Success(null)
+                SupabaseResult.Success(
+                    com.example.data.model.UserGameProfile(
+                        id = obj.optString("id"),
+                        gameId = obj.optString("game_id"),
+                        gameSlug = obj.optString("game_slug", gameSlug),
+                        inGameName = obj.optString("in_game_name", inGameName),
+                        gameUid = obj.optString("game_uid", gameUid),
+                        verificationStatus = obj.optString("verification_status", "unverified")
+                    )
+                )
+            }
+            is SupabaseResult.Failure -> res
+        }
     }
 }

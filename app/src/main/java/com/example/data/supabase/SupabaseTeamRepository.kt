@@ -194,6 +194,25 @@ class SupabaseTeamRepository(
         return executeTeamRpc("update_team_info", params)
     }
 
+    suspend fun uploadTeamLogo(
+        userId: String,
+        bytes: ByteArray,
+        mimeType: String
+    ): SupabaseResult<String> {
+        val ext = when (mimeType.lowercase(Locale.US)) {
+            "image/png" -> "png"
+            "image/webp" -> "webp"
+            else -> "jpg"
+        }
+        val path = "${userId.trim()}/logo-${System.currentTimeMillis()}.$ext"
+        return client.uploadStorageObject(
+            bucket = "team-logos",
+            objectPath = path,
+            bytes = bytes,
+            contentType = mimeType
+        )
+    }
+
     override fun clear() {
         _teams.value = emptyList()
         _currentTeamId.value = null

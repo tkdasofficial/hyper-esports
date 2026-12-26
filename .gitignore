@@ -17,3 +17,20 @@ local.properties
 .env
 debug.keystore
 .android-preview/
+
+# HEAVEN Security & Android Signing Credentials (NEVER commit)
+.HEAVEN/
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.gpg
+key.properties
+key-store.json
+signing-backups/
+artifacts/release/*.jks
+artifacts/release/*.keystore
+*password*.txt
+*secret*.txt
+

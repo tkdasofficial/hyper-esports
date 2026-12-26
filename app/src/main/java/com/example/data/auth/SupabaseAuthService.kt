@@ -114,10 +114,17 @@ class SupabaseAuthService(
         idToken: String,
         rawNonce: String
     ): AuthResult<AuthSession> = withContext(Dispatchers.IO) {
+        if (idToken.isBlank()) {
+            return@withContext AuthResult.Failure(
+                AuthError.GoogleConfigurationError("Google ID token was empty. Please try again.")
+            )
+        }
         val body = JSONObject()
             .put("provider", "google")
             .put("id_token", idToken)
-            .put("nonce", rawNonce)
+            .apply {
+                if (rawNonce.isNotBlank()) put("nonce", rawNonce)
+            }
             .toString()
             .toRequestBody(jsonMediaType)
 
@@ -423,7 +430,7 @@ class SupabaseAuthService(
         return optString(key).takeIf { it.isNotBlank() && it != "null" }
     }
 
-    private fun mapAuthError(code: Int, rawBody: String, isOtpVerify: Boolean): AuthError {
+    internal fun mapAuthError(code: Int, rawBody: String, isOtpVerify: Boolean): AuthError {
         val errorCode = runCatching {
             val obj = JSONObject(rawBody)
             obj.optString("error_code", obj.optString("code", ""))
@@ -451,8 +458,20 @@ class SupabaseAuthService(
             msg.contains("provider is not enabled") ->
                 AuthError.GoogleConfigurationError("Google Sign-In is not enabled in Supabase Auth.")
 
+            msg.contains("unacceptable audience") || msg.contains("audience") ->
+                AuthError.GoogleConfigurationError("Google Web Client ID mismatch between Android app and Supabase Auth settings.")
+
+            msg.contains("bad id token") || msg.contains("invalid id token") ->
+                AuthError.GoogleConfigurationError("Supabase rejected the Google ID token. Verify the Google Web Client ID in Supabase Auth.")
+
+            msg.contains("email") && msg.contains("missing") ->
+                AuthError.GoogleConfigurationError("Google did not share an email address. Select a Google account with a verified email.")
+
             msg.contains("nonce") ->
-                AuthError.GoogleConfigurationError("Google sign-in security check failed. Please try again.")
+                AuthError.GoogleConfigurationError("Google sign-in security check failed (nonce mismatch). Please try again.")
+
+            msg.contains("signup") && msg.contains("disabled") ->
+                AuthError.ServerError("New account sign-ups are currently disabled.")
 
             else -> AuthError.ServerError()
         }

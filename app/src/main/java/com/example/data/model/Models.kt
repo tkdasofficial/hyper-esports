@@ -35,7 +35,9 @@ enum class MatchType(val label: String) {
 
 enum class SpecialFormat(val label: String) {
     STANDARD("Standard"),
-    SIX_VS_SIX("6v6")
+    SIX_VS_SIX("6v6"),
+    ONE_VS_ONE("1v1"),
+    TWO_VS_TWO("2v2")
 }
 
 enum class MatchRule(val label: String) {
@@ -421,3 +423,36 @@ sealed interface RegistrationResult {
     data class Success(val registration: TournamentRegistration) : RegistrationResult
     data class Failure(val reason: String) : RegistrationResult
 }
+
+data class LegalPage(
+    val pageType: String,
+    val title: String,
+    val content: String,
+    val version: String,
+    val publishedAt: String?
+)
+
+data class GameCatalogItem(
+    val id: String,
+    val name: String,
+    val slug: String,
+    val description: String,
+    val iconUrl: String?
+)
+
+data class UserGameProfile(
+    val id: String,
+    val gameId: String,
+    val gameSlug: String,
+    val inGameName: String,
+    val gameUid: String,
+    val verificationStatus: String
+)
+
+data class SupportTicketMessage(
+    val id: String,
+    val ticketId: String,
+    val body: String,
+    val isStaffReply: Boolean,
+    val createdAt: String
+)

@@ -221,8 +221,17 @@ fun TournamentDetailsScreen(
 
                 val formatLabel = remember(tournament) {
                     when (tournament.gameMode) {
-                        GameMode.CS -> if (tournament.specialFormat == SpecialFormat.SIX_VS_SIX) "6V6" else tournament.matchType.label.uppercase()
-                        GameMode.LW -> if (tournament.matchType == MatchType.SOLO) "1V1" else "2V2"
+                        GameMode.CS -> when (tournament.specialFormat) {
+                            SpecialFormat.SIX_VS_SIX -> "6V6"
+                            SpecialFormat.ONE_VS_ONE -> "1V1"
+                            SpecialFormat.TWO_VS_TWO -> "2V2"
+                            SpecialFormat.STANDARD -> tournament.matchType.label.uppercase()
+                        }
+                        GameMode.LW -> when (tournament.specialFormat) {
+                            SpecialFormat.ONE_VS_ONE -> "1V1"
+                            SpecialFormat.TWO_VS_TWO -> "2V2"
+                            else -> if (tournament.matchType == MatchType.SOLO) "1V1" else "2V2"
+                        }
                         GameMode.BR -> tournament.matchType.label.uppercase()
                     }
                 }

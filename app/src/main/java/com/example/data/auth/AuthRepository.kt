@@ -193,12 +193,22 @@ class SupabaseAuthRepository(
     ): AuthResult<AuthenticatedUserBundle> {
         sessionStore.save(session)
         activeSession = session
-        return when (val profileRes = api.ensureProfileRow(session, legalNameHint)) {
+        var profileRes = api.ensureProfileRow(session, legalNameHint)
+        if (profileRes is AuthResult.Failure && profileRes.error is AuthError.ServerError) {
+            // Brief retry in case auth.users -> public.profiles trigger is still committing.
+            kotlinx.coroutines.delay(300L)
+            profileRes = api.ensureProfileRow(session, legalNameHint)
+        }
+        return when (profileRes) {
             is AuthResult.Success -> {
                 cacheProfile(profileRes.data)
                 AuthResult.Success(AuthenticatedUserBundle(session, profileRes.data))
             }
-            is AuthResult.Failure -> profileRes
+            is AuthResult.Failure -> {
+                // Keep UI and encrypted storage consistent — never leave a half-authenticated session.
+                clearLocalState()
+                profileRes
+            }
         }
     }
 

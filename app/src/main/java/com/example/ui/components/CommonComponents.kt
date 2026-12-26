@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
@@ -570,6 +571,32 @@ fun HyperAuthButton(
     modifier: Modifier = Modifier,
     testTag: String? = null
 ) {
+    HyperAuthButton(
+        text = text,
+        onClick = onClick,
+        modifier = modifier,
+        testTag = testTag,
+        leadingIcon = {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    )
+}
+
+@Composable
+fun HyperAuthButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    iconContainerColor: Color = MaterialTheme.colorScheme.surfaceVariant,
+    iconBorderColor: Color? = null,
+    testTag: String? = null,
+    leadingIcon: @Composable () -> Unit
+) {
     Surface(
         onClick = onClick,
         shape = CircleShape,
@@ -584,20 +611,17 @@ fun HyperAuthButton(
                 .fillMaxWidth()
                 .padding(horizontal = 10.dp)
         ) {
-            Box(
+            Surface(
+                shape = CircleShape,
+                color = iconContainerColor,
+                border = iconBorderColor?.let { androidx.compose.foundation.BorderStroke(1.dp, it) },
                 modifier = Modifier
                     .align(Alignment.CenterStart)
                     .size(36.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(18.dp)
-                )
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                    leadingIcon()
+                }
             }
             Text(
                 text = text,

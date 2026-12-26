@@ -259,9 +259,14 @@ fun SearchScreen(
                                             HyperCapsuleChip(type.label, state.filter.matchType == type, { onSelectMatchType(type) })
                                         }
                                     }
-                                    if (state.filter.gameMode == GameMode.CS) {
+                                    if (state.filter.gameMode == GameMode.CS || state.filter.gameMode == GameMode.LW) {
                                         RefineFilterGroup("SPECIAL FORMAT") {
-                                            SpecialFormat.entries.forEach { fmt ->
+                                            val validFormats = if (state.filter.gameMode == GameMode.CS) {
+                                                SpecialFormat.entries
+                                            } else {
+                                                listOf(SpecialFormat.STANDARD, SpecialFormat.ONE_VS_ONE, SpecialFormat.TWO_VS_TWO)
+                                            }
+                                            validFormats.forEach { fmt ->
                                                 HyperCapsuleChip(fmt.label, state.filter.specialFormat == fmt, { onSelectSpecialFormat(fmt) })
                                             }
                                         }
