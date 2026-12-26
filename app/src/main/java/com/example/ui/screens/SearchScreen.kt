@@ -259,7 +259,7 @@ fun SearchScreen(
                                             HyperCapsuleChip(type.label, state.filter.matchType == type, { onSelectMatchType(type) })
                                         }
                                     }
-                                    if (state.filter.gameMode == null || state.filter.gameMode == GameMode.CS) {
+                                    if (state.filter.gameMode == GameMode.CS) {
                                         RefineFilterGroup("SPECIAL FORMAT") {
                                             SpecialFormat.entries.forEach { fmt ->
                                                 HyperCapsuleChip(fmt.label, state.filter.specialFormat == fmt, { onSelectSpecialFormat(fmt) })

@@ -77,7 +77,7 @@ internal fun RegisteredMatchStateCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     DetailsStatBox(
                         label = "RANK",
@@ -88,6 +88,14 @@ internal fun RegisteredMatchStateCard(
                     DetailsStatBox(
                         label = "KILLS",
                         value = registration.kills?.toString() ?: "—",
+                        highlight = false,
+                        modifier = Modifier.weight(1f)
+                    )
+                    DetailsStatBox(
+                        label = "SCORE",
+                        value = registration.finalScore
+                            ?: registration.totalPoints?.toString()
+                            ?: "—",
                         highlight = false,
                         modifier = Modifier.weight(1f)
                     )
@@ -613,6 +621,74 @@ internal fun RulesTabCard(tournament: Tournament) {
                     }
                     if (index < tournament.rules.lastIndex) {
                         HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.elevatedSurface)
+                    }
+                }
+            }
+        }
+
+        val scoringRows = buildList<Pair<String, String>> {
+            tournament.scoringFormat?.let { add("Format" to it) }
+            tournament.killPoint?.let { add("Kill Points" to "$it pt / kill") }
+            tournament.roundsToWin?.let { add("Rounds to Win" to "$it") }
+            tournament.tiebreaker?.let { add("Tiebreaker" to it) }
+        }
+        if (scoringRows.isNotEmpty() || tournament.placementPoints.isNotEmpty()) {
+            HyperGroupedCard(headerTitle = "Scoring System") {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    scoringRows.forEachIndexed { idx, (k, v) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = k.uppercase(),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 8.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.9.sp
+                                ),
+                                color = HyperTheme.colors.mutedText
+                            )
+                            Text(
+                                text = v,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (idx < scoringRows.lastIndex || tournament.placementPoints.isNotEmpty()) {
+                            HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.elevatedSurface)
+                        }
+                    }
+                    if (tournament.placementPoints.isNotEmpty()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "PLACEMENT POINTS",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 8.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.9.sp
+                                ),
+                                color = HyperTheme.colors.mutedText
+                            )
+                            Text(
+                                text = tournament.placementPoints.joinToString(" • ") { (pos, pts) -> "#$pos: ${pts}pt" },
+                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                color = HyperTheme.colors.supportingText
+                            )
+                        }
                     }
                 }
             }

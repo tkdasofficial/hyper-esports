@@ -58,6 +58,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.data.model.MAX_TEAM_MEMBERS
 import com.example.data.model.ManagedTeamMember
 import com.example.data.model.TeamOperationResult
 import com.example.data.model.TeamVisibility
@@ -343,7 +344,7 @@ fun TeamSettingsScreen(
                                     TeamSettingsRow(
                                         icon = Icons.Filled.PersonAdd,
                                         title = "Invite Members",
-                                        subtitle = if (team.isFull) "Team is full (5/5)" else "${team.availableSlots} open slot(s)",
+                                        subtitle = if (team.isFull) "Team is full ($MAX_TEAM_MEMBERS/$MAX_TEAM_MEMBERS)" else "${team.availableSlots} open slot(s)",
                                         onClick = { showInviteSheet = true },
                                         testTag = "settings_invite_members_row"
                                     )

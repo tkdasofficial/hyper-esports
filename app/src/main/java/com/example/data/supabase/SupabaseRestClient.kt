@@ -58,6 +58,19 @@ class SupabaseRestClient(
         execute(req) { Unit }
     }
 
+    suspend fun postObject(
+        table: String,
+        body: JSONObject
+    ): SupabaseResult<Unit> = withContext(Dispatchers.IO) {
+        val token = tokenProvider()
+            ?: return@withContext SupabaseResult.Failure("Please sign in again.", isUnauthorized = true)
+        val req = baseRequest("$baseUrl/rest/v1/$table", token)
+            .header("Prefer", "return=minimal")
+            .post(body.toString().toRequestBody(jsonMediaType))
+            .build()
+        execute(req) { Unit }
+    }
+
     suspend fun rpc(
         functionName: String,
         params: JSONObject = JSONObject()

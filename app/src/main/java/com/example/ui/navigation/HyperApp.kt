@@ -159,6 +159,7 @@ fun HyperApp(viewModel: HyperViewModel) {
             HyperRoutes.HOME, HyperRoutes.MATCHES, HyperRoutes.TOURNAMENT_DETAILS -> viewModel.refreshTournaments()
             HyperRoutes.WALLET -> viewModel.refreshWallet()
             HyperRoutes.LEADERBOARD -> viewModel.refreshLeaderboard()
+            HyperRoutes.PROFILE -> viewModel.refreshProfileStats()
             HyperRoutes.NOTIFICATIONS -> viewModel.refreshNotifications()
             HyperRoutes.SUPPORT -> viewModel.refreshSupport()
             HyperRoutes.AI_SUPPORT_CHAT -> viewModel.openAiSupportChat()
@@ -265,7 +266,8 @@ fun HyperApp(viewModel: HyperViewModel) {
                             onViewTournament = { id ->
                                 navController.navigate(HyperRoutes.tournamentDetails(id))
                             },
-                            onJoinTournament = viewModel::registerForTournament
+                            onJoinTournament = viewModel::registerForTournament,
+                            onRetry = { viewModel.refreshAllData() }
                         )
                     }
                 }

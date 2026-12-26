@@ -170,6 +170,14 @@ fun SupportScreen(
                         headerTitle = "Frequently Asked Questions",
                         headerIcon = Icons.Filled.HelpOutline
                     ) {
+                        if (state.faqs.isEmpty()) {
+                            Text(
+                                text = "FAQs are currently unavailable. Submit a ticket below or try Support Assistant Chat.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = HyperTheme.colors.mutedText,
+                                modifier = Modifier.padding(16.dp)
+                            )
+                        }
                         state.faqs.forEachIndexed { idx, faq ->
                             val expanded = expandedFaqId == faq.id
                             Column(

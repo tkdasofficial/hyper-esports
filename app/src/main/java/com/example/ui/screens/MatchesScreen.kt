@@ -148,7 +148,7 @@ fun MatchesScreen(
                     }
 
                     when {
-                        !state.isInitialized -> {
+                        !state.isInitialized || (state.isDataLoading && filteredItems.isEmpty()) -> {
                             Box(
                                 modifier = Modifier.fillMaxSize(),
                                 contentAlignment = Alignment.Center

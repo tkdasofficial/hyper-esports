@@ -586,6 +586,7 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
         refreshMyStats()
         bumpSyncedRevision()
     }
+    fun refreshProfileStats() = viewModelScope.launch { refreshMyStats() }
     fun refreshNotifications() = viewModelScope.launch { notificationRepo.refresh() }
     fun refreshSupport() = viewModelScope.launch { supportRepo.refresh() }
     fun refreshTeams() = viewModelScope.launch { teamRepo.refresh(); teamRepo.refreshUserDirectory() }
@@ -1440,6 +1441,11 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
                     isAuthLoading = false,
                     isSearchActive = false,
                     filter = TournamentFilter(),
+                    selectedHomeFilter = HomeQuickFilter.ALL,
+                    selectedMatchesFilter = MatchesFilter.UPCOMING,
+                    selectedTransactionFilter = null,
+                    leaderboardCategory = LeaderboardCategory.OVERALL,
+                    liveSyncRevision = 0L,
                     leaderboardEntries = emptyMap(),
                     aiChatSession = null,
                     aiChatMessages = emptyList(),

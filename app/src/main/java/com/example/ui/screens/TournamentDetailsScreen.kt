@@ -124,8 +124,11 @@ fun TournamentDetailsScreen(
 
     LaunchedEffect(tournament?.id, tournament?.filledSlots, liveSyncRevision) {
         if (tournament != null) {
-            liveSlots = onFetchSlots(tournament)
-            slotsLoaded = true
+            val fetched = onFetchSlots(tournament)
+            if (fetched.isNotEmpty()) {
+                liveSlots = fetched
+                slotsLoaded = true
+            }
         }
     }
 
@@ -186,7 +189,13 @@ fun TournamentDetailsScreen(
                         onClick = {
                             onRefresh()
                             tournament?.let { t ->
-                                scope.launch { liveSlots = onFetchSlots(t) }
+                                scope.launch {
+                                    val fetched = onFetchSlots(t)
+                                    if (fetched.isNotEmpty()) {
+                                        liveSlots = fetched
+                                        slotsLoaded = true
+                                    }
+                                }
                             }
                         },
                         containerColor = HyperTheme.colors.cardSurface,
@@ -219,7 +228,7 @@ fun TournamentDetailsScreen(
                 }
                 val headline = "${tournament.gameMode.code} $formatLabel"
                 val effectiveFilledSlots = remember(slotsLoaded, liveSlots, tournament.filledSlots) {
-                    if (slotsLoaded) liveSlots.count { !it.isEmpty } else tournament.filledSlots
+                    if (slotsLoaded && liveSlots.isNotEmpty()) liveSlots.count { !it.isEmpty } else tournament.filledSlots
                 }
                 val effectiveAvailableSlots = (tournament.totalSlots - effectiveFilledSlots).coerceAtLeast(0)
                 val effectiveIsFull = tournament.totalSlots > 0 && effectiveFilledSlots >= tournament.totalSlots
@@ -618,7 +627,11 @@ fun TournamentDetailsScreen(
                                         val res = onRegister(tournament.id)
                                         resultDialog = res
                                         if (res is RegistrationResult.Success) {
-                                            liveSlots = onFetchSlots(tournament)
+                                            val fetched = onFetchSlots(tournament)
+                                            if (fetched.isNotEmpty()) {
+                                                liveSlots = fetched
+                                                slotsLoaded = true
+                                            }
                                         }
                                         isRegistering = false
                                     }

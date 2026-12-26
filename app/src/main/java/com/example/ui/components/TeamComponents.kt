@@ -30,6 +30,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -69,7 +73,9 @@ fun TeamLogoAvatar(
     val borderColor = if (highlightBorder) MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
     else HyperTheme.colors.subtleDivider
 
-    if (logoUri.isNullOrBlank()) {
+    var loadFailed by remember(logoUri) { mutableStateOf(false) }
+
+    if (logoUri.isNullOrBlank() || loadFailed) {
         MonogramAvatarTile(
             label = teamName.ifBlank { "SQ" },
             size = size,
@@ -90,6 +96,7 @@ fun TeamLogoAvatar(
                 model = Uri.parse(logoUri),
                 contentDescription = "$teamName logo",
                 contentScale = ContentScale.Crop,
+                onError = { loadFailed = true },
                 modifier = Modifier
                     .fillMaxSize()
                     .clip(shape)

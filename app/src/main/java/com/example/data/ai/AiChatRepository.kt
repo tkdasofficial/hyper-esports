@@ -129,7 +129,7 @@ class SupabaseAiChatRepository(
                 if (latencyMs != null && latencyMs >= 0) put("latency_ms", latencyMs)
             }
 
-        val result = client.upsertObject("ai_support_messages", payload)
+        val result = client.postObject("ai_support_messages", payload)
         return message to (result is SupabaseResult.Failure)
     }
 

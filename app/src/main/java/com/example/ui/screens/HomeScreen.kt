@@ -55,7 +55,8 @@ fun HomeScreen(
     onSelectHomeFilter: (HomeQuickFilter) -> Unit,
     @Suppress("UNUSED_PARAMETER") onAdRedirect: (String) -> Unit,
     onViewTournament: (String) -> Unit,
-    onJoinTournament: suspend (String) -> RegistrationResult
+    onJoinTournament: suspend (String) -> RegistrationResult,
+    onRetry: () -> Unit = {}
 ) {
     if (state.isSearchActive) return
 
@@ -146,10 +147,20 @@ fun HomeScreen(
                                         "No published upcoming tournaments are available right now."
                                     else -> "Try another mode or show all available upcoming matches."
                                 },
-                                actionLabel = if (state.selectedHomeFilter != HomeQuickFilter.ALL) "Show All" else null,
-                                onActionClick = if (state.selectedHomeFilter != HomeQuickFilter.ALL) {
-                                    { onSelectHomeFilter(HomeQuickFilter.ALL) }
-                                } else null,
+                                actionLabel = when {
+                                    state.isDataLoading -> null
+                                    state.dataError != null -> "Retry"
+                                    state.selectedHomeFilter != HomeQuickFilter.ALL -> "Show All"
+                                    else -> null
+                                },
+                                onActionClick = when {
+                                    state.isDataLoading -> null
+                                    state.dataError != null -> onRetry
+                                    state.selectedHomeFilter != HomeQuickFilter.ALL -> {
+                                        { onSelectHomeFilter(HomeQuickFilter.ALL) }
+                                    }
+                                    else -> null
+                                },
                                 modifier = Modifier.padding(horizontal = 12.dp)
                             )
                         }

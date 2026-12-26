@@ -72,6 +72,7 @@ import com.example.data.model.TransactionType
 import com.example.data.validation.Validators
 import com.example.ui.components.ChamferedFrameSurface
 import com.example.ui.components.HyperCapsuleChip
+import com.example.ui.components.HyperConfirmDialog
 import com.example.ui.components.HyperEmptyState
 import com.example.ui.components.HyperGroupedCard
 import com.example.ui.components.HyperPrimaryButton
@@ -105,6 +106,7 @@ fun WalletScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var showAddSheet by remember { mutableStateOf(false) }
     var showWithdrawSheet by remember { mutableStateOf(false) }
+    var pendingWithdrawal by remember { mutableStateOf<Pair<Int, String>?>(null) }
     var feedbackMessage by remember { mutableStateOf<String?>(null) }
 
     val filteredTransactions = remember(state.transactions, state.selectedTransactionFilter) {
@@ -333,6 +335,7 @@ fun WalletScreen(
             referencePlaceholder = "e.g. UTR1234567890",
             minAmount = 10,
             maxAmount = 50000,
+            isDeposit = true,
             ctaText = "Submit Deposit Request",
             onDismiss = { showAddSheet = false },
             onConfirm = { amount, reference ->
@@ -356,10 +359,33 @@ fun WalletScreen(
             referencePlaceholder = "e.g. player@upi",
             minAmount = 50,
             maxAmount = state.wallet.winningBalance,
+            isDeposit = false,
             ctaText = "Submit Withdrawal Request",
             onDismiss = { showWithdrawSheet = false },
             onConfirm = { amount, payoutNote ->
                 showWithdrawSheet = false
+                if (state.securityPrefs.confirmWithdrawals) {
+                    pendingWithdrawal = amount to payoutNote
+                } else {
+                    scope.launch {
+                        val result = onRequestWithdrawal(amount, payoutNote)
+                        feedbackMessage = result.fold(
+                            onSuccess = { it },
+                            onFailure = { it.message ?: "Unable to submit withdrawal request." }
+                        )
+                    }
+                }
+            }
+        )
+    }
+
+    pendingWithdrawal?.let { (amount, payoutNote) ->
+        HyperConfirmDialog(
+            title = "Confirm Withdrawal Request",
+            message = "Submit a withdrawal request for ${formatInr(amount)} to \"$payoutNote\"? Funds stay Pending until reviewed and paid out.",
+            confirmText = "Submit Request",
+            onConfirm = {
+                pendingWithdrawal = null
                 scope.launch {
                     val result = onRequestWithdrawal(amount, payoutNote)
                     feedbackMessage = result.fold(
@@ -367,7 +393,8 @@ fun WalletScreen(
                         onFailure = { it.message ?: "Unable to submit withdrawal request." }
                     )
                 }
-            }
+            },
+            onDismiss = { pendingWithdrawal = null }
         )
     }
 }
@@ -563,6 +590,7 @@ private fun WalletAmountSheet(
     referencePlaceholder: String,
     minAmount: Int,
     maxAmount: Int?,
+    isDeposit: Boolean = false,
     ctaText: String,
     onDismiss: () -> Unit,
     onConfirm: (Int, String) -> Unit
@@ -637,7 +665,16 @@ private fun WalletAmountSheet(
             HyperPrimaryButton(
                 text = ctaText,
                 onClick = {
-                    val err = Validators.validateAmount(amountText, maxBalance = maxAmount, minAmount = minAmount)
+                    val parsedAmount = amountText.trim().toIntOrNull()
+                    val err = if (isDeposit && parsedAmount != null && maxAmount != null && parsedAmount > maxAmount) {
+                        "Maximum deposit request is ₹$maxAmount"
+                    } else {
+                        Validators.validateAmount(
+                            amountText,
+                            maxBalance = if (isDeposit) null else maxAmount,
+                            minAmount = minAmount
+                        )
+                    }
                     val cleanRef = referenceText.trim()
                     val rErr = if (cleanRef.length < 5) "Enter a valid reference (min 5 characters)." else null
                     error = err

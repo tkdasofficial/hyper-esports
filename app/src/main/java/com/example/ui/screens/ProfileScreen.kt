@@ -55,6 +55,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.MAX_TEAM_MEMBERS
 import com.example.ui.components.ChamferedFrameSurface
 import com.example.ui.components.HyperGroupedCard
 import com.example.ui.components.HyperSectionLabel
@@ -268,9 +269,9 @@ fun ProfileScreen(
                                 ProfileToolRow(
                                     icon = Icons.Filled.Groups,
                                     title = activeTeam?.let { "My Team · ${it.name}" } ?: "Teams",
-                                    subtitle = activeTeam?.let { "${it.code} • ${it.memberCount}/5 members" }
+                                    subtitle = activeTeam?.let { "${it.code} • ${it.memberCount}/$MAX_TEAM_MEMBERS members" }
                                         ?: "Browse squads, join by code, or create your team",
-                                    meta = activeTeam?.let { "${it.memberCount}/5" },
+                                    meta = activeTeam?.let { "${it.memberCount}/$MAX_TEAM_MEMBERS" },
                                     onClick = onOpenTeam,
                                     testTag = "profile_my_team_row"
                                 )
