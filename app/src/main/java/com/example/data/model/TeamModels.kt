@@ -1,7 +1,7 @@
 package com.example.data.model
 
 const val MAX_TEAM_MEMBERS = 5
-const val MAX_TEAM_LOGO_BYTES = 5L * 1024L * 1024L
+const val MAX_TEAM_LOGO_BYTES = 102400L
 
 enum class TeamVisibility(val label: String) {
     PUBLIC("Public"),

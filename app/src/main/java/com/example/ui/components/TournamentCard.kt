@@ -134,12 +134,16 @@ fun TournamentCard(
         }
     }
 
-    val canJoin = !isJoined && tournament.status == TournamentStatus.UPCOMING && !tournament.isFull
+    val canJoin = !isJoined &&
+        tournament.status == TournamentStatus.UPCOMING &&
+        tournament.registrationOpen &&
+        !tournament.isFull
     val ctaText = when {
         isJoined -> "JOINED"
         tournament.status == TournamentStatus.COMPLETED -> "VIEW"
         tournament.status == TournamentStatus.CANCELLED -> "CLOSED"
         tournament.status == TournamentStatus.LIVE -> "LIVE"
+        !tournament.registrationOpen -> "CLOSED"
         tournament.isFull -> "FULL"
         else -> "JOIN NOW"
     }

@@ -3,6 +3,11 @@ package com.example.ui.navigation
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -310,40 +315,48 @@ fun HyperApp(viewModel: HyperViewModel) {
                     )
                 }
 
-                // Home — Search seamlessly replaces Home when isSearchActive == true
+                // Home — Header seamlessly transforms into full Search bar when isSearchActive == true
                 composable(HyperRoutes.HOME) {
-                    if (state.isSearchActive) {
-                        SearchScreen(
-                            state = state,
-                            onBackToHome = { viewModel.setSearchActive(false) },
-                            onQueryChange = viewModel::updateSearchQuery,
-                            onSelectGameMode = viewModel::updateFilterGameMode,
-                            onSelectMatchType = viewModel::updateFilterMatchType,
-                            onSelectSpecialFormat = viewModel::updateFilterSpecialFormat,
-                            onSelectMatchRule = viewModel::updateFilterMatchRule,
-                            onSelectStatus = viewModel::updateFilterStatus,
-                            onClearFilters = viewModel::clearFilters,
-                            onViewTournament = { id ->
-                                navController.navigate(HyperRoutes.tournamentDetails(id))
-                            },
-                            onJoinTournament = viewModel::registerForTournament
-                        )
-                    } else {
-                        HomeScreen(
-                            state = state,
-                            onOpenSearch = { viewModel.setSearchActive(true) },
-                            onOpenNotifications = { navController.navigate(HyperRoutes.NOTIFICATIONS) },
-                            onOpenProfile = { navController.navigate(HyperRoutes.PROFILE) },
-                            onSelectHomeFilter = viewModel::setHomeFilter,
-                            onAdRedirect = { route ->
-                                runCatching { navController.navigate(route) }
-                            },
-                            onViewTournament = { id ->
-                                navController.navigate(HyperRoutes.tournamentDetails(id))
-                            },
-                            onJoinTournament = viewModel::registerForTournament,
-                            onRetry = { viewModel.refreshAllData() }
-                        )
+                    AnimatedContent(
+                        targetState = state.isSearchActive,
+                        transitionSpec = {
+                            fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                        },
+                        label = "home_search_transform"
+                    ) { searchActive ->
+                        if (searchActive) {
+                            SearchScreen(
+                                state = state,
+                                onBackToHome = { viewModel.setSearchActive(false) },
+                                onQueryChange = viewModel::updateSearchQuery,
+                                onSelectGameMode = viewModel::updateFilterGameMode,
+                                onSelectMatchType = viewModel::updateFilterMatchType,
+                                onSelectSpecialFormat = viewModel::updateFilterSpecialFormat,
+                                onSelectMatchRule = viewModel::updateFilterMatchRule,
+                                onSelectStatus = viewModel::updateFilterStatus,
+                                onClearFilters = viewModel::clearFilters,
+                                onViewTournament = { id ->
+                                    navController.navigate(HyperRoutes.tournamentDetails(id))
+                                },
+                                onJoinTournament = viewModel::registerForTournament
+                            )
+                        } else {
+                            HomeScreen(
+                                state = state,
+                                onOpenSearch = { viewModel.setSearchActive(true) },
+                                onOpenNotifications = { navController.navigate(HyperRoutes.NOTIFICATIONS) },
+                                onOpenProfile = { navController.navigate(HyperRoutes.PROFILE) },
+                                onSelectHomeFilter = viewModel::setHomeFilter,
+                                onAdRedirect = { route ->
+                                    runCatching { navController.navigate(route) }
+                                },
+                                onViewTournament = { id ->
+                                    navController.navigate(HyperRoutes.tournamentDetails(id))
+                                },
+                                onJoinTournament = viewModel::registerForTournament,
+                                onRetry = { viewModel.refreshAllData() }
+                            )
+                        }
                     }
                 }
 

@@ -82,6 +82,11 @@ import com.example.data.supabase.SupabaseSupportRepository
 import com.example.data.supabase.SupabaseTeamRepository
 import com.example.data.supabase.SupabaseTournamentRepository
 import com.example.data.supabase.SupabaseWalletRepository
+import com.example.data.model.MAX_TEAM_LOGO_BYTES
+import com.example.data.supabase.SupabaseResult
+import java.io.ByteArrayOutputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -218,7 +223,7 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
     private val walletRepo: WalletRepository = SupabaseWalletRepository(restClient, currentUserIdProvider)
     private val leaderboardRepoImpl = SupabaseLeaderboardRepository(restClient)
     private val leaderboardRepo: LeaderboardRepository = leaderboardRepoImpl
-    private val notificationRepo: NotificationRepository = SupabaseNotificationRepository(restClient, currentUserIdProvider)
+    private val notificationRepo: NotificationRepository = SupabaseNotificationRepository(restClient, currentUserIdProvider, prefsStore)
     private val supportRepo: SupportRepository = SupabaseSupportRepository(restClient, currentUserIdProvider)
     private val aiChatRepo: AiChatRepository = SupabaseAiChatRepository(restClient, currentUserIdProvider)
     private val aiSupportEngine: AiSupportEngine = LocalTemplateSupportEngine()
@@ -1271,13 +1276,17 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
         logoUri: String?,
         visibility: TeamVisibility,
         requiresApproval: Boolean
-    ): TeamOperationResult = teamRepo.createTeam(
-        name = name,
-        description = description,
-        logoUri = logoUri,
-        visibility = visibility,
-        requiresApproval = requiresApproval
-    )
+    ): TeamOperationResult {
+        val resolvedLogo = resolveTeamLogoUrl(logoUri)
+            .getOrElse { return TeamOperationResult.Failure(it.message ?: "Failed to upload team logo.") }
+        return teamRepo.createTeam(
+            name = name,
+            description = description,
+            logoUri = resolvedLogo,
+            visibility = visibility,
+            requiresApproval = requiresApproval
+        )
+    }
 
     suspend fun joinOrRequestTeam(teamId: String): TeamOperationResult =
         teamRepo.joinOrRequestTeam(teamId)
@@ -1327,14 +1336,73 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
     ): TeamOperationResult {
         val teamId = _uiState.value.currentTeamId
             ?: return TeamOperationResult.Failure("You do not belong to a team.")
+        val resolvedLogo = resolveTeamLogoUrl(logoUri)
+            .getOrElse { return TeamOperationResult.Failure(it.message ?: "Failed to upload team logo.") }
         return teamRepo.updateTeamInfo(
             teamId = teamId,
             name = name,
             description = description,
-            logoUri = logoUri,
+            logoUri = resolvedLogo,
             visibility = visibility,
             requiresApproval = requiresApproval
         )
+    }
+
+    private suspend fun resolveTeamLogoUrl(rawLogoUri: String?): Result<String?> {
+        val trimmed = rawLogoUri?.trim()?.takeIf { it.isNotEmpty() } ?: return Result.success(null)
+        if (trimmed.startsWith("https://", ignoreCase = true) || trimmed.startsWith("http://", ignoreCase = true)) {
+            return Result.success(trimmed)
+        }
+        val userId = currentUserIdProvider()?.trim()?.takeIf { it.isNotEmpty() }
+            ?: return Result.failure(IllegalStateException("Please sign in to upload a team logo."))
+        val supabaseTeamRepo = teamRepo as? SupabaseTeamRepository
+            ?: return Result.failure(IllegalStateException("Team logo upload is unavailable."))
+
+        val payload = withContext(Dispatchers.IO) {
+            runCatching {
+                val uri = Uri.parse(trimmed)
+                val resolver = getApplication<Application>().contentResolver
+                val rawMime = resolver.getType(uri)?.lowercase(Locale.US)
+                val mimeType = when (rawMime) {
+                    "image/jpg", "image/jpeg" -> "image/jpeg"
+                    "image/png" -> "image/png"
+                    "image/webp" -> "image/webp"
+                    null -> when {
+                        trimmed.endsWith(".png", ignoreCase = true) -> "image/png"
+                        trimmed.endsWith(".webp", ignoreCase = true) -> "image/webp"
+                        else -> "image/jpeg"
+                    }
+                    else -> throw IllegalArgumentException("Use a JPG, PNG, or WEBP image.")
+                }
+                val stream = resolver.openInputStream(uri)
+                    ?: throw IllegalStateException("Could not read the selected image.")
+                val maxAllowed = MAX_TEAM_LOGO_BYTES.toInt()
+                val bytes = stream.use { input ->
+                    val out = ByteArrayOutputStream()
+                    val buf = ByteArray(8192)
+                    var total = 0
+                    while (true) {
+                        val read = input.read(buf)
+                        if (read <= 0) break
+                        total += read
+                        if (total > maxAllowed) {
+                            throw IllegalArgumentException("Image must be 100 KB or smaller.")
+                        }
+                        out.write(buf, 0, read)
+                    }
+                    out.toByteArray()
+                }
+                if (bytes.isEmpty()) {
+                    throw IllegalStateException("Selected image is empty.")
+                }
+                bytes to mimeType
+            }
+        }.getOrElse { return Result.failure(it) }
+
+        return when (val uploadRes = supabaseTeamRepo.uploadTeamLogo(userId, payload.first, payload.second)) {
+            is SupabaseResult.Success -> Result.success(uploadRes.data)
+            is SupabaseResult.Failure -> Result.failure(IllegalStateException(uploadRes.message))
+        }
     }
 
     // --- Support ---

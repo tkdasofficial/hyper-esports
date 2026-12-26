@@ -7,12 +7,14 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.model.AppearanceMode
 import com.example.data.model.AuthProvider
 import com.example.data.model.NotificationPreferences
 import com.example.data.model.SecurityPreferences
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
@@ -39,6 +41,12 @@ data class StoredSession(
     val teamStateJson: String = ""
 )
 
+data class ReadNotificationState(
+    val readIds: Set<String> = emptySet(),
+    val readContentKeys: Set<String> = emptySet(),
+    val pendingSyncIds: Set<String> = emptySet()
+)
+
 class PreferencesStore(private val context: Context) {
 
     private object Keys {
@@ -63,6 +71,10 @@ class PreferencesStore(private val context: Context) {
         val PREF_LOGIN_ALERTS = booleanPreferencesKey("pref_login_alerts")
         val PREF_CONFIRM_WITHDRAW = booleanPreferencesKey("pref_confirm_withdraw")
         val TEAM_STATE_JSON = stringPreferencesKey("team_state_json")
+
+        fun readNotifIds(userId: String) = stringSetPreferencesKey("read_notif_ids_$userId")
+        fun readNotifKeys(userId: String) = stringSetPreferencesKey("read_notif_keys_$userId")
+        fun pendingReadNotifIds(userId: String) = stringSetPreferencesKey("pending_read_notif_ids_$userId")
     }
 
     val sessionFlow: Flow<StoredSession> = context.dataStore.data.map { prefs ->
@@ -157,12 +169,62 @@ class PreferencesStore(private val context: Context) {
         context.dataStore.edit { it[Keys.TEAM_STATE_JSON] = json }
     }
 
+    suspend fun getReadNotificationState(userId: String): ReadNotificationState {
+        if (userId.isBlank()) return ReadNotificationState()
+        val prefs = context.dataStore.data.first()
+        return ReadNotificationState(
+            readIds = prefs[Keys.readNotifIds(userId)] ?: emptySet(),
+            readContentKeys = prefs[Keys.readNotifKeys(userId)] ?: emptySet(),
+            pendingSyncIds = prefs[Keys.pendingReadNotifIds(userId)] ?: emptySet()
+        )
+    }
+
+    suspend fun recordReadNotifications(
+        userId: String,
+        ids: Set<String> = emptySet(),
+        contentKeys: Set<String> = emptySet(),
+        pendingIdsToAdd: Set<String> = emptySet(),
+        pendingIdsToRemove: Set<String> = emptySet()
+    ) {
+        if (userId.isBlank()) return
+        context.dataStore.edit { prefs ->
+            if (ids.isNotEmpty()) {
+                val merged = (prefs[Keys.readNotifIds(userId)] ?: emptySet()) + ids
+                prefs[Keys.readNotifIds(userId)] = merged
+            }
+            if (contentKeys.isNotEmpty()) {
+                val merged = (prefs[Keys.readNotifKeys(userId)] ?: emptySet()) + contentKeys
+                prefs[Keys.readNotifKeys(userId)] = merged
+            }
+            if (pendingIdsToAdd.isNotEmpty() || pendingIdsToRemove.isNotEmpty()) {
+                val updated = ((prefs[Keys.pendingReadNotifIds(userId)] ?: emptySet()) + pendingIdsToAdd) - pendingIdsToRemove
+                if (updated.isEmpty()) {
+                    prefs.remove(Keys.pendingReadNotifIds(userId))
+                } else {
+                    prefs[Keys.pendingReadNotifIds(userId)] = updated
+                }
+            }
+        }
+    }
+
     suspend fun clearSession() {
-        context.dataStore.edit {
-            val savedMode = it[Keys.APPEARANCE_MODE]
-            it.clear()
+        context.dataStore.edit { prefs ->
+            val savedMode = prefs[Keys.APPEARANCE_MODE]
+            val preservedReadEntries = prefs.asMap().filterKeys { key ->
+                key.name.startsWith("read_notif_ids_") ||
+                    key.name.startsWith("read_notif_keys_") ||
+                    key.name.startsWith("pending_read_notif_ids_")
+            }
+            prefs.clear()
             if (savedMode != null) {
-                it[Keys.APPEARANCE_MODE] = savedMode
+                prefs[Keys.APPEARANCE_MODE] = savedMode
+            }
+            preservedReadEntries.forEach { (key, value) ->
+                @Suppress("UNCHECKED_CAST")
+                val strSet = value as? Set<String>
+                if (strSet != null) {
+                    prefs[stringSetPreferencesKey(key.name)] = strSet
+                }
             }
         }
     }

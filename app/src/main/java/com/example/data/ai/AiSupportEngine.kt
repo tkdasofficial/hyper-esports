@@ -429,7 +429,7 @@ class LocalTemplateSupportEngine : AiSupportEngine {
                 secondaryKeywords = listOf("custom", "id", "details", "join", "match"),
                 suggestions = listOf("Slots & Joining", "Notifications", "Human Support"),
                 buildResponse = { _ ->
-                    "The in-app Room Details section has been removed from this app version. Check your match notifications or submit a Support Ticket if you need help with an upcoming registered match."
+                    "Once an admin publishes Room ID and Password, they appear inside My Matches and Tournament Details for confirmed participants only.\n\nRoom credentials stay hidden until published and are automatically removed after the match is completed."
                 }
             ),
             KeywordRule(

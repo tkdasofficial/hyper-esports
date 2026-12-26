@@ -58,8 +58,6 @@ fun HomeScreen(
     onJoinTournament: suspend (String) -> RegistrationResult,
     onRetry: () -> Unit = {}
 ) {
-    if (state.isSearchActive) return
-
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     var joinDialogResult by remember { mutableStateOf<RegistrationResult?>(null) }
@@ -73,6 +71,7 @@ fun HomeScreen(
     val availableTournaments = remember(state.tournaments, joinedIds, state.selectedHomeFilter) {
         state.tournaments.filter { t ->
             t.status == TournamentStatus.UPCOMING &&
+                t.registrationOpen &&
                 !t.isFull &&
                 t.id !in joinedIds &&
                 state.selectedHomeFilter.matches(t)

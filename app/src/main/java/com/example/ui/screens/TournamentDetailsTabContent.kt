@@ -470,7 +470,7 @@ internal fun PlayerSlotRowCard(
                     text = when {
                         slot.isEmpty -> if (showTeamView) "Open Squad Slot" else "Open Slot"
                         showTeamView -> slot.teamName?.takeIf { it.isNotBlank() } ?: "Squad ${slot.slotNumber}"
-                        else -> slot.teamName?.takeIf { it.isNotBlank() } ?: "Player Slot ${slot.slotNumber}"
+                        else -> "Player Slot ${slot.slotNumber}"
                     },
                     style = MaterialTheme.typography.labelLarge.copy(
                         fontWeight = FontWeight.Bold,

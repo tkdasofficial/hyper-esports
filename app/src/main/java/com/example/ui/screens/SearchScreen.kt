@@ -1,6 +1,13 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,30 +19,37 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,6 +58,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -60,10 +77,10 @@ import com.example.data.model.RegistrationResult
 import com.example.data.model.SpecialFormat
 import com.example.data.model.TournamentStatus
 import com.example.ui.components.HyperCapsuleChip
+import com.example.ui.components.HyperCircleIconButton
 import com.example.ui.components.HyperEmptyState
 import com.example.ui.components.HyperGroupedCard
 import com.example.ui.components.HyperSectionLabel
-import com.example.ui.components.HyperTopBar
 import com.example.ui.components.RegistrationResultDialog
 import com.example.ui.components.TournamentCard
 import com.example.ui.theme.HyperTheme
@@ -71,10 +88,11 @@ import com.example.ui.viewmodel.HyperUiState
 import kotlinx.coroutines.launch
 
 /**
- * Search screen matching the web blueprint (`SearchScreen.tsx`):
- * - BackTopBar (`Search Tournaments`, right `Filters` pill toggle)
- * - Rounded-xl search input box
- * - Expandable Refine Results card (Game Mode, Match Type, Special Format, Rule, Status)
+ * Search screen with transformed full-width search header:
+ * - Left: circular Back button
+ * - Center: full-width inline search input (no duplicate search bar below)
+ * - Right: circular Filters toggle button with active-count badge
+ * - Collapsible Refine Results panel (Game Mode, Match Type, Special Format, Rule, Status)
  * - Beveled TournamentCard results list
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -95,11 +113,20 @@ fun SearchScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val focusManager = LocalFocusManager.current
-    var showFilters by remember { mutableStateOf(true) }
+    val focusRequester = remember { FocusRequester() }
+    var isSearchFocused by remember { mutableStateOf(false) }
+    var showFilters by remember { mutableStateOf(false) }
     var isJoining by remember { mutableStateOf(false) }
     var joinDialogResult by remember { mutableStateOf<RegistrationResult?>(null) }
 
-    BackHandler { onBackToHome() }
+    LaunchedEffect(Unit) {
+        runCatching { focusRequester.requestFocus() }
+    }
+
+    BackHandler {
+        focusManager.clearFocus()
+        onBackToHome()
+    }
 
     val joinedIds = remember(state.registrations) {
         state.registrations.map { it.tournamentId }.toSet()
@@ -107,6 +134,16 @@ fun SearchScreen(
     val availableMatchTypes = state.filter.gameMode?.supportedMatchTypes() ?: MatchType.entries
     val results = state.filteredTournaments
     val activeCount = state.filter.activeFilterCount
+    val filtersHighlighted = activeCount > 0 || showFilters
+    val searchBorderColor by animateColorAsState(
+        targetValue = if (isSearchFocused) {
+            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+        } else {
+            HyperTheme.colors.subtleDivider
+        },
+        animationSpec = tween(durationMillis = 150),
+        label = "search_border_color"
+    )
 
     Box(
         modifier = Modifier
@@ -114,117 +151,161 @@ fun SearchScreen(
             .background(MaterialTheme.colorScheme.background)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            HyperTopBar(
-                title = "Search Tournaments",
-                showBack = true,
-                onBackClick = {
-                    focusManager.clearFocus()
-                    onBackToHome()
-                },
-                rightContent = {
+            // Transformed full-width Search Header: [Back] [____ Search Input ____] [Filters]
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.background.copy(alpha = 0.96f))
+                    .windowInsetsPadding(WindowInsets.statusBars)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+                        .padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    HyperCircleIconButton(
+                        icon = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        onClick = {
+                            focusManager.clearFocus()
+                            onBackToHome()
+                        },
+                        containerColor = HyperTheme.colors.cardSurface,
+                        iconTint = MaterialTheme.colorScheme.onSurface,
+                        testTag = "search_back_button"
+                    )
+
                     Row(
                         modifier = Modifier
-                            .height(34.dp)
+                            .weight(1f)
+                            .height(40.dp)
                             .clip(CircleShape)
-                            .background(if (activeCount > 0 || showFilters) MaterialTheme.colorScheme.primary else HyperTheme.colors.cardSurface)
-                            .border(1.dp, if (activeCount > 0 || showFilters) MaterialTheme.colorScheme.primary else HyperTheme.colors.subtleDivider, CircleShape)
-                            .clickable(role = Role.Button) { showFilters = !showFilters }
-                            .padding(horizontal = 12.dp)
-                            .testTag("search_filter_button"),
+                            .background(HyperTheme.colors.cardSurface)
+                            .border(1.dp, searchBorderColor, CircleShape)
+                            .padding(start = 12.dp, end = if (state.filter.query.isNotEmpty()) 4.dp else 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Tune,
-                            contentDescription = "Toggle Filters",
-                            tint = if (activeCount > 0 || showFilters) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(14.dp)
+                            imageVector = Icons.Filled.Search,
+                            contentDescription = null,
+                            tint = if (isSearchFocused) MaterialTheme.colorScheme.onSurface else HyperTheme.colors.mutedText,
+                            modifier = Modifier.size(16.dp)
                         )
-                        Text(
-                            text = if (activeCount > 0) "Filters ($activeCount)" else "Filters",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Black,
-                                fontSize = 11.sp
-                            ),
-                            color = if (activeCount > 0 || showFilters) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            if (state.filter.query.isEmpty()) {
+                                Text(
+                                    text = "Search tournaments, map, mode...",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = HyperTheme.colors.mutedText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            BasicTextField(
+                                value = state.filter.query,
+                                onValueChange = onQueryChange,
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 14.sp
+                                ),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(focusRequester)
+                                    .onFocusChanged { isSearchFocused = it.isFocused }
+                                    .testTag("search_input")
+                            )
+                        }
+                        if (state.filter.query.isNotEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .clickable(role = Role.Button) { onQueryChange("") }
+                                    .testTag("search_clear_query"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = "Clear search",
+                                    tint = HyperTheme.colors.mutedText,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                        HyperCircleIconButton(
+                            icon = Icons.Filled.Tune,
+                            contentDescription = if (activeCount > 0) "Toggle Filters ($activeCount active)" else "Toggle Filters",
+                            onClick = {
+                                focusManager.clearFocus()
+                                showFilters = !showFilters
+                            },
+                            containerColor = if (filtersHighlighted) MaterialTheme.colorScheme.primary else HyperTheme.colors.cardSurface,
+                            iconTint = if (filtersHighlighted) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                            borderColor = if (filtersHighlighted) MaterialTheme.colorScheme.primary else HyperTheme.colors.subtleDivider,
+                            testTag = "search_filter_button"
                         )
+                        if (activeCount > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .offset(x = (-5).dp, y = 5.dp)
+                                    .size(16.dp)
+                                    .background(MaterialTheme.colorScheme.onBackground, CircleShape)
+                                    .border(1.5.dp, MaterialTheme.colorScheme.background, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = activeCount.toString(),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Black,
+                                        lineHeight = 9.sp
+                                    ),
+                                    color = MaterialTheme.colorScheme.background,
+                                    maxLines = 1
+                                )
+                            }
+                        }
                     }
                 }
-            )
+                HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.subtleDivider)
+            }
 
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
                         .widthIn(max = 900.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                    contentPadding = PaddingValues(
+                        start = 12.dp,
+                        end = 12.dp,
+                        top = if (showFilters) 12.dp else 0.dp,
+                        bottom = 12.dp
+                    ),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // Search Input
-                    item {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(46.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(HyperTheme.colors.cardSurface)
-                                .border(1.dp, HyperTheme.colors.subtleDivider, RoundedCornerShape(12.dp))
-                                .padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    // Collapsible Refine Panel (no extra search bar below header)
+                    item(key = "refine_panel") {
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = showFilters,
+                            enter = expandVertically(tween(200)) + fadeIn(tween(150)),
+                            exit = shrinkVertically(tween(180)) + fadeOut(tween(120))
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.Search,
-                                contentDescription = null,
-                                tint = HyperTheme.colors.mutedText,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                                if (state.filter.query.isEmpty()) {
-                                    Text(
-                                        text = "Search by title, map, mode (BR, CS, LW)...",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = HyperTheme.colors.mutedText,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                BasicTextField(
-                                    value = state.filter.query,
-                                    onValueChange = onQueryChange,
-                                    singleLine = true,
-                                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-                                    cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
-                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                    keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("search_input")
-                                )
-                            }
-                            if (state.filter.query.isNotEmpty()) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .clip(CircleShape)
-                                        .clickable(role = Role.Button) { onQueryChange("") }
-                                        .testTag("search_clear_query"),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Close,
-                                        contentDescription = "Clear search",
-                                        tint = HyperTheme.colors.mutedText,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Expandable Refine Panel
-                    if (showFilters) {
-                        item {
                             HyperGroupedCard(
                                 headerTitle = "Refine Results",
                                 headerTrailing = {

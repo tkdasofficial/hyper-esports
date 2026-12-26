@@ -293,11 +293,12 @@ fun TournamentDetailsScreen(
                                                     modifier = Modifier.fillMaxSize()
                                                 )
                                                 MicroTagBadge(
-                                                    text = when (tournament.status) {
-                                                        TournamentStatus.LIVE -> "LIVE"
-                                                        TournamentStatus.UPCOMING -> "OPEN"
-                                                        TournamentStatus.COMPLETED -> "ENDED"
-                                                        TournamentStatus.CANCELLED -> "CLOSED"
+                                                    text = when {
+                                                        tournament.status == TournamentStatus.LIVE -> "LIVE"
+                                                        tournament.status == TournamentStatus.UPCOMING && !tournament.registrationOpen -> "CLOSED"
+                                                        tournament.status == TournamentStatus.UPCOMING -> "OPEN"
+                                                        tournament.status == TournamentStatus.COMPLETED -> "ENDED"
+                                                        else -> "CLOSED"
                                                     },
                                                     inverted = tournament.status == TournamentStatus.LIVE,
                                                     modifier = Modifier
@@ -619,15 +620,19 @@ fun TournamentDetailsScreen(
                                 }
                             }
 
+                            val isClosed = tournament.status != TournamentStatus.UPCOMING || !tournament.registrationOpen
                             val ctaText = when {
                                 isRegistered -> "JOINED"
+                                tournament.status == TournamentStatus.LIVE -> "LIVE"
+                                tournament.status == TournamentStatus.COMPLETED -> "ENDED"
+                                isClosed -> "CLOSED"
                                 effectiveIsFull -> "FULL"
                                 isRegistering -> "JOINING..."
                                 else -> "JOIN NOW"
                             }
                             ParallelogramButton(
                                 text = ctaText,
-                                enabled = !isRegistered && !effectiveIsFull && !isRegistering,
+                                enabled = !isRegistered && !isClosed && !effectiveIsFull && !isRegistering,
                                 visualHeight = 38.dp,
                                 slant = 10.dp,
                                 onClick = {

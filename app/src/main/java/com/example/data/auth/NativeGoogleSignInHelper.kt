@@ -1,6 +1,8 @@
 package com.example.data.auth
 
 import android.app.Activity
+import android.content.pm.PackageManager
+import android.os.Build
 import android.util.Log
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
@@ -12,10 +14,12 @@ import androidx.credentials.exceptions.GetCredentialProviderConfigurationExcepti
 import androidx.credentials.exceptions.GetCredentialUnknownException
 import androidx.credentials.exceptions.GetCredentialUnsupportedException
 import androidx.credentials.exceptions.NoCredentialException
+import com.example.BuildConfig
 import com.example.data.supabase.config.SupabaseConfig
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
+import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
 
 data class NativeGoogleCredential(
@@ -42,6 +46,7 @@ object NativeGoogleSignInHelper {
             )
         }
 
+        val apkSha1 = getSigningCertSha1(activity)
         val noncePair = GoogleNonceHelper.generate()
         val googleOption = GetSignInWithGoogleOption.Builder(webClientId)
             .setNonce(noncePair.hashedNonce)
@@ -82,8 +87,25 @@ object NativeGoogleSignInHelper {
         } catch (e: CancellationException) {
             throw e
         } catch (e: GetCredentialCancellationException) {
-            Log.w(TAG, "CredentialManager cancelled: type=${e.type}, code=${extractErrorCode(e.message)}")
-            classifyCredentialError(e.type, e.message, isCancellationException = true)
+            val code = extractErrorCode(e.message)
+            Log.w(TAG, "CredentialManager cancelled: type=${e.type}, code=$code, sha1=$apkSha1")
+            val classified = classifyCredentialError(
+                type = e.type,
+                rawMessage = e.message,
+                isCancellationException = true,
+                apkSha1 = apkSha1
+            )
+            if (BuildConfig.DEBUG && classified.error is AuthError.Cancelled) {
+                val codeInfo = code?.let { " (code $it)" }.orEmpty()
+                val shaInfo = apkSha1?.let { " APK SHA-1: $it" }.orEmpty()
+                AuthResult.Failure(
+                    AuthError.GoogleConfigurationError(
+                        "Debug: Google Sign-In returned cancelled$codeInfo before reaching Supabase. If you tapped an account, Play Services rejected it.$shaInfo"
+                    )
+                )
+            } else {
+                classified
+            }
         } catch (_: NoCredentialException) {
             Log.w(TAG, "No Google credential available on device")
             AuthResult.Failure(AuthError.GoogleUnavailable())
@@ -105,14 +127,14 @@ object NativeGoogleSignInHelper {
             Log.w(TAG, "Google ID token parsing failed")
             AuthResult.Failure(AuthError.GoogleConfigurationError("Failed to parse Google ID token."))
         } catch (e: GetCredentialCustomException) {
-            Log.w(TAG, "Custom credential error: type=${e.type}, code=${extractErrorCode(e.message)}")
-            classifyCredentialError(e.type, e.message, isCancellationException = false)
+            Log.w(TAG, "Custom credential error: type=${e.type}, code=${extractErrorCode(e.message)}, sha1=$apkSha1")
+            classifyCredentialError(e.type, e.message, isCancellationException = false, apkSha1 = apkSha1)
         } catch (e: GetCredentialUnknownException) {
-            Log.w(TAG, "Unknown credential error: type=${e.type}, code=${extractErrorCode(e.message)}")
-            classifyCredentialError(e.type, e.message, isCancellationException = false)
+            Log.w(TAG, "Unknown credential error: type=${e.type}, code=${extractErrorCode(e.message)}, sha1=$apkSha1")
+            classifyCredentialError(e.type, e.message, isCancellationException = false, apkSha1 = apkSha1)
         } catch (e: GetCredentialException) {
-            Log.w(TAG, "GetCredentialException: type=${e.type}, code=${extractErrorCode(e.message)}")
-            classifyCredentialError(e.type, e.message, isCancellationException = false)
+            Log.w(TAG, "GetCredentialException: type=${e.type}, code=${extractErrorCode(e.message)}, sha1=$apkSha1")
+            classifyCredentialError(e.type, e.message, isCancellationException = false, apkSha1 = apkSha1)
         } catch (e: Exception) {
             Log.w(TAG, "Unexpected Google sign-in error: ${e.javaClass.simpleName}")
             AuthResult.Failure(
@@ -120,6 +142,33 @@ object NativeGoogleSignInHelper {
             )
         }
     }
+
+    /**
+     * Reads the currently installed APK's signing certificate SHA-1 fingerprint at runtime.
+     * Safe to surface in configuration diagnostics (public certificate digest, never a secret).
+     */
+    @Suppress("DEPRECATION")
+    private fun getSigningCertSha1(activity: Activity): String? = runCatching {
+        val pm = activity.packageManager
+        val pkg = activity.packageName
+        val certBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val info = pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES)
+            val signingInfo = info.signingInfo ?: return null
+            val sig = if (signingInfo.hasMultipleSigners()) {
+                signingInfo.apkContentsSigners.firstOrNull()
+            } else {
+                signingInfo.signingCertificateHistory.firstOrNull()
+            }
+            sig?.toByteArray()
+        } else {
+            val info = pm.getPackageInfo(pkg, PackageManager.GET_SIGNATURES)
+            info.signatures?.firstOrNull()?.toByteArray()
+        } ?: return null
+
+        MessageDigest.getInstance("SHA-1")
+            .digest(certBytes)
+            .joinToString(":") { "%02X".format(it) }
+    }.getOrNull()
 
     /**
      * Extracts only known numeric Google Play Services / Credential Manager error codes
@@ -140,11 +189,17 @@ object NativeGoogleSignInHelper {
     internal fun classifyCredentialError(
         type: String?,
         rawMessage: String?,
-        isCancellationException: Boolean
+        isCancellationException: Boolean,
+        apkSha1: String? = null
     ): AuthResult.Failure {
         val msg = rawMessage.orEmpty().lowercase()
         val lowerType = type.orEmpty().lowercase()
         val codeSuffix = extractErrorCode(rawMessage)?.let { " (code $it)" }.orEmpty()
+        val shaSuffix = if (BuildConfig.DEBUG && !apkSha1.isNullOrBlank()) {
+            " Installed APK SHA-1: $apkSha1"
+        } else {
+            ""
+        }
 
         val isConfigError = msg.contains("28444") ||
             msg.contains("developer console") ||
@@ -171,7 +226,7 @@ object NativeGoogleSignInHelper {
         if (isConfigError) {
             return AuthResult.Failure(
                 AuthError.GoogleConfigurationError(
-                    "Google OAuth configuration error$codeSuffix for com.heaven.hyperesports. Register the APK's SHA-1 fingerprint as an Android OAuth client in Google Cloud Console (project 242872713837) and ensure your account is allowed on the consent screen."
+                    "Google OAuth configuration error$codeSuffix for com.heaven.hyperesports. Register the APK's SHA-1 fingerprint as an Android OAuth client in Google Cloud Console (project 242872713837) and ensure your account is allowed on the consent screen.$shaSuffix"
                 )
             )
         }
@@ -203,13 +258,13 @@ object NativeGoogleSignInHelper {
         if (isCancellationException || msg.contains("cancel")) {
             return AuthResult.Failure(
                 AuthError.GoogleConfigurationError(
-                    "Google Sign-In ended before completion$codeSuffix. Check your Google account, Play Services, and OAuth SHA-1 setup for com.heaven.hyperesports, or continue with Email."
+                    "Google Sign-In ended before completion$codeSuffix. Check your Google account, Play Services, and OAuth SHA-1 setup for com.heaven.hyperesports, or continue with Email.$shaSuffix"
                 )
             )
         }
 
         return AuthResult.Failure(
-            AuthError.GoogleConfigurationError("Google Sign-In failed$codeSuffix. Please try again or continue with Email.")
+            AuthError.GoogleConfigurationError("Google Sign-In failed$codeSuffix. Please try again or continue with Email.$shaSuffix")
         )
     }
 }

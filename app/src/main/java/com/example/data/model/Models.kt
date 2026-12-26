@@ -99,7 +99,8 @@ data class Tournament(
     val checkInText: String? = null,
     val organizerName: String = "Hyper eSports",
     val isTestData: Boolean = false,
-    val updatedAt: String? = null
+    val updatedAt: String? = null,
+    val registrationOpen: Boolean = true
 ) {
     val availableSlots: Int get() = (totalSlots - filledSlots).coerceAtLeast(0)
     val isFull: Boolean get() = availableSlots == 0

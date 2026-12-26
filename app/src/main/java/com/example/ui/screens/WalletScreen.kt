@@ -676,7 +676,10 @@ private fun WalletAmountSheet(
                         )
                     }
                     val cleanRef = referenceText.trim()
-                    val rErr = if (cleanRef.length < 5) "Enter a valid reference (min 5 characters)." else null
+                    val minRefLen = if (isDeposit) 6 else 5
+                    val rErr = if (cleanRef.length < minRefLen) {
+                        "Enter a valid reference (min $minRefLen characters)."
+                    } else null
                     error = err
                     refError = rErr
                     if (err == null && rErr == null) {

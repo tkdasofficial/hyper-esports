@@ -346,7 +346,8 @@ class SupabaseTournamentRepository(
             checkInText = checkInRaw?.let { SupabaseDateFormatter.formatDateTime(it) },
             organizerName = obj.optString("organizer_name", "Hyper eSports").ifBlank { "Hyper eSports" },
             isTestData = obj.optBoolean("is_test_data", false),
-            updatedAt = obj.optString("updated_at", "").takeIf { it.isNotBlank() && it != "null" }
+            updatedAt = obj.optString("updated_at", "").takeIf { it.isNotBlank() && it != "null" },
+            registrationOpen = obj.optBoolean("registration_open", true)
         )
     }
 }
@@ -632,7 +633,8 @@ class SupabaseLeaderboardRepository(
 
 class SupabaseNotificationRepository(
     private val client: SupabaseRestClient,
-    private val userIdProvider: () -> String?
+    private val userIdProvider: () -> String?,
+    private val preferencesStore: com.example.data.local.PreferencesStore? = null
 ) : NotificationRepository {
 
     private val _notifications = MutableStateFlow<List<AppNotification>>(emptyList())
@@ -644,34 +646,100 @@ class SupabaseNotificationRepository(
     private val _error = MutableStateFlow<String?>(null)
     override val error: StateFlow<String?> = _error.asStateFlow()
 
+    // In-memory mirrors ensure monotonic read state even when preferencesStore is absent (e.g. unit tests)
+    private val memoryReadIds = mutableSetOf<String>()
+    private val memoryReadContentKeys = mutableSetOf<String>()
+    private val idToContentKey = mutableMapOf<String, String>()
+    private var memoryUserId: String? = null
+
+    private fun ensureUserScope(uid: String) {
+        if (memoryUserId != uid) {
+            memoryUserId = uid
+            memoryReadIds.clear()
+            memoryReadContentKeys.clear()
+            idToContentKey.clear()
+        }
+    }
+
     override suspend fun refresh() {
         val uid = userIdProvider()?.takeIf { it.isNotBlank() } ?: return
+        ensureUserScope(uid)
         _isLoading.value = true
         _error.value = null
+
+        val persisted = preferencesStore?.getReadNotificationState(uid)
+        if (persisted != null) {
+            memoryReadIds.addAll(persisted.readIds)
+            memoryReadContentKeys.addAll(persisted.readContentKeys)
+            if (persisted.pendingSyncIds.isNotEmpty()) {
+                flushPendingReadIds(uid, persisted.pendingSyncIds)
+            }
+        }
+
         val encoded = URLEncoder.encode(uid, "UTF-8")
         when (val res = client.getArray("notifications?user_id=eq.$encoded&select=*&order=created_at.desc&limit=100")) {
             is SupabaseResult.Success -> {
-                _notifications.value = buildList {
+                val newlyLearnedReadIds = mutableSetOf<String>()
+                val newlyLearnedReadKeys = mutableSetOf<String>()
+                val unsyncedReadIds = mutableSetOf<String>()
+
+                val parsed = buildList {
                     for (i in 0 until res.data.length()) {
                         val obj = res.data.optJSONObject(i) ?: continue
-                        val cat = when (obj.optString("category", "system").lowercase(Locale.US)) {
+                        val id = obj.optString("id").takeIf { it.isNotBlank() } ?: continue
+                        val rawCategory = obj.optString("category", "system").lowercase(Locale.US)
+                        val cat = when (rawCategory) {
                             "team" -> NotificationCategory.TEAM
                             "wallet" -> NotificationCategory.WALLET
                             else -> NotificationCategory.MATCHES
                         }
+                        val title = obj.optString("title", "")
+                        val description = obj.optString("description", "")
+                        val refType = if (obj.isNull("reference_type")) "" else obj.optString("reference_type", "").takeUnless { it == "null" }.orEmpty()
+                        val refId = if (obj.isNull("reference_id")) "" else obj.optString("reference_id", "").takeUnless { it == "null" }.orEmpty()
+                        val contentKey = notificationContentKey(rawCategory, title, description, refType, refId)
+                        idToContentKey[id] = contentKey
+
+                        val readAt = if (obj.isNull("read_at")) "" else obj.optString("read_at", "").takeUnless { it == "null" }.orEmpty()
+                        val serverRead = obj.optBoolean("is_read", false) || readAt.isNotBlank()
+                        val effectiveRead = serverRead ||
+                            id in memoryReadIds ||
+                            contentKey in memoryReadContentKeys
+
+                        if (effectiveRead) {
+                            if (memoryReadIds.add(id)) newlyLearnedReadIds.add(id)
+                            if (memoryReadContentKeys.add(contentKey)) newlyLearnedReadKeys.add(contentKey)
+                            if (!serverRead) unsyncedReadIds.add(id)
+                        }
+
                         val createdRaw = obj.optString("created_at", null)
                         add(
                             AppNotification(
-                                id = obj.optString("id"),
+                                id = id,
                                 category = cat,
                                 group = SupabaseDateFormatter.notificationGroup(createdRaw),
-                                title = obj.optString("title", ""),
-                                description = obj.optString("description", ""),
+                                title = title,
+                                description = description,
                                 timestamp = SupabaseDateFormatter.formatTime(createdRaw, "Just now"),
-                                isRead = obj.optBoolean("is_read", false)
+                                isRead = effectiveRead
                             )
                         )
                     }
+                }
+
+                _notifications.value = parsed
+
+                if (newlyLearnedReadIds.isNotEmpty() || newlyLearnedReadKeys.isNotEmpty() || unsyncedReadIds.isNotEmpty()) {
+                    preferencesStore?.recordReadNotifications(
+                        userId = uid,
+                        ids = newlyLearnedReadIds,
+                        contentKeys = newlyLearnedReadKeys,
+                        pendingIdsToAdd = unsyncedReadIds
+                    )
+                }
+
+                if (unsyncedReadIds.isNotEmpty()) {
+                    flushPendingReadIds(uid, unsyncedReadIds)
                 }
             }
             is SupabaseResult.Failure -> _error.value = res.message
@@ -680,19 +748,123 @@ class SupabaseNotificationRepository(
     }
 
     override suspend fun markRead(id: String) {
-        _notifications.update { list -> list.map { if (it.id == id) it.copy(isRead = true) else it } }
-        client.rpc("mark_notification_read", JSONObject().put("p_notification_id", id))
+        if (id.isBlank()) return
+        val uid = userIdProvider()?.takeIf { it.isNotBlank() }
+        if (uid != null) ensureUserScope(uid)
+
+        val contentKey = idToContentKey[id]
+        memoryReadIds.add(id)
+        if (contentKey != null) memoryReadContentKeys.add(contentKey)
+
+        // Immediately mark this notification and any identical message in memory as permanently read
+        _notifications.update { list ->
+            list.map { item ->
+                val sameMessage = contentKey != null && idToContentKey[item.id] == contentKey
+                if (item.id == id || sameMessage) {
+                    memoryReadIds.add(item.id)
+                    item.copy(isRead = true)
+                } else {
+                    item
+                }
+            }
+        }
+
+        val matchingIds = _notifications.value
+            .filter { it.id == id || (contentKey != null && idToContentKey[it.id] == contentKey) }
+            .map { it.id }
+            .toSet()
+            .ifEmpty { setOf(id) }
+
+        if (uid != null) {
+            preferencesStore?.recordReadNotifications(
+                userId = uid,
+                ids = matchingIds,
+                contentKeys = setOfNotNull(contentKey),
+                pendingIdsToAdd = matchingIds
+            )
+        }
+
+        val res = client.rpc("mark_notification_read", JSONObject().put("p_notification_id", id))
+        if (res is SupabaseResult.Success && uid != null) {
+            preferencesStore?.recordReadNotifications(
+                userId = uid,
+                pendingIdsToRemove = matchingIds
+            )
+        }
     }
 
     override suspend fun markAllRead() {
+        val uid = userIdProvider()?.takeIf { it.isNotBlank() }
+        if (uid != null) ensureUserScope(uid)
+
+        val currentIds = _notifications.value.map { it.id }.toSet()
+        val currentKeys = currentIds.mapNotNull { idToContentKey[it] }.toSet()
+
+        memoryReadIds.addAll(currentIds)
+        memoryReadContentKeys.addAll(currentKeys)
         _notifications.update { list -> list.map { it.copy(isRead = true) } }
-        client.rpc("mark_all_notifications_read")
+
+        if (uid != null && currentIds.isNotEmpty()) {
+            preferencesStore?.recordReadNotifications(
+                userId = uid,
+                ids = currentIds,
+                contentKeys = currentKeys,
+                pendingIdsToAdd = currentIds
+            )
+        }
+
+        val res = client.rpc("mark_all_notifications_read")
+        if (res is SupabaseResult.Success && uid != null && currentIds.isNotEmpty()) {
+            preferencesStore?.recordReadNotifications(
+                userId = uid,
+                pendingIdsToRemove = currentIds
+            )
+        }
+    }
+
+    private suspend fun flushPendingReadIds(uid: String, pendingIds: Set<String>) {
+        if (pendingIds.isEmpty()) return
+        val idsArray = JSONArray().apply {
+            pendingIds.forEach { put(it) }
+        }
+        val res = client.rpc("mark_notifications_read_batch", JSONObject().put("p_notification_ids", idsArray))
+        if (res is SupabaseResult.Success) {
+            preferencesStore?.recordReadNotifications(
+                userId = uid,
+                pendingIdsToRemove = pendingIds
+            )
+        }
     }
 
     override fun clear() {
         _notifications.value = emptyList()
         _error.value = null
         _isLoading.value = false
+        memoryReadIds.clear()
+        memoryReadContentKeys.clear()
+        idToContentKey.clear()
+        memoryUserId = null
+    }
+
+    companion object {
+        internal fun notificationContentKey(
+            category: String,
+            title: String,
+            description: String,
+            referenceType: String = "",
+            referenceId: String = ""
+        ): String {
+            val raw = listOf(
+                category.trim().lowercase(Locale.US),
+                title.trim().lowercase(Locale.US),
+                description.trim().lowercase(Locale.US),
+                referenceType.trim(),
+                referenceId.trim()
+            ).joinToString("\u001F")
+            return java.security.MessageDigest.getInstance("SHA-256")
+                .digest(raw.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+        }
     }
 }
 

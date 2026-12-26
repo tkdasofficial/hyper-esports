@@ -194,7 +194,7 @@ fun TeamMemberCountPill(
 
 /**
  * Zero-permission Android Photo Picker row for selecting, previewing, changing, or removing a Team Logo.
- * Validates supported image MIME type and max file size (5 MB).
+ * Validates supported image MIME type and max file size (100 KB).
  */
 @Composable
 fun TeamLogoPickerSection(
@@ -223,7 +223,7 @@ fun TeamLogoPickerSection(
             } ?: 0L
         }.getOrDefault(0L)
         if (sizeBytes > MAX_TEAM_LOGO_BYTES) {
-            onValidationError("Image must be 5 MB or smaller.")
+            onValidationError("Image must be 100 KB or smaller.")
             return@rememberLauncherForActivityResult
         }
         onValidationError(null)
@@ -280,7 +280,7 @@ fun TeamLogoPickerSection(
             )
         } else {
             Text(
-                text = "Optional • JPG, PNG, or WEBP up to 5 MB",
+                text = "Optional • JPG, PNG, or WEBP up to 100 KB",
                 style = MaterialTheme.typography.bodySmall,
                 color = HyperTheme.colors.mutedText,
                 maxLines = 1,
