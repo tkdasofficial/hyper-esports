@@ -53,6 +53,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -61,6 +62,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
@@ -69,13 +71,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
-import com.example.ui.theme.CrimsonRed
-import com.example.ui.theme.DarkGraphite
 import com.example.ui.theme.HyperTheme
-import com.example.ui.theme.IceWhite
-import com.example.ui.theme.ObsidianBlack
 
 enum class BottomNavTab(
     val route: String,
@@ -98,10 +97,11 @@ fun HyperCircleIconButton(
     contentDescription: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    containerColor: Color = MaterialTheme.colorScheme.surface,
+    containerColor: Color = HyperTheme.colors.cardSurface,
     iconTint: Color = MaterialTheme.colorScheme.onSurface,
-    iconSize: Dp = 20.dp,
-    circleSize: Dp = 38.dp,
+    iconSize: Dp = 18.dp,
+    circleSize: Dp = 36.dp,
+    borderColor: Color = HyperTheme.colors.subtleDivider,
     showBadgeDot: Boolean = false,
     testTag: String? = null
 ) {
@@ -121,7 +121,8 @@ fun HyperCircleIconButton(
                 modifier = Modifier
                     .size(circleSize)
                     .clip(CircleShape)
-                    .background(containerColor),
+                    .background(containerColor)
+                    .border(1.dp, borderColor, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -136,8 +137,8 @@ fun HyperCircleIconButton(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .offset(x = (-1).dp, y = 1.dp)
-                        .size(10.dp)
-                        .background(CrimsonRed, CircleShape)
+                        .size(9.dp)
+                        .background(MaterialTheme.colorScheme.primary, CircleShape)
                         .border(1.5.dp, MaterialTheme.colorScheme.background, CircleShape)
                 )
             }
@@ -164,30 +165,32 @@ fun HyperPrimaryTopBar(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.background)
+            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.96f))
             .windowInsetsPadding(WindowInsets.statusBars)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(60.dp)
-                .padding(horizontal = 8.dp)
+                .height(56.dp)
+                .padding(horizontal = 6.dp)
         ) {
-            // Left: Circular Profile
             HyperCircleIconButton(
                 icon = Icons.Filled.Person,
                 contentDescription = "Profile",
                 onClick = onProfileClick,
-                containerColor = MaterialTheme.colorScheme.surface,
+                containerColor = HyperTheme.colors.cardSurface,
                 iconTint = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.align(Alignment.CenterStart),
                 testTag = "primary_header_profile_button"
             )
 
-            // Center: Strictly screen-centered title
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.Black,
+                    fontSize = 16.sp,
+                    letterSpacing = (-0.2).sp
+                ),
                 color = MaterialTheme.colorScheme.onBackground,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -197,7 +200,6 @@ fun HyperPrimaryTopBar(
                     .padding(horizontal = if (showSearch) 104.dp else 64.dp)
             )
 
-            // Right: Search (Home only, immediately left of Notification) + Notification
             Row(
                 modifier = Modifier.align(Alignment.CenterEnd),
                 verticalAlignment = Alignment.CenterVertically
@@ -207,7 +209,7 @@ fun HyperPrimaryTopBar(
                         icon = Icons.Filled.Search,
                         contentDescription = "Search tournaments",
                         onClick = onSearchClick,
-                        containerColor = MaterialTheme.colorScheme.surface,
+                        containerColor = HyperTheme.colors.cardSurface,
                         iconTint = MaterialTheme.colorScheme.onSurface,
                         testTag = "home_search_button"
                     )
@@ -216,20 +218,20 @@ fun HyperPrimaryTopBar(
                     icon = Icons.Filled.Notifications,
                     contentDescription = "Notifications",
                     onClick = onNotificationsClick,
-                    containerColor = MaterialTheme.colorScheme.surface,
+                    containerColor = HyperTheme.colors.cardSurface,
                     iconTint = MaterialTheme.colorScheme.onSurface,
                     showBadgeDot = unreadNotificationsCount > 0,
                     testTag = "primary_header_notifications_button"
                 )
             }
         }
-        HorizontalDivider(thickness = 0.75.dp, color = HyperTheme.colors.subtleDivider)
+        HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.subtleDivider)
     }
 }
 
 /**
- * Standardized header for secondary pages:
- * Circular Back button on left, perfectly centered title, optional right action.
+ * Standardized header for secondary pages matching the web blueprint BackTopBar:
+ * Circular bordered Back button on left, left-aligned bold title next to it, optional right action.
  */
 @Composable
 fun HyperTopBar(
@@ -243,57 +245,61 @@ fun HyperTopBar(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.background)
+            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.96f))
             .windowInsetsPadding(WindowInsets.statusBars)
     ) {
-        Box(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(60.dp)
-                .padding(horizontal = 8.dp)
+                .height(56.dp)
+                .padding(start = 6.dp, end = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             if (showBack && onBackClick != null) {
                 HyperCircleIconButton(
                     icon = Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = "Back",
                     onClick = onBackClick,
-                    containerColor = MaterialTheme.colorScheme.surface,
+                    containerColor = HyperTheme.colors.cardSurface,
                     iconTint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.align(Alignment.CenterStart),
                     testTag = "topbar_back_button"
                 )
+            } else {
+                Spacer(modifier = Modifier.width(10.dp))
             }
 
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.Black,
+                    fontSize = 16.sp,
+                    letterSpacing = (-0.2).sp
+                ),
                 color = MaterialTheme.colorScheme.onBackground,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
                 modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(horizontal = 84.dp)
+                    .weight(1f)
+                    .padding(horizontal = 4.dp)
             )
 
             Row(
-                modifier = Modifier.align(Alignment.CenterEnd),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 rightContent?.invoke(this)
             }
         }
         if (showDivider) {
-            HorizontalDivider(thickness = 0.75.dp, color = HyperTheme.colors.subtleDivider)
+            HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.subtleDivider)
         }
     }
 }
 
 /**
- * Fixed 4-item icon-only bottom navigation bar.
- * Selected: Crimson Red circular bg + white icon.
- * Inactive: Dark Graphite circular bg + white icon.
- * No text labels below icons.
+ * Fixed 4-item icon-only bottom navigation bar matching the web blueprint.
+ * Active: 40.dp primary circle with onPrimary icon inside a 48.dp touch target.
+ * Inactive: muted icon with no heavy backing circle.
  */
 @Composable
 fun HyperBottomBar(
@@ -304,16 +310,16 @@ fun HyperBottomBar(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(HyperTheme.colors.navContainer),
+            .background(HyperTheme.colors.navContainer.copy(alpha = 0.96f)),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        HorizontalDivider(thickness = 0.75.dp, color = HyperTheme.colors.subtleDivider)
+        HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.subtleDivider)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 600.dp)
-                .height(64.dp)
-                .padding(horizontal = 12.dp),
+                .height(60.dp)
+                .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             BottomNavTab.entries.forEach { tab ->
@@ -326,7 +332,6 @@ fun HyperBottomBar(
                         modifier = Modifier
                             .size(48.dp)
                             .clip(CircleShape)
-                            .background(if (selected) HyperTheme.colors.navActiveItem else HyperTheme.colors.navInactiveItem)
                             .clickable(
                                 role = Role.Tab,
                                 onClick = { onTabSelected(tab) }
@@ -334,12 +339,33 @@ fun HyperBottomBar(
                             .testTag(tab.testTag),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = tab.icon,
-                            contentDescription = tab.contentDescription,
-                            tint = HyperTheme.colors.navIconOnDark,
-                            modifier = Modifier.size(22.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .let {
+                                    if (selected && HyperTheme.colors.isDark) {
+                                        it.shadow(
+                                            elevation = 10.dp,
+                                            shape = CircleShape,
+                                            ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                                            spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                                        )
+                                    } else it
+                                }
+                                .clip(CircleShape)
+                                .background(
+                                    if (selected) HyperTheme.colors.navActiveItem else Color.Transparent
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = tab.icon,
+                                contentDescription = tab.contentDescription,
+                                tint = if (selected) HyperTheme.colors.navActiveIcon
+                                else HyperTheme.colors.navInactiveIcon,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -359,8 +385,8 @@ fun HyperLogoMark(
 
     Surface(
         shape = CircleShape,
-        color = ObsidianBlack,
-        border = BorderStroke(1.dp, CrimsonRed.copy(alpha = 0.55f)),
+        color = MaterialTheme.colorScheme.background,
+        border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
         modifier = modifier.size(size)
     ) {
         AsyncImage(
@@ -384,18 +410,18 @@ fun HyperPrimaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     isLoading: Boolean = false,
-    height: Dp = 48.dp,
+    height: Dp = 44.dp,
     leadingIcon: ImageVector? = null,
     testTag: String? = null
 ) {
     Button(
         onClick = onClick,
         enabled = enabled && !isLoading,
-        shape = CircleShape,
+        shape = RoundedCornerShape(10.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = CrimsonRed,
-            contentColor = IceWhite,
-            disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            disabledContainerColor = HyperTheme.colors.elevatedSurface,
             disabledContentColor = HyperTheme.colors.mutedText
         ),
         contentPadding = PaddingValues(horizontal = 20.dp),
@@ -405,22 +431,25 @@ fun HyperPrimaryButton(
     ) {
         if (isLoading) {
             CircularProgressIndicator(
-                color = IceWhite,
+                color = MaterialTheme.colorScheme.onPrimary,
                 strokeWidth = 2.dp,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(18.dp)
             )
         } else {
             if (leadingIcon != null) {
                 Icon(
                     imageVector = leadingIcon,
                     contentDescription = null,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(16.dp)
                 )
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(6.dp))
             }
             Text(
-                text = text,
-                style = MaterialTheme.typography.labelLarge,
+                text = text.uppercase(),
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 0.8.sp
+                ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -429,10 +458,63 @@ fun HyperPrimaryButton(
 }
 
 /**
- * Secondary capsule-shaped action button (clean graphite/surface fill).
+ * Secondary rounded action button (elevated fill + subtle border outline).
  */
 @Composable
 fun HyperSecondaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    height: Dp = 44.dp,
+    leadingIcon: ImageVector? = null,
+    testTag: String? = null
+) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(
+            1.dp,
+            if (enabled) HyperTheme.colors.subtleDivider else HyperTheme.colors.subtleDivider.copy(alpha = 0.5f)
+        ),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = HyperTheme.colors.elevatedSurface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            disabledContainerColor = HyperTheme.colors.cardSurface,
+            disabledContentColor = HyperTheme.colors.mutedText.copy(alpha = 0.6f)
+        ),
+        elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp),
+        modifier = modifier
+            .height(height)
+            .let { if (testTag != null) it.testTag(testTag) else it }
+    ) {
+        if (leadingIcon != null) {
+            Icon(
+                imageVector = leadingIcon,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+        }
+        Text(
+            text = text.uppercase(),
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.7.sp
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/**
+ * Capsule-shaped outlined button: transparent bg, primary border, primary text & icons.
+ */
+@Composable
+fun HyperOutlinedButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -441,17 +523,19 @@ fun HyperSecondaryButton(
     leadingIcon: ImageVector? = null,
     testTag: String? = null
 ) {
-    Button(
+    androidx.compose.material3.OutlinedButton(
         onClick = onClick,
         enabled = enabled,
         shape = CircleShape,
-        colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-            disabledContentColor = HyperTheme.colors.mutedText
+        border = BorderStroke(
+            1.dp,
+            if (enabled) MaterialTheme.colorScheme.primary else HyperTheme.colors.subtleDivider
         ),
-        elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            disabledContentColor = HyperTheme.colors.mutedText.copy(alpha = 0.6f)
+        ),
         contentPadding = PaddingValues(horizontal = 20.dp),
         modifier = modifier
             .height(height)
@@ -472,30 +556,6 @@ fun HyperSecondaryButton(
             overflow = TextOverflow.Ellipsis
         )
     }
-}
-
-/**
- * Capsule-shaped outlined button kept for existing call sites.
- */
-@Composable
-fun HyperOutlinedButton(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    height: Dp = 48.dp,
-    leadingIcon: ImageVector? = null,
-    testTag: String? = null
-) {
-    HyperSecondaryButton(
-        text = text,
-        onClick = onClick,
-        modifier = modifier,
-        enabled = enabled,
-        height = height,
-        leadingIcon = leadingIcon,
-        testTag = testTag
-    )
 }
 
 /**
@@ -562,7 +622,7 @@ fun HyperAuthButton(
 }
 
 /**
- * Capsule-shaped filter chip with minimum 48dp accessible touch height.
+ * Compact blueprint filter chip (30.dp visual pill inside a 48.dp accessible touch target).
  */
 @Composable
 fun HyperCapsuleChip(
@@ -583,19 +643,28 @@ fun HyperCapsuleChip(
     ) {
         Row(
             modifier = Modifier
-                .height(36.dp)
+                .height(30.dp)
                 .clip(CircleShape)
-                .background(if (selected) CrimsonRed else MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 14.dp),
+                .background(
+                    if (selected) MaterialTheme.colorScheme.primary else HyperTheme.colors.cardSurface
+                )
+                .border(
+                    width = 1.dp,
+                    color = if (selected) MaterialTheme.colorScheme.primary else HyperTheme.colors.subtleDivider,
+                    shape = CircleShape
+                )
+                .padding(horizontal = 13.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = if (selected) FontWeight.Black else FontWeight.SemiBold,
+                    fontSize = 11.sp,
+                    letterSpacing = 0.2.sp
                 ),
-                color = if (selected) IceWhite else MaterialTheme.colorScheme.onSurface,
+                color = if (selected) MaterialTheme.colorScheme.onPrimary else HyperTheme.colors.mutedText,
                 maxLines = 1
             )
             if (trailingIcon != null) {
@@ -603,8 +672,8 @@ fun HyperCapsuleChip(
                 Icon(
                     imageVector = trailingIcon,
                     contentDescription = null,
-                    tint = if (selected) IceWhite else HyperTheme.colors.mutedText,
-                    modifier = Modifier.size(16.dp)
+                    tint = if (selected) MaterialTheme.colorScheme.onPrimary else HyperTheme.colors.mutedText,
+                    modifier = Modifier.size(14.dp)
                 )
             }
         }
@@ -629,7 +698,7 @@ fun HyperTextField(
     readOnly: Boolean = false,
     testTag: String? = null
 ) {
-    val fieldShape = if (singleLine) CircleShape else RoundedCornerShape(22.dp)
+    val fieldShape = RoundedCornerShape(12.dp)
     Column(modifier = modifier.fillMaxWidth()) {
         OutlinedTextField(
             value = value,
@@ -647,7 +716,7 @@ fun HyperTextField(
                     Icon(
                         imageVector = leadingIcon,
                         contentDescription = null,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             } else null,
@@ -657,15 +726,20 @@ fun HyperTextField(
             visualTransformation = visualTransformation,
             shape = fieldShape,
             colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = CrimsonRed,
+                focusedBorderColor = MaterialTheme.colorScheme.primary,
                 unfocusedBorderColor = HyperTheme.colors.subtleDivider,
-                focusedLabelColor = CrimsonRed,
+                focusedLabelColor = MaterialTheme.colorScheme.onSurface,
                 unfocusedLabelColor = HyperTheme.colors.mutedText,
-                cursorColor = CrimsonRed,
-                focusedContainerColor = MaterialTheme.colorScheme.surface,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                errorBorderColor = MaterialTheme.colorScheme.error,
-                errorLabelColor = MaterialTheme.colorScheme.error
+                cursorColor = MaterialTheme.colorScheme.primary,
+                focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                focusedContainerColor = HyperTheme.colors.deepSurface,
+                unfocusedContainerColor = HyperTheme.colors.deepSurface,
+                focusedPlaceholderColor = HyperTheme.colors.mutedText,
+                unfocusedPlaceholderColor = HyperTheme.colors.mutedText,
+                errorBorderColor = MaterialTheme.colorScheme.primary,
+                errorLabelColor = HyperTheme.colors.supportingText,
+                errorContainerColor = HyperTheme.colors.deepSurface
             ),
             modifier = Modifier
                 .fillMaxWidth()
@@ -717,44 +791,56 @@ fun HyperEmptyState(
     actionLabel: String? = null,
     onActionClick: (() -> Unit)? = null
 ) {
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 40.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = HyperTheme.colors.cardSurface,
+        border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
+        modifier = modifier.fillMaxWidth()
     ) {
-        Box(
+        Column(
             modifier = Modifier
-                .size(56.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceVariant),
-            contentAlignment = Alignment.Center
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = HyperTheme.colors.coralTint,
-                modifier = Modifier.size(26.dp)
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(HyperTheme.colors.deepSurface)
+                    .border(1.dp, HyperTheme.colors.subtleDivider, RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = HyperTheme.colors.supportingText,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = title.uppercase(),
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontWeight = FontWeight.Black,
+                    fontStyle = FontStyle.Italic,
+                    letterSpacing = 0.6.sp
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center
             )
-        }
-        Spacer(modifier = Modifier.height(14.dp))
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onBackground,
-            textAlign = TextAlign.Center
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = description,
-            style = MaterialTheme.typography.bodyMedium,
-            color = HyperTheme.colors.mutedText,
-            textAlign = TextAlign.Center
-        )
-        if (actionLabel != null && onActionClick != null) {
-            Spacer(modifier = Modifier.height(16.dp))
-            HyperSecondaryButton(text = actionLabel, onClick = onActionClick)
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = HyperTheme.colors.mutedText,
+                textAlign = TextAlign.Center
+            )
+            if (actionLabel != null && onActionClick != null) {
+                Spacer(modifier = Modifier.height(16.dp))
+                HyperPrimaryButton(text = actionLabel, height = 40.dp, onClick = onActionClick)
+            }
         }
     }
 }
@@ -778,7 +864,11 @@ fun HyperConfirmDialog(
         text = { Text(message, style = MaterialTheme.typography.bodyMedium) },
         confirmButton = {
             TextButton(onClick = onConfirm, shape = CircleShape) {
-                Text(confirmText, color = CrimsonRed, style = MaterialTheme.typography.labelLarge)
+                Text(
+                    confirmText,
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.labelLarge
+                )
             }
         },
         dismissButton = {
@@ -821,12 +911,12 @@ fun SectionHeader(
                 Text(
                     text = actionText,
                     style = MaterialTheme.typography.labelMedium,
-                    color = CrimsonRed
+                    color = HyperTheme.colors.supportingText
                 )
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = null,
-                    tint = CrimsonRed,
+                    tint = HyperTheme.colors.supportingText,
                     modifier = Modifier.size(16.dp)
                 )
             }

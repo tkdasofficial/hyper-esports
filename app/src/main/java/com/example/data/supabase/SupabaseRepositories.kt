@@ -252,17 +252,6 @@ class SupabaseTournamentRepository(
                 }
             }
         }.sortedBy { it.first }
-        val roomSettingsObj = obj.optJSONObject("room_settings")
-        val roomSettings = buildList {
-            if (roomSettingsObj != null) {
-                val keys = roomSettingsObj.keys()
-                while (keys.hasNext()) {
-                    val key = keys.next()
-                    val value = roomSettingsObj.optString(key, "").takeIf { it.isNotBlank() && it != "null" } ?: continue
-                    add(formatSettingKey(key) to value)
-                }
-            }
-        }.sortedBy { it.first }
         val checkInRaw = obj.optString("check_in_opens_at", "").takeIf { it.isNotBlank() && it != "null" }
         return Tournament(
             id = id,
@@ -295,20 +284,13 @@ class SupabaseTournamentRepository(
             roundsToWin = roundsToWin,
             tiebreaker = tiebreaker,
             placementPoints = placementPoints,
-            roomSettings = roomSettings,
             maxTeamSize = obj.optInt("max_team_size", 4).coerceIn(1, 6),
-            totalMatches = obj.optInt("total_matches", 1).coerceAtLeast(1),
             checkInText = checkInRaw?.let { SupabaseDateFormatter.formatDateTime(it) },
             organizerName = obj.optString("organizer_name", "Hyper eSports").ifBlank { "Hyper eSports" },
             isTestData = obj.optBoolean("is_test_data", false),
             updatedAt = obj.optString("updated_at", "").takeIf { it.isNotBlank() && it != "null" }
         )
     }
-
-    private fun formatSettingKey(raw: String): String =
-        raw.split('_').filter { it.isNotBlank() }.joinToString(" ") { part ->
-            part.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.US) else it.toString() }
-        }
 }
 
 class SupabaseMatchRepository(
@@ -757,10 +739,46 @@ class SupabaseSupportRepository(
     }
 }
 
+data class UserPreferencesSnapshot(
+    val appearanceMode: AppearanceMode,
+    val notificationPrefs: NotificationPreferences,
+    val securityPrefs: SecurityPreferences
+)
+
 class SupabasePreferencesSync(
     private val client: SupabaseRestClient,
     private val userIdProvider: () -> String?
 ) {
+    suspend fun fetch(): UserPreferencesSnapshot? {
+        val uid = userIdProvider()?.takeIf { it.isNotBlank() } ?: return null
+        val encoded = URLEncoder.encode(uid, "UTF-8")
+        return when (val res = client.getArray("user_preferences?user_id=eq.$encoded&select=*&limit=1")) {
+            is SupabaseResult.Success -> {
+                if (res.data.length() == 0) return null
+                val obj = res.data.getJSONObject(0)
+                val mode = when (obj.optString("appearance_mode", "system").lowercase(Locale.US)) {
+                    "light" -> AppearanceMode.LIGHT
+                    "dark" -> AppearanceMode.DARK
+                    else -> AppearanceMode.SYSTEM
+                }
+                UserPreferencesSnapshot(
+                    appearanceMode = mode,
+                    notificationPrefs = NotificationPreferences(
+                        matchReminders = obj.optBoolean("match_reminders", true),
+                        roomCredentials = obj.optBoolean("room_credentials", true),
+                        walletAlerts = obj.optBoolean("wallet_alerts", true),
+                        teamInvites = obj.optBoolean("team_invites", true)
+                    ),
+                    securityPrefs = SecurityPreferences(
+                        loginAlerts = obj.optBoolean("login_alerts", true),
+                        confirmWithdrawals = obj.optBoolean("confirm_withdrawals", true)
+                    )
+                )
+            }
+            is SupabaseResult.Failure -> null
+        }
+    }
+
     suspend fun sync(
         appearance: AppearanceMode,
         notifications: NotificationPreferences,

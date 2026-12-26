@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,20 +13,20 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -37,33 +36,36 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.MAX_TEAM_MEMBERS
 import com.example.data.model.ManagedTeam
+import com.example.data.model.ManagedTeamMember
 import com.example.data.model.TeamOperationResult
 import com.example.data.model.TeamRole
 import com.example.data.model.TeamVisibility
-import com.example.ui.components.HyperBadge
+import com.example.ui.components.ChamferedFrameSurface
 import com.example.ui.components.HyperConfirmDialog
 import com.example.ui.components.HyperEmptyState
+import com.example.ui.components.HyperGroupedCard
 import com.example.ui.components.HyperPrimaryButton
 import com.example.ui.components.HyperTopBar
 import com.example.ui.components.MemberInitialAvatar
+import com.example.ui.components.MicroTagBadge
 import com.example.ui.components.TeamCodePill
 import com.example.ui.components.TeamLogoAvatar
 import com.example.ui.components.TeamMemberCountPill
 import com.example.ui.components.TeamRoleBadge
 import com.example.ui.components.TeamVisibilityPill
-import com.example.ui.theme.CrimsonRed
 import com.example.ui.theme.HyperTheme
 import com.example.ui.viewmodel.HyperUiState
 import kotlinx.coroutines.launch
 
 /**
- * Team Details / Preview screen before joining or requesting entry.
+ * Team Details / Preview screen matching the web blueprint reference.
  */
 @Composable
 fun TeamDetailsScreen(
@@ -105,10 +107,11 @@ fun TeamDetailsScreen(
                 val isMember = team.hasMember(username)
                 val pendingInvite = state.receivedPendingInvitations.find { it.teamId == team.id }
                 val canViewRosterAndCode = team.visibility == TeamVisibility.PUBLIC || isMember || pendingInvite != null
-                val leaderMember = team.members.find { it.role == TeamRole.LEADER }
-                    ?: team.members.firstOrNull { it.username.equals(team.leaderUsername, true) }
                 val sortedMembers = remember(team.members) {
-                    team.members.sortedWith(compareBy<com.example.data.model.ManagedTeamMember> { it.role != TeamRole.LEADER }.thenBy { it.username.lowercase() })
+                    team.members.sortedWith(
+                        compareBy<ManagedTeamMember> { it.role != TeamRole.LEADER }
+                            .thenBy { it.username.lowercase() }
+                    )
                 }
 
                 Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
@@ -119,215 +122,176 @@ fun TeamDetailsScreen(
                         contentPadding = PaddingValues(16.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        // Hero Summary Card
+                        // Beveled Header Card
                         item {
-                            Surface(
-                                shape = RoundedCornerShape(20.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
+                            ChamferedFrameSurface {
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(20.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                        .padding(18.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    TeamLogoAvatar(
-                                        logoUri = team.logoUri,
-                                        teamName = team.name,
-                                        size = 80.dp,
-                                        highlightBorder = true
-                                    )
-                                    Text(
-                                        text = team.name,
-                                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        textAlign = TextAlign.Center
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                    ) {
+                                        TeamLogoAvatar(
+                                            logoUri = team.logoUri,
+                                            teamName = team.name,
+                                            size = 64.dp,
+                                            highlightBorder = true
+                                        )
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Text(
+                                                text = team.name,
+                                                style = MaterialTheme.typography.headlineSmall.copy(
+                                                    fontWeight = FontWeight.Black,
+                                                    fontStyle = FontStyle.Italic
+                                                ),
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "Leader @${team.leaderUsername} • Est. ${team.createdAt}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = HyperTheme.colors.mutedText,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                TeamVisibilityPill(team.visibility)
+                                                TeamMemberCountPill(team.memberCount)
+                                                MicroTagBadge(
+                                                    text = if (team.requiresApproval) "APPROVAL" else "OPEN",
+                                                    inverted = false
+                                                )
+                                            }
+                                        }
+                                    }
+
                                     if (team.description.isNotBlank()) {
                                         Text(
                                             text = team.description,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = HyperTheme.colors.mutedText,
-                                            textAlign = TextAlign.Center
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = HyperTheme.colors.mutedText
                                         )
                                     }
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        TeamVisibilityPill(team.visibility)
-                                        TeamMemberCountPill(team.memberCount)
-                                        HyperBadge(
-                                            text = if (team.requiresApproval) "APPROVAL" else "OPEN",
-                                            backgroundColor = MaterialTheme.colorScheme.surfaceVariant,
-                                            contentColor = if (team.requiresApproval) HyperTheme.colors.coralTint else MaterialTheme.colorScheme.onSurface
-                                        )
-                                    }
+
                                     if (canViewRosterAndCode) {
                                         TeamCodePill(
                                             code = team.code,
                                             onCopied = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
                                         )
                                     } else {
-                                        Text(
-                                            text = "Team Code visible to members & invited players.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = HyperTheme.colors.mutedText
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        // Leader Info Card
-                        item {
-                            Surface(
-                                shape = RoundedCornerShape(20.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Text(
-                                        text = "Team Leader",
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        MemberInitialAvatar(
-                                            label = leaderMember?.displayName ?: team.leaderUsername,
-                                            isLeader = true,
-                                            size = 42.dp
-                                        )
-                                        Spacer(modifier = Modifier.width(12.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = "@${team.leaderUsername}",
-                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = if (leaderMember != null) {
-                                                    "${leaderMember.ign} • Created ${team.createdAt}"
-                                                } else {
-                                                    "Created ${team.createdAt}"
-                                                },
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = HyperTheme.colors.mutedText,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                        TeamRoleBadge(TeamRole.LEADER)
-                                    }
-                                }
-                            }
-                        }
-
-                        // Roster Preview Card
-                        item {
-                            Surface(
-                                shape = RoundedCornerShape(20.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = "Current Roster",
-                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        TeamMemberCountPill(team.memberCount, MAX_TEAM_MEMBERS)
-                                    }
-
-                                    if (!canViewRosterAndCode) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            modifier = Modifier.padding(vertical = 8.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Filled.Lock,
                                                 contentDescription = null,
-                                                tint = HyperTheme.colors.mutedText
+                                                tint = HyperTheme.colors.mutedText,
+                                                modifier = Modifier.size(16.dp)
                                             )
                                             Text(
-                                                text = "This is a private team with ${team.memberCount}/$MAX_TEAM_MEMBERS players. Roster details unlock once you join or receive an invite.",
+                                                text = "Team Code visible to members & invited players.",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = HyperTheme.colors.mutedText
                                             )
                                         }
-                                    } else {
-                                        sortedMembers.forEachIndexed { idx, member ->
-                                            val isSelf = member.username.equals(username, true)
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(vertical = 4.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                MemberInitialAvatar(
-                                                    label = member.displayName,
-                                                    isLeader = member.role == TeamRole.LEADER,
-                                                    size = 38.dp
-                                                )
-                                                Spacer(modifier = Modifier.width(10.dp))
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Row(
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                                    ) {
-                                                        Text(
-                                                            text = "@${member.username}",
-                                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                                            color = MaterialTheme.colorScheme.onSurface,
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis
-                                                        )
-                                                        if (isSelf) {
-                                                            HyperBadge(
-                                                                text = "YOU",
-                                                                backgroundColor = CrimsonRed.copy(alpha = 0.16f),
-                                                                contentColor = CrimsonRed
-                                                            )
-                                                        }
-                                                    }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Roster Grouped Card
+                        item {
+                            HyperGroupedCard(
+                                headerTitle = "Roster",
+                                headerIcon = Icons.Filled.Groups,
+                                headerTrailing = {
+                                    TeamMemberCountPill(team.memberCount, MAX_TEAM_MEMBERS)
+                                }
+                            ) {
+                                if (!canViewRosterAndCode) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier.padding(16.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Lock,
+                                            contentDescription = null,
+                                            tint = HyperTheme.colors.mutedText,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = "This is a private squad with ${team.memberCount}/$MAX_TEAM_MEMBERS players. Roster details unlock once you join or receive an invite.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = HyperTheme.colors.mutedText
+                                        )
+                                    }
+                                } else {
+                                    sortedMembers.forEachIndexed { idx, member ->
+                                        val isSelf = member.username.equals(username, true)
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(60.dp)
+                                                .padding(horizontal = 14.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            MemberInitialAvatar(
+                                                label = member.displayName,
+                                                isLeader = member.role == TeamRole.LEADER,
+                                                size = 38.dp
+                                            )
+                                            Spacer(modifier = Modifier.width(12.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
                                                     Text(
                                                         text = member.ign,
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = HyperTheme.colors.mutedText,
+                                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                                        color = MaterialTheme.colorScheme.onSurface,
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis
                                                     )
+                                                    if (member.role == TeamRole.LEADER) {
+                                                        Icon(
+                                                            imageVector = Icons.Filled.Shield,
+                                                            contentDescription = "Team leader",
+                                                            tint = MaterialTheme.colorScheme.onSurface,
+                                                            modifier = Modifier.size(13.dp)
+                                                        )
+                                                    }
+                                                    if (isSelf) {
+                                                        MicroTagBadge(text = "YOU", inverted = true)
+                                                    }
                                                 }
-                                                TeamRoleBadge(member.role)
-                                            }
-                                            if (idx < sortedMembers.lastIndex) {
-                                                HorizontalDivider(
-                                                    thickness = 0.5.dp,
-                                                    color = HyperTheme.colors.subtleDivider
+                                                Text(
+                                                    text = "@${member.username} • UID ${member.uid}",
+                                                    style = MaterialTheme.typography.bodySmall.copy(
+                                                        fontFeatureSettings = "tnum"
+                                                    ),
+                                                    color = HyperTheme.colors.mutedText,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
                                             }
+                                            TeamRoleBadge(member.role)
+                                        }
+                                        if (idx < sortedMembers.lastIndex) {
+                                            HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.elevatedSurface)
                                         }
                                     }
                                 }

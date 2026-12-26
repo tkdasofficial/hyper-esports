@@ -18,18 +18,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -39,32 +38,32 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.data.model.ManagedTeam
 import com.example.data.model.TeamOperationResult
 import com.example.data.model.TeamVisibility
+import com.example.ui.components.ChamferedFrameSurface
 import com.example.ui.components.HyperCapsuleChip
+import com.example.ui.components.HyperGroupedCard
 import com.example.ui.components.HyperPrimaryButton
 import com.example.ui.components.HyperSecondaryButton
+import com.example.ui.components.HyperSwitch
 import com.example.ui.components.HyperTextField
 import com.example.ui.components.HyperTopBar
 import com.example.ui.components.TeamCodePill
 import com.example.ui.components.TeamLogoAvatar
 import com.example.ui.components.TeamLogoPickerSection
-import com.example.ui.theme.CrimsonRed
 import com.example.ui.theme.HyperTheme
-import com.example.ui.theme.IceWhite
 import com.example.ui.viewmodel.HyperUiState
 import kotlinx.coroutines.launch
 
 /**
- * Dedicated Create Team screen.
- * Includes gallery logo upload (Photo Picker), name/description validation, visibility & approval settings,
- * and a confirmation step with Copy Team Code, Invite Members, and navigation to My Team Dashboard.
+ * Create Team screen matching the web blueprint reference:
+ * grouped `New Squad Details` form with Photo Picker, visibility chips, HyperSwitch approval toggle,
+ * and beveled confirmation card.
  */
 @Composable
 fun CreateTeamScreen(
@@ -116,69 +115,68 @@ fun CreateTeamScreen(
                 val successTeam = createdTeam
                 if (successTeam != null) {
                     val liveTeam = state.teams.find { it.id == successTeam.id } ?: successTeam
-                    Column(
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .fillMaxSize()
                             .widthIn(max = 560.dp)
-                            .padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                            .padding(20.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(56.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primaryContainer),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.CheckCircle,
-                                contentDescription = null,
-                                tint = CrimsonRed,
-                                modifier = Modifier.size(30.dp)
-                            )
+                        ChamferedFrameSurface {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(22.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.CheckCircle,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(32.dp)
+                                )
+                                TeamLogoAvatar(
+                                    logoUri = liveTeam.logoUri,
+                                    teamName = liveTeam.name,
+                                    size = 76.dp,
+                                    highlightBorder = true
+                                )
+                                Text(
+                                    text = liveTeam.name,
+                                    style = MaterialTheme.typography.headlineMedium.copy(
+                                        fontWeight = FontWeight.Black,
+                                        fontStyle = FontStyle.Italic
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    textAlign = TextAlign.Center
+                                )
+                                Text(
+                                    text = "You are now Team Leader (${liveTeam.memberCount}/5 members).",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = HyperTheme.colors.mutedText,
+                                    textAlign = TextAlign.Center
+                                )
+                                TeamCodePill(
+                                    code = liveTeam.code,
+                                    onCopied = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                HyperSecondaryButton(
+                                    text = "Invite Members",
+                                    leadingIcon = Icons.Filled.PersonAdd,
+                                    onClick = { showInviteSheet = true },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    testTag = "created_team_invite_button"
+                                )
+                                HyperPrimaryButton(
+                                    text = "Open My Team",
+                                    onClick = onGoToDashboard,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    testTag = "created_team_open_dashboard_button"
+                                )
+                            }
                         }
-
-                        TeamLogoAvatar(
-                            logoUri = liveTeam.logoUri,
-                            teamName = liveTeam.name,
-                            size = 80.dp,
-                            highlightBorder = true
-                        )
-
-                        Text(
-                            text = liveTeam.name,
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            textAlign = TextAlign.Center
-                        )
-                        Text(
-                            text = "You are now the Team Leader (${liveTeam.memberCount}/5 members).",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = HyperTheme.colors.mutedText,
-                            textAlign = TextAlign.Center
-                        )
-
-                        TeamCodePill(
-                            code = liveTeam.code,
-                            onCopied = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
-                        )
-
-                        Spacer(modifier = Modifier.height(6.dp))
-
-                        HyperSecondaryButton(
-                            text = "Invite Members",
-                            leadingIcon = Icons.Filled.PersonAdd,
-                            onClick = { showInviteSheet = true },
-                            modifier = Modifier.fillMaxWidth(),
-                            testTag = "created_team_invite_button"
-                        )
-                        HyperPrimaryButton(
-                            text = "Open My Team",
-                            onClick = onGoToDashboard,
-                            modifier = Modifier.fillMaxWidth(),
-                            testTag = "created_team_open_dashboard_button"
-                        )
                     }
                 } else {
                     LazyColumn(
@@ -191,51 +189,47 @@ fun CreateTeamScreen(
                         if (state.currentTeam != null) {
                             item {
                                 Surface(
-                                    shape = RoundedCornerShape(18.dp),
-                                    color = CrimsonRed.copy(alpha = 0.12f),
-                                    border = BorderStroke(1.dp, CrimsonRed.copy(alpha = 0.4f))
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = HyperTheme.colors.elevatedSurface,
+                                    border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Text(
                                         text = "You already belong to ${state.currentTeam!!.name}. Leave or disband it before creating a new team.",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurface,
+                                        color = HyperTheme.colors.supportingText,
                                         modifier = Modifier.padding(14.dp)
                                     )
                                 }
                             }
                         }
 
-                        // Logo Picker Card
                         item {
-                            Surface(
-                                shape = RoundedCornerShape(20.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                TeamLogoPickerSection(
-                                    logoUri = logoUri,
-                                    teamName = teamName,
-                                    errorMessage = logoError,
-                                    onLogoSelected = { logoUri = it },
-                                    onValidationError = { logoError = it },
-                                    modifier = Modifier.padding(18.dp)
-                                )
-                            }
-                        }
-
-                        // Details Form Card
-                        item {
-                            Surface(
-                                shape = RoundedCornerShape(20.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
-                                modifier = Modifier.fillMaxWidth()
+                            HyperGroupedCard(
+                                headerTitle = "New Squad Details",
+                                headerIcon = Icons.Filled.Groups
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(14.dp)
                                 ) {
+                                    Box(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        TeamLogoPickerSection(
+                                            logoUri = logoUri,
+                                            teamName = teamName,
+                                            errorMessage = logoError,
+                                            onLogoSelected = { logoUri = it },
+                                            onValidationError = { logoError = it }
+                                        )
+                                    }
+
+                                    HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.elevatedSurface)
+
                                     HyperTextField(
                                         value = teamName,
                                         onValueChange = {
@@ -260,46 +254,37 @@ fun CreateTeamScreen(
                                         minLines = 2,
                                         testTag = "create_team_desc_input"
                                     )
-                                }
-                            }
-                        }
 
-                        // Visibility & Approval Card
-                        item {
-                            Surface(
-                                shape = RoundedCornerShape(20.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Text(
-                                        text = "Team Visibility",
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        TeamVisibility.entries.forEach { option ->
-                                            HyperCapsuleChip(
-                                                label = option.label,
-                                                selected = visibility == option,
-                                                onClick = { visibility = option },
-                                                testTag = "create_team_visibility_${option.name.lowercase()}"
-                                            )
+                                    HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.elevatedSurface)
+
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(
+                                            text = "Team Visibility",
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            TeamVisibility.entries.forEach { option ->
+                                                HyperCapsuleChip(
+                                                    label = option.label,
+                                                    selected = visibility == option,
+                                                    onClick = { visibility = option },
+                                                    testTag = "create_team_visibility_${option.name.lowercase()}"
+                                                )
+                                            }
                                         }
+                                        Text(
+                                            text = if (visibility == TeamVisibility.PUBLIC) {
+                                                "Visible in Browse Teams. Players can find and join or request entry."
+                                            } else {
+                                                "Hidden from public browsing. Players join only via Team Code or invitation."
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = HyperTheme.colors.mutedText
+                                        )
                                     }
-                                    Text(
-                                        text = if (visibility == TeamVisibility.PUBLIC) {
-                                            "Visible in Browse Teams. Players can find and join or request entry."
-                                        } else {
-                                            "Hidden from public browsing. Players join only via Team Code or invitation."
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = HyperTheme.colors.mutedText
-                                    )
+
+                                    HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.elevatedSurface)
 
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -318,13 +303,11 @@ fun CreateTeamScreen(
                                                 color = HyperTheme.colors.mutedText
                                             )
                                         }
-                                        Switch(
+                                        HyperSwitch(
                                             checked = requiresApproval,
                                             onCheckedChange = { requiresApproval = it },
-                                            colors = SwitchDefaults.colors(
-                                                checkedThumbColor = IceWhite,
-                                                checkedTrackColor = CrimsonRed
-                                            )
+                                            label = "Require Join Approval",
+                                            testTag = "create_team_approval_switch"
                                         )
                                     }
                                 }

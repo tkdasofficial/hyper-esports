@@ -19,47 +19,52 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ConfirmationNumber
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.HelpOutline
+import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.model.SupportTicket
 import com.example.data.model.SupportTicketStatus
 import com.example.data.validation.Validators
-import com.example.ui.components.HyperBadge
 import com.example.ui.components.HyperCapsuleChip
+import com.example.ui.components.HyperGroupedCard
 import com.example.ui.components.HyperPrimaryButton
 import com.example.ui.components.HyperTextField
 import com.example.ui.components.HyperTopBar
-import com.example.ui.theme.CrimsonRed
+import com.example.ui.components.MicroTagBadge
 import com.example.ui.theme.HyperTheme
 import com.example.ui.viewmodel.HyperUiState
-
 import kotlinx.coroutines.launch
-import com.example.data.model.SupportTicket
 
+/**
+ * Help & Support screen matching the web blueprint reference:
+ * grouped FAQ accordion, `NEW REQUEST` ticket form, and `YOUR TICKETS` grouped ledger.
+ */
 @Composable
 fun SupportScreen(
     state: HyperUiState,
     onBack: () -> Unit,
     onSubmitTicket: suspend (subject: String, category: String, message: String) -> Result<SupportTicket>
 ) {
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val scope = rememberCoroutineScope()
     val categories = listOf("Tournament", "Payment & Wallet", "Account")
     var selectedCategory by remember { mutableStateOf(categories.first()) }
     var subject by remember { mutableStateOf("") }
@@ -84,84 +89,71 @@ fun SupportScreen(
                     .fillMaxSize()
                     .widthIn(max = 600.dp),
                 contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
+                // FAQ Accordion
                 item {
-                    Text(
-                        text = "Frequently Asked Questions",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                    )
-                }
-
-                // Single clean grouped FAQ surface with dividers
-                item {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 1.dp
+                    HyperGroupedCard(
+                        headerTitle = "Frequently Asked Questions",
+                        headerIcon = Icons.Filled.HelpOutline
                     ) {
-                        Column {
-                            state.faqs.forEachIndexed { idx, faq ->
-                                val expanded = expandedFaqId == faq.id
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { expandedFaqId = if (expanded) null else faq.id }
-                                        .padding(14.dp)
+                        state.faqs.forEachIndexed { idx, faq ->
+                            val expanded = expandedFaqId == faq.id
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { expandedFaqId = if (expanded) null else faq.id }
+                                    .padding(14.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = faq.category.uppercase(),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = CrimsonRed
-                                            )
-                                            Spacer(modifier = Modifier.height(2.dp))
-                                            Text(
-                                                text = faq.question,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
-                                        }
-                                        Icon(
-                                            imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                                            contentDescription = if (expanded) "Collapse" else "Expand",
-                                            tint = HyperTheme.colors.mutedText
-                                        )
-                                    }
-                                    AnimatedVisibility(visible = expanded) {
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = faq.answer,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = HyperTheme.colors.mutedText,
-                                            modifier = Modifier.padding(top = 8.dp)
+                                            text = faq.category.uppercase(),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                letterSpacing = 1.sp,
+                                                fontSize = 9.5.sp
+                                            ),
+                                            color = HyperTheme.colors.mutedText
+                                        )
+                                        Spacer(modifier = Modifier.height(3.dp))
+                                        Text(
+                                            text = faq.question,
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface
                                         )
                                     }
+                                    Icon(
+                                        imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                        contentDescription = if (expanded) "Collapse" else "Expand",
+                                        tint = HyperTheme.colors.mutedText
+                                    )
                                 }
-                                if (idx < state.faqs.lastIndex) {
-                                    HorizontalDivider(thickness = 0.75.dp, color = HyperTheme.colors.subtleDivider)
+                                AnimatedVisibility(visible = expanded) {
+                                    Text(
+                                        text = faq.answer,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = HyperTheme.colors.supportingText,
+                                        modifier = Modifier.padding(top = 8.dp)
+                                    )
                                 }
+                            }
+                            if (idx < state.faqs.lastIndex) {
+                                HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.elevatedSurface)
                             }
                         }
                     }
                 }
 
-                // Contact Support Form
+                // New Request Ticket Form
                 item {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Contact Support",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 1.dp
+                    HyperGroupedCard(
+                        headerTitle = "New Request",
+                        headerIcon = Icons.Filled.SupportAgent
                     ) {
                         Column(
                             modifier = Modifier.padding(14.dp),
@@ -203,11 +195,11 @@ fun SupportScreen(
                                 Text(
                                     text = msg,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = CrimsonRed
+                                    color = HyperTheme.colors.supportingText
                                 )
                             }
                             HyperPrimaryButton(
-                                text = if (isSubmitting) "Sending..." else "Send Message",
+                                text = if (isSubmitting) "Sending..." else "Submit Ticket",
                                 enabled = !isSubmitting,
                                 onClick = {
                                     val (sErr, mErr) = Validators.validateSupportForm(subject, message)
@@ -240,60 +232,76 @@ fun SupportScreen(
                     }
                 }
 
-                // Previous Support Messages
+                // Your Tickets
                 item {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Previous Support Messages",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                    )
-                }
-
-                items(state.tickets, key = { it.id }) { ticket ->
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 1.dp,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "${ticket.id} • ${ticket.category}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = HyperTheme.colors.mutedText
-                                )
-                                HyperBadge(
-                                    text = ticket.status.label.uppercase(),
-                                    backgroundColor = if (ticket.status == SupportTicketStatus.OPEN) {
-                                        MaterialTheme.colorScheme.primaryContainer
-                                    } else HyperTheme.colors.badgeNeutralBg,
-                                    contentColor = if (ticket.status == SupportTicketStatus.OPEN) {
-                                        MaterialTheme.colorScheme.onPrimaryContainer
-                                    } else HyperTheme.colors.badgeNeutralText
-                                )
-                            }
-                            Text(ticket.subject, style = MaterialTheme.typography.titleSmall)
+                    HyperGroupedCard(
+                        headerTitle = "Your Tickets",
+                        headerIcon = Icons.Filled.ConfirmationNumber,
+                        headerTrailing = {
                             Text(
-                                text = ticket.message,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = HyperTheme.colors.mutedText
-                            )
-                            Text(
-                                text = ticket.createdAt,
-                                style = MaterialTheme.typography.labelSmall,
+                                text = "${state.tickets.size} total",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                 color = HyperTheme.colors.mutedText
                             )
                         }
+                    ) {
+                        if (state.tickets.isEmpty()) {
+                            Text(
+                                text = "No support tickets submitted yet.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = HyperTheme.colors.mutedText,
+                                modifier = Modifier.padding(16.dp)
+                            )
+                        } else {
+                            state.tickets.forEachIndexed { idx, ticket ->
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "${ticket.id} • ${ticket.category}",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            color = HyperTheme.colors.mutedText
+                                        )
+                                        MicroTagBadge(
+                                            text = ticket.status.label,
+                                            inverted = ticket.status == SupportTicketStatus.OPEN
+                                        )
+                                    }
+                                    Text(
+                                        text = ticket.subject,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = ticket.message,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = HyperTheme.colors.mutedText
+                                    )
+                                    Text(
+                                        text = ticket.createdAt,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = HyperTheme.colors.mutedText
+                                    )
+                                }
+                                if (idx < state.tickets.lastIndex) {
+                                    HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.elevatedSurface)
+                                }
+                            }
+                        }
                     }
                 }
+
+                item { Spacer(modifier = Modifier.height(12.dp)) }
             }
         }
     }

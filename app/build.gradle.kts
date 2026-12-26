@@ -4,7 +4,6 @@ plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
   alias(libs.plugins.google.devtools.ksp)
-  alias(libs.plugins.secrets)
   alias(libs.plugins.google.services)
 }
 
@@ -20,12 +19,6 @@ android {
     versionName = "1.0.0-alpha"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-
-    // Public client configuration (safe for mobile apps; protected by RLS and OAuth SHA-1).
-    // Never place service_role, secret keys, or OAuth client secrets here.
-    buildConfigField("String", "SUPABASE_URL", "\"https://mkestgzcyybofaxwcteh.supabase.co\"")
-    buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"sb_publishable_5mXPFFqqDSNf0p01sSx7xg_jGwrwqvj\"")
-    buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"242872713837-6kbjj51jvehsncg5t0tpbiu4sn53rg9a.apps.googleusercontent.com\"")
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -74,14 +67,11 @@ android {
     includeInApk = false
     includeInBundle = true
   }
-}
-
-// Configure the Secrets Gradle Plugin to use .env and .env.example files
-// to match the convention used in Web projects.
-secrets {
-  propertiesFileName = ".env"
-  defaultPropertiesFileName = ".env.example"
-  ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
+  sourceSets {
+    getByName("main") {
+      kotlin.directories.add("${rootDir}/supabase/config")
+    }
+  }
 }
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }

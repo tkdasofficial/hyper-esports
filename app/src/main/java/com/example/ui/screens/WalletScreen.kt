@@ -1,14 +1,19 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,7 +24,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,6 +33,7 @@ import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.SportsEsports
@@ -37,6 +42,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -44,34 +51,46 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.model.Transaction
 import com.example.data.model.TransactionStatus
 import com.example.data.model.TransactionType
 import com.example.data.validation.Validators
-import com.example.ui.components.HyperBadge
+import com.example.ui.components.ChamferedFrameSurface
 import com.example.ui.components.HyperCapsuleChip
 import com.example.ui.components.HyperEmptyState
+import com.example.ui.components.HyperGroupedCard
 import com.example.ui.components.HyperPrimaryButton
 import com.example.ui.components.HyperPrimaryTopBar
 import com.example.ui.components.HyperSecondaryButton
+import com.example.ui.components.HyperSectionLabel
 import com.example.ui.components.HyperTextField
-import com.example.ui.components.SectionHeader
-import com.example.ui.theme.CrimsonRed
-import com.example.ui.theme.DarkGraphite
+import com.example.ui.components.formatInr
 import com.example.ui.theme.HyperTheme
-import com.example.ui.theme.IceWhite
-import com.example.ui.theme.ObsidianBlack
 import com.example.ui.viewmodel.HyperUiState
+import kotlinx.coroutines.launch
 
+/**
+ * Wallet screen matching the web blueprint:
+ * - Beveled chamfered Balance Card (TOTAL BALANCE italic, ADD FUNDS / WITHDRAW side-by-side,
+ *   recessed 2-col bottom strip DEPOSIT / WINNINGS)
+ * - Compact filter chip row (All, Deposit, Withdrawal, Entry Fee, Winnings, Refund)
+ * - Grouped flat 60.dp Transaction History ledger with copyable reference IDs
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WalletScreen(
@@ -82,10 +101,10 @@ fun WalletScreen(
     onRequestWithdrawal: suspend (Int, String) -> Result<String>,
     onSelectTransactionFilter: (TransactionType?) -> Unit
 ) {
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
     var showAddSheet by remember { mutableStateOf(false) }
     var showWithdrawSheet by remember { mutableStateOf(false) }
-    var showAllTransactions by remember { mutableStateOf(false) }
     var feedbackMessage by remember { mutableStateOf<String?>(null) }
 
     val filteredTransactions = remember(state.transactions, state.selectedTransactionFilter) {
@@ -93,149 +112,217 @@ fun WalletScreen(
         else state.transactions.filter { it.type == state.selectedTransactionFilter }
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        HyperPrimaryTopBar(
-            title = "Wallet",
-            unreadNotificationsCount = state.unreadNotificationsCount,
-            onProfileClick = onOpenProfile,
-            onNotificationsClick = onOpenNotifications,
-            showSearch = false
-        )
+        Column(modifier = Modifier.fillMaxSize()) {
+            HyperPrimaryTopBar(
+                title = "Wallet",
+                unreadNotificationsCount = state.unreadNotificationsCount,
+                onProfileClick = onOpenProfile,
+                onNotificationsClick = onOpenNotifications,
+                showSearch = false
+            )
 
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .widthIn(max = 600.dp),
-                contentPadding = PaddingValues(top = 14.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                // Compact unified balance card
-                item {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = ObsidianBlack,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                    ) {
-                        Column(modifier = Modifier.padding(18.dp)) {
-                            Text(
-                                text = "TOTAL BALANCE",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = IceWhite.copy(alpha = 0.65f)
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "₹${state.wallet.totalBalance}",
-                                style = MaterialTheme.typography.displaySmall,
-                                color = IceWhite
-                            )
-                            Spacer(modifier = Modifier.height(14.dp))
-                            HorizontalDivider(thickness = 0.75.dp, color = DarkGraphite)
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column {
-                                    Text(
-                                        text = "WINNING BALANCE",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = IceWhite.copy(alpha = 0.65f)
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = "₹${state.wallet.winningBalance}",
-                                        style = MaterialTheme.typography.titleLarge,
-                                        color = CrimsonRed
-                                    )
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .widthIn(max = 900.dp),
+                    contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    // Beveled Chamfered Balance Card
+                    item {
+                        ChamferedFrameSurface(
+                            cutSize = 14.dp,
+                            borderColor = HyperTheme.colors.subtleDivider,
+                            containerColor = HyperTheme.colors.cardSurface,
+                            modifier = Modifier.padding(horizontal = 12.dp)
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                                ) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = "TOTAL BALANCE",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 9.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                letterSpacing = 1.4.sp
+                                            ),
+                                            color = HyperTheme.colors.mutedText
+                                        )
+                                        Text(
+                                            text = formatInr(state.wallet.totalBalance),
+                                            style = MaterialTheme.typography.displaySmall.copy(
+                                                fontWeight = FontWeight.Black,
+                                                fontStyle = FontStyle.Italic,
+                                                fontFeatureSettings = "tnum",
+                                                fontSize = 32.sp
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        HyperPrimaryButton(
+                                            text = "Add Funds",
+                                            leadingIcon = Icons.Filled.Add,
+                                            height = 42.dp,
+                                            onClick = { showAddSheet = true },
+                                            modifier = Modifier.weight(1f),
+                                            testTag = "wallet_add_money_button"
+                                        )
+                                        HyperSecondaryButton(
+                                            text = "Withdraw",
+                                            leadingIcon = Icons.Filled.ArrowUpward,
+                                            height = 42.dp,
+                                            onClick = { showWithdrawSheet = true },
+                                            modifier = Modifier.weight(1f),
+                                            testTag = "wallet_withdraw_button"
+                                        )
+                                    }
                                 }
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Text(
-                                        text = "DEPOSIT BALANCE",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = IceWhite.copy(alpha = 0.65f)
+
+                                // Recessed 2-column sub-balance strip
+                                HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.subtleDivider)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(IntrinsicSize.Min)
+                                        .background(HyperTheme.colors.deepSurface.copy(alpha = 0.85f))
+                                ) {
+                                    SubBalanceCell(
+                                        label = "DEPOSIT",
+                                        value = formatInr(state.wallet.depositBalance),
+                                        accentWhite = false,
+                                        modifier = Modifier.weight(1f)
                                     )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = "₹${state.wallet.depositBalance}",
-                                        style = MaterialTheme.typography.titleLarge,
-                                        color = IceWhite
+                                    Box(
+                                        modifier = Modifier
+                                            .width(1.dp)
+                                            .fillMaxHeight()
+                                            .background(HyperTheme.colors.subtleDivider)
+                                    )
+                                    SubBalanceCell(
+                                        label = "WINNINGS",
+                                        value = formatInr(state.wallet.winningBalance),
+                                        accentWhite = true,
+                                        modifier = Modifier.weight(1f)
                                     )
                                 }
                             }
                         }
                     }
-                }
 
-                // Capsule action buttons with icons
-                item {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        HyperPrimaryButton(
-                            text = "Add Money",
-                            leadingIcon = Icons.Filled.Add,
-                            onClick = { showAddSheet = true },
-                            modifier = Modifier.weight(1f),
-                            testTag = "wallet_add_money_button"
-                        )
-                        HyperSecondaryButton(
-                            text = "Withdraw",
-                            leadingIcon = Icons.Filled.ArrowUpward,
-                            onClick = { showWithdrawSheet = true },
-                            modifier = Modifier.weight(1f),
-                            testTag = "wallet_withdraw_button"
-                        )
+                    feedbackMessage?.let { msg ->
+                        item {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = HyperTheme.colors.elevatedSurface,
+                                border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp)
+                            ) {
+                                Text(
+                                    text = msg,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = HyperTheme.colors.supportingText,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                                )
+                            }
+                        }
                     }
-                }
 
-                feedbackMessage?.let { msg ->
+                    // Filter Chips
                     item {
-                        Text(
-                            text = msg,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = CrimsonRed,
-                            modifier = Modifier.padding(horizontal = 16.dp)
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            HyperCapsuleChip(
+                                label = "All",
+                                selected = state.selectedTransactionFilter == null,
+                                onClick = { onSelectTransactionFilter(null) }
+                            )
+                            TransactionType.entries.forEach { type ->
+                                HyperCapsuleChip(
+                                    label = type.label.replace("Tournament ", ""),
+                                    selected = state.selectedTransactionFilter == type,
+                                    onClick = { onSelectTransactionFilter(type) }
+                                )
+                            }
+                        }
                     }
-                }
 
-                item {
-                    SectionHeader(
-                        title = "Recent Transactions",
-                        actionText = "View All",
-                        onActionClick = { showAllTransactions = true }
-                    )
-                }
-
-                val recentList = state.transactions.take(4)
-                if (recentList.isEmpty()) {
+                    // Grouped Transaction History Ledger
                     item {
-                        HyperEmptyState(
-                            icon = Icons.Filled.ReceiptLong,
-                            title = "No transactions yet",
-                            description = "Your deposits, tournament entries, withdrawals, and prizes will show here."
-                        )
-                    }
-                } else {
-                    items(recentList, key = { it.id }) { tx ->
-                        TransactionRow(
-                            transaction = tx,
-                            modifier = Modifier.padding(horizontal = 16.dp)
-                        )
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            HyperSectionLabel(
+                                title = "Transaction History",
+                                meta = "${filteredTransactions.size} ${if (filteredTransactions.size == 1) "entry" else "entries"}"
+                            )
+
+                            if (filteredTransactions.isEmpty()) {
+                                HyperEmptyState(
+                                    icon = Icons.Filled.ReceiptLong,
+                                    title = "No Transactions",
+                                    description = if (state.selectedTransactionFilter == null) {
+                                        "Your deposits, tournament entries, withdrawals, and prizes will show here."
+                                    } else {
+                                        "No transactions match the selected filter."
+                                    }
+                                )
+                            } else {
+                                HyperGroupedCard {
+                                    filteredTransactions.forEachIndexed { index, tx ->
+                                        LedgerTransactionRow(
+                                            transaction = tx,
+                                            onCopyRef = { ref ->
+                                                scope.launch {
+                                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                                    snackbarHostState.showSnackbar("Ref copied: $ref")
+                                                }
+                                            }
+                                        )
+                                        if (index < filteredTransactions.lastIndex) {
+                                            HorizontalDivider(
+                                                thickness = 1.dp,
+                                                color = HyperTheme.colors.elevatedSurface
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+        )
     }
 
     if (showAddSheet) {
@@ -264,7 +351,7 @@ fun WalletScreen(
     if (showWithdrawSheet) {
         WalletAmountSheet(
             title = "Request Withdrawal",
-            helper = "Eligible Winning Balance: ₹${state.wallet.winningBalance}. Submitted requests are held as Pending until reviewed and paid out.",
+            helper = "Eligible Winning Balance: ${formatInr(state.wallet.winningBalance)}. Submitted requests are held as Pending until reviewed and paid out.",
             referenceLabel = "UPI ID or Payout Reference",
             referencePlaceholder = "e.g. player@upi",
             minAmount = 50,
@@ -283,71 +370,49 @@ fun WalletScreen(
             }
         )
     }
+}
 
-    if (showAllTransactions) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { showAllTransactions = false },
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surface,
-            contentColor = MaterialTheme.colorScheme.onSurface
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(bottom = 20.dp)
-            ) {
-                Text(
-                    text = "All Transactions",
-                    style = MaterialTheme.typography.headlineSmall,
-                    modifier = Modifier.padding(horizontal = 20.dp)
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    HyperCapsuleChip("All", state.selectedTransactionFilter == null, { onSelectTransactionFilter(null) })
-                    TransactionType.entries.forEach { type ->
-                        HyperCapsuleChip(
-                            label = type.label.replace("Tournament ", ""),
-                            selected = state.selectedTransactionFilter == type,
-                            onClick = { onSelectTransactionFilter(type) }
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                if (filteredTransactions.isEmpty()) {
-                    HyperEmptyState(
-                        icon = Icons.Filled.ReceiptLong,
-                        title = "No matching transactions",
-                        description = "No transactions found for the selected filter."
-                    )
-                } else {
-                    LazyColumn(
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.height(360.dp)
-                    ) {
-                        items(filteredTransactions, key = { "all_${it.id}" }) { tx ->
-                            TransactionRow(transaction = tx)
-                        }
-                    }
-                }
-            }
-        }
+@Composable
+private fun SubBalanceCell(
+    label: String,
+    value: String,
+    accentWhite: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 8.5.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.2.sp
+            ),
+            color = HyperTheme.colors.mutedText
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontWeight = FontWeight.Black,
+                fontStyle = FontStyle.Italic,
+                fontFeatureSettings = "tnum",
+                fontSize = 18.sp
+            ),
+            color = if (accentWhite) MaterialTheme.colorScheme.onSurface else HyperTheme.colors.supportingText
+        )
     }
 }
 
 @Composable
-private fun TransactionRow(
+private fun LedgerTransactionRow(
     transaction: Transaction,
-    modifier: Modifier = Modifier
+    onCopyRef: (String) -> Unit
 ) {
+    @Suppress("DEPRECATION")
+    val clipboard = LocalClipboardManager.current
+
     val icon = when (transaction.type) {
         TransactionType.DEPOSIT -> Icons.Filled.Add
         TransactionType.WITHDRAWAL -> Icons.Filled.ArrowUpward
@@ -356,67 +421,133 @@ private fun TransactionRow(
         TransactionType.REFUND -> Icons.Filled.Replay
     }
 
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
-        modifier = modifier.fillMaxWidth()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(64.dp)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .size(36.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(HyperTheme.colors.deepSurface)
+                .border(1.dp, HyperTheme.colors.subtleDivider, RoundedCornerShape(8.dp)),
+            contentAlignment = Alignment.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                contentAlignment = Alignment.Center
+            Icon(
+                imageVector = icon,
+                contentDescription = transaction.type.label,
+                tint = if (transaction.isCredit) MaterialTheme.colorScheme.onSurface
+                else HyperTheme.colors.supportingText,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = transaction.title,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = transaction.type.label,
-                    tint = if (transaction.isCredit) CrimsonRed else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(19.dp)
-                )
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = transaction.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1
-                )
-                Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = transaction.timestamp,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        fontFeatureSettings = "tnum"
+                    ),
                     color = HyperTheme.colors.mutedText,
                     maxLines = 1
                 )
-            }
-            Spacer(modifier = Modifier.width(8.dp))
-            Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    text = "${if (transaction.isCredit) "+" else "-"}₹${transaction.amount}",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = if (transaction.isCredit) CrimsonRed else MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(modifier = Modifier.height(3.dp))
-                HyperBadge(
-                    text = transaction.status.label.uppercase(),
-                    backgroundColor = when (transaction.status) {
-                        TransactionStatus.FAILED -> MaterialTheme.colorScheme.primaryContainer
-                        else -> HyperTheme.colors.badgeNeutralBg
-                    },
-                    contentColor = when (transaction.status) {
-                        TransactionStatus.FAILED -> MaterialTheme.colorScheme.onPrimaryContainer
-                        TransactionStatus.PENDING -> HyperTheme.colors.coralTint
-                        TransactionStatus.SUCCESS -> HyperTheme.colors.badgeNeutralText
+                if (transaction.referenceId.isNotBlank()) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .clickable(role = Role.Button) {
+                                clipboard.setText(AnnotatedString(transaction.referenceId))
+                                onCopyRef(transaction.referenceId)
+                            }
+                            .padding(horizontal = 3.dp, vertical = 1.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            text = transaction.referenceId.take(12),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = HyperTheme.colors.supportingText,
+                            maxLines = 1
+                        )
+                        Icon(
+                            imageVector = Icons.Filled.ContentCopy,
+                            contentDescription = "Copy reference",
+                            tint = HyperTheme.colors.mutedText,
+                            modifier = Modifier.size(9.dp)
+                        )
                     }
+                }
+            }
+        }
+
+        Column(
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Text(
+                text = "${if (transaction.isCredit) "+" else "-"}${formatInr(transaction.amount)}",
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = FontWeight.Black,
+                    fontStyle = FontStyle.Italic,
+                    fontFeatureSettings = "tnum",
+                    fontSize = 13.5.sp
+                ),
+                color = if (transaction.isCredit) MaterialTheme.colorScheme.onSurface
+                else HyperTheme.colors.supportingText,
+                maxLines = 1
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(
+                            when (transaction.status) {
+                                TransactionStatus.SUCCESS -> MaterialTheme.colorScheme.onSurface
+                                TransactionStatus.PENDING -> HyperTheme.colors.supportingText
+                                TransactionStatus.FAILED -> HyperTheme.colors.mutedText
+                            }
+                        )
+                )
+                Text(
+                    text = transaction.status.label.uppercase(),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 8.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.7.sp
+                    ),
+                    color = when (transaction.status) {
+                        TransactionStatus.SUCCESS -> MaterialTheme.colorScheme.onSurface
+                        TransactionStatus.PENDING -> HyperTheme.colors.supportingText
+                        TransactionStatus.FAILED -> HyperTheme.colors.mutedText
+                    },
+                    maxLines = 1
                 )
             }
         }
@@ -445,7 +576,7 @@ private fun WalletAmountSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = HyperTheme.colors.cardSurface,
         contentColor = MaterialTheme.colorScheme.onSurface
     ) {
         Column(
@@ -456,7 +587,14 @@ private fun WalletAmountSheet(
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(title, style = MaterialTheme.typography.headlineSmall)
+            Text(
+                text = title.uppercase(),
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontWeight = FontWeight.Black,
+                    fontStyle = FontStyle.Italic
+                ),
+                color = MaterialTheme.colorScheme.onSurface
+            )
             Text(helper, style = MaterialTheme.typography.bodySmall, color = HyperTheme.colors.mutedText)
             HyperTextField(
                 value = amountText,

@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -30,6 +29,7 @@ import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.MailOutline
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -40,8 +40,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -63,27 +61,26 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.ManagedTeamMember
 import com.example.data.model.TeamOperationResult
 import com.example.data.model.TeamVisibility
-import com.example.ui.components.HyperBadge
 import com.example.ui.components.HyperCapsuleChip
 import com.example.ui.components.HyperConfirmDialog
 import com.example.ui.components.HyperEmptyState
+import com.example.ui.components.HyperGroupedCard
 import com.example.ui.components.HyperPrimaryButton
+import com.example.ui.components.HyperSwitch
 import com.example.ui.components.HyperTextField
 import com.example.ui.components.HyperTopBar
 import com.example.ui.components.MemberInitialAvatar
+import com.example.ui.components.MicroTagBadge
 import com.example.ui.components.TeamLogoAvatar
 import com.example.ui.components.TeamLogoPickerSection
 import com.example.ui.components.TeamVisibilityPill
-import com.example.ui.theme.CrimsonRed
 import com.example.ui.theme.HyperTheme
-import com.example.ui.theme.IceWhite
 import com.example.ui.viewmodel.HyperUiState
 import kotlinx.coroutines.launch
 
 /**
- * Team Settings screen.
- * Leaders can edit team info, manage invites/requests, transfer leadership, or disband the team.
- * Regular members see read-only info, can copy team code, view invitations, and leave the team.
+ * Team Settings screen matching the web blueprint reference:
+ * grouped `Squad Configuration`, `Squad Management`, and bordered `DISBAND TEAM` / `LEAVE TEAM`.
  */
 @Composable
 fun TeamSettingsScreen(
@@ -169,24 +166,18 @@ fun TeamSettingsScreen(
                         contentPadding = PaddingValues(16.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        // Section 1: Team Information
+                        // Section 1: Squad Configuration
                         item {
-                            Surface(
-                                shape = RoundedCornerShape(20.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
-                                modifier = Modifier.fillMaxWidth()
+                            HyperGroupedCard(
+                                headerTitle = "Squad Configuration",
+                                headerIcon = Icons.Filled.Settings
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(16.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp),
                                     verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    Text(
-                                        text = "Team Information",
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-
                                     if (isLeader) {
                                         Box(
                                             modifier = Modifier.fillMaxWidth(),
@@ -200,6 +191,8 @@ fun TeamSettingsScreen(
                                                 onValidationError = { logoError = it }
                                             )
                                         }
+
+                                        HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.elevatedSurface)
 
                                         HyperTextField(
                                             value = draftName,
@@ -223,7 +216,7 @@ fun TeamSettingsScreen(
 
                                         Text(
                                             text = "Visibility",
-                                            style = MaterialTheme.typography.labelLarge,
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -236,6 +229,8 @@ fun TeamSettingsScreen(
                                                 )
                                             }
                                         }
+
+                                        HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.elevatedSurface)
 
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
@@ -254,13 +249,11 @@ fun TeamSettingsScreen(
                                                     color = HyperTheme.colors.mutedText
                                                 )
                                             }
-                                            Switch(
+                                            HyperSwitch(
                                                 checked = draftApproval,
                                                 onCheckedChange = { draftApproval = it },
-                                                colors = SwitchDefaults.colors(
-                                                    checkedThumbColor = IceWhite,
-                                                    checkedTrackColor = CrimsonRed
-                                                )
+                                                label = "Require Join Approval",
+                                                testTag = "settings_approval_switch"
                                             )
                                         }
 
@@ -317,12 +310,12 @@ fun TeamSettingsScreen(
                                                 Spacer(modifier = Modifier.height(6.dp))
                                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                                     TeamVisibilityPill(team.visibility)
-                                                    HyperBadge(if (team.requiresApproval) "APPROVAL REQUIRED" else "OPEN JOIN")
+                                                    MicroTagBadge(if (team.requiresApproval) "APPROVAL" else "OPEN")
                                                 }
                                             }
                                         }
                                         Text(
-                                            text = "Only Team Leader @${team.leaderUsername} can edit team info.",
+                                            text = "Only Team Leader @${team.leaderUsername} can edit squad info.",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = HyperTheme.colors.mutedText
                                         )
@@ -331,96 +324,73 @@ fun TeamSettingsScreen(
                             }
                         }
 
-                        // Section 2: Team Management
+                        // Section 2: Squad Management
                         item {
-                            Surface(
-                                shape = RoundedCornerShape(20.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(modifier = Modifier.padding(vertical = 6.dp)) {
-                                    Text(
-                                        text = "Team Management",
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
-                                    )
+                            HyperGroupedCard(headerTitle = "Squad Management") {
+                                TeamSettingsRow(
+                                    icon = Icons.Filled.ContentCopy,
+                                    title = "Copy Team Code",
+                                    subtitle = team.code,
+                                    onClick = {
+                                        clipboard.setText(AnnotatedString(team.code))
+                                        scope.launch { snackbarHostState.showSnackbar("Team Code copied: ${team.code}") }
+                                    },
+                                    testTag = "settings_copy_code_row"
+                                )
 
+                                if (isLeader) {
+                                    HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.elevatedSurface)
                                     TeamSettingsRow(
-                                        icon = Icons.Filled.ContentCopy,
-                                        title = "Copy Team Code",
-                                        subtitle = team.code,
-                                        onClick = {
-                                            clipboard.setText(AnnotatedString(team.code))
-                                            scope.launch { snackbarHostState.showSnackbar("Team Code copied: ${team.code}") }
-                                        },
-                                        testTag = "settings_copy_code_row"
+                                        icon = Icons.Filled.PersonAdd,
+                                        title = "Invite Members",
+                                        subtitle = if (team.isFull) "Team is full (5/5)" else "${team.availableSlots} open slot(s)",
+                                        onClick = { showInviteSheet = true },
+                                        testTag = "settings_invite_members_row"
                                     )
 
-                                    if (isLeader) {
-                                        HorizontalDivider(thickness = 0.5.dp, color = HyperTheme.colors.subtleDivider)
-                                        TeamSettingsRow(
-                                            icon = Icons.Filled.PersonAdd,
-                                            title = "Invite Members",
-                                            subtitle = if (team.isFull) "Team is full (5/5)" else "${team.availableSlots} open slot(s)",
-                                            onClick = { showInviteSheet = true },
-                                            testTag = "settings_invite_members_row"
-                                        )
+                                    HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.elevatedSurface)
+                                    TeamSettingsRow(
+                                        icon = Icons.Filled.Groups,
+                                        title = "Join Requests",
+                                        subtitle = "${state.currentTeamPendingRequests.size} pending request(s)",
+                                        badgeCount = state.currentTeamPendingRequests.size,
+                                        onClick = { showRequestsSheet = true },
+                                        testTag = "settings_join_requests_row"
+                                    )
 
-                                        HorizontalDivider(thickness = 0.5.dp, color = HyperTheme.colors.subtleDivider)
+                                    if (transferableMembers.isNotEmpty()) {
+                                        HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.elevatedSurface)
                                         TeamSettingsRow(
-                                            icon = Icons.Filled.Groups,
-                                            title = "Join Requests",
-                                            subtitle = "${state.currentTeamPendingRequests.size} pending request(s)",
-                                            badgeCount = state.currentTeamPendingRequests.size,
-                                            onClick = { showRequestsSheet = true },
-                                            testTag = "settings_join_requests_row"
+                                            icon = Icons.Filled.Star,
+                                            title = "Transfer Leadership",
+                                            subtitle = "Assign another member as Leader",
+                                            onClick = { showTransferPicker = true },
+                                            testTag = "settings_transfer_leadership_row"
                                         )
-
-                                        if (transferableMembers.isNotEmpty()) {
-                                            HorizontalDivider(thickness = 0.5.dp, color = HyperTheme.colors.subtleDivider)
-                                            TeamSettingsRow(
-                                                icon = Icons.Filled.Star,
-                                                title = "Transfer Leadership",
-                                                subtitle = "Assign another member as Leader",
-                                                onClick = { showTransferPicker = true },
-                                                testTag = "settings_transfer_leadership_row"
-                                            )
-                                        }
                                     }
-
-                                    HorizontalDivider(thickness = 0.5.dp, color = HyperTheme.colors.subtleDivider)
-                                    TeamSettingsRow(
-                                        icon = Icons.Filled.MailOutline,
-                                        title = "Pending Invitations",
-                                        subtitle = "${state.receivedPendingInvitations.size} received invite(s)",
-                                        badgeCount = state.receivedPendingInvitations.size,
-                                        onClick = { showInvitationsSheet = true },
-                                        testTag = "settings_pending_invitations_row"
-                                    )
                                 }
+
+                                HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.elevatedSurface)
+                                TeamSettingsRow(
+                                    icon = Icons.Filled.MailOutline,
+                                    title = "Pending Invitations",
+                                    subtitle = "${state.receivedPendingInvitations.size} received invite(s)",
+                                    badgeCount = state.receivedPendingInvitations.size,
+                                    onClick = { showInvitationsSheet = true },
+                                    testTag = "settings_pending_invitations_row"
+                                )
                             }
                         }
 
                         // Section 3: Destructive / Exit Actions
                         item {
-                            Surface(
-                                shape = RoundedCornerShape(20.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, CrimsonRed.copy(alpha = 0.35f)),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
+                            HyperGroupedCard(headerTitle = "Team Actions") {
                                 Column(
-                                    modifier = Modifier.padding(16.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp),
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Text(
-                                        text = "Team Actions",
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-
                                     if (isLeader) {
                                         Text(
                                             text = if (team.memberCount > 1) {
@@ -433,17 +403,20 @@ fun TeamSettingsScreen(
                                         )
                                         OutlinedButton(
                                             onClick = { showDisbandDialog = true },
-                                            shape = CircleShape,
-                                            border = BorderStroke(1.dp, CrimsonRed),
-                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = CrimsonRed),
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .height(48.dp)
                                                 .testTag("settings_disband_team_button")
                                         ) {
-                                            Icon(Icons.Filled.DeleteForever, contentDescription = null)
+                                            Icon(Icons.Filled.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(modifier = Modifier.width(8.dp))
-                                            Text("Disband Team", style = MaterialTheme.typography.labelLarge)
+                                            Text(
+                                                text = "DISBAND TEAM",
+                                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black)
+                                            )
                                         }
                                     } else {
                                         Text(
@@ -453,17 +426,20 @@ fun TeamSettingsScreen(
                                         )
                                         OutlinedButton(
                                             onClick = { showLeaveDialog = true },
-                                            shape = CircleShape,
-                                            border = BorderStroke(1.dp, CrimsonRed.copy(alpha = 0.7f)),
-                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = CrimsonRed),
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .height(48.dp)
                                                 .testTag("settings_leave_team_button")
                                         ) {
-                                            Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null)
+                                            Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(modifier = Modifier.width(8.dp))
-                                            Text("Leave Team", style = MaterialTheme.typography.labelLarge)
+                                            Text(
+                                                text = "LEAVE TEAM",
+                                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black)
+                                            )
                                         }
                                     }
                                 }
@@ -504,13 +480,18 @@ fun TeamSettingsScreen(
                     )
                 }
 
-                // Transfer Leadership Picker Dialog
                 if (showTransferPicker) {
                     AlertDialog(
                         onDismissRequest = { showTransferPicker = false },
-                        shape = RoundedCornerShape(22.dp),
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        title = { Text("Select New Leader", style = MaterialTheme.typography.headlineSmall) },
+                        shape = RoundedCornerShape(16.dp),
+                        containerColor = HyperTheme.colors.cardSurface,
+                        title = {
+                            Text(
+                                text = "Select New Leader",
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        },
                         text = {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(
@@ -520,11 +501,12 @@ fun TeamSettingsScreen(
                                 )
                                 transferableMembers.forEach { member ->
                                     Surface(
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = HyperTheme.colors.deepSurface,
+                                        border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clip(CircleShape)
+                                            .clip(RoundedCornerShape(10.dp))
                                             .clickable(role = Role.Button) {
                                                 showTransferPicker = false
                                                 pendingTransferTarget = member
@@ -560,7 +542,7 @@ fun TeamSettingsScreen(
                         },
                         confirmButton = {},
                         dismissButton = {
-                            TextButton(onClick = { showTransferPicker = false }, shape = CircleShape) {
+                            TextButton(onClick = { showTransferPicker = false }) {
                                 Text("Cancel", color = MaterialTheme.colorScheme.onSurface)
                             }
                         }
@@ -646,24 +628,24 @@ private fun TeamSettingsRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(64.dp)
+            .height(60.dp)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = 14.dp)
             .let { if (testTag != null) it.testTag(testTag) else it },
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
-                .size(38.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceVariant),
+                .size(34.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(HyperTheme.colors.deepSurface),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = CrimsonRed,
-                modifier = Modifier.size(18.dp)
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(16.dp)
             )
         }
         Spacer(modifier = Modifier.width(12.dp))
@@ -680,18 +662,14 @@ private fun TeamSettingsRow(
             )
         }
         if (badgeCount > 0) {
-            HyperBadge(
-                text = badgeCount.toString(),
-                backgroundColor = CrimsonRed,
-                contentColor = IceWhite
-            )
+            MicroTagBadge(text = badgeCount.toString(), inverted = true)
             Spacer(modifier = Modifier.width(8.dp))
         }
         Icon(
             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
             contentDescription = null,
             tint = HyperTheme.colors.mutedText,
-            modifier = Modifier.size(20.dp)
+            modifier = Modifier.size(18.dp)
         )
     }
 }

@@ -93,9 +93,7 @@ data class Tournament(
     val roundsToWin: Int? = null,
     val tiebreaker: String? = null,
     val placementPoints: List<Pair<Int, Int>> = emptyList(),
-    val roomSettings: List<Pair<String, String>> = emptyList(),
     val maxTeamSize: Int = 4,
-    val totalMatches: Int = 1,
     val checkInText: String? = null,
     val organizerName: String = "Hyper eSports",
     val isTestData: Boolean = false,
@@ -191,7 +189,13 @@ data class HomeAdBanner(
 enum class TournamentDetailsTab(val label: String) {
     PRIZE_DISTRIBUTION("Prize"),
     PLAYERS("Players"),
-    RULES("Rules")
+    RULES("Rules");
+
+    fun labelFor(matchType: MatchType): String = when (this) {
+        PRIZE_DISTRIBUTION -> "Prize"
+        PLAYERS -> if (matchType == MatchType.SQUAD) "Teams" else "Players"
+        RULES -> "Rules"
+    }
 }
 
 data class SlotMember(

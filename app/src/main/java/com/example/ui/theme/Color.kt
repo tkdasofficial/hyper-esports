@@ -2,30 +2,22 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Official Hyper eSports Brand Palette — Obsidian Crimson
-val ObsidianBlack = Color(0xFF0B0D10)
-val DarkGraphite = Color(0xFF191D23)
-val CrimsonRed = Color(0xFFDC143C)
-val SoftCoral = Color(0xFFF18B83)
-val IceWhite = Color(0xFFF1F1F0)
+// Official Hyper eSports Color Palette — Obsidian Monochrome Dark (8 Colors)
+val PureBlack = Color(0xFF000000)      // Main app background (dark)
+val Obsidian = Color(0xFF0A0A0A)       // Deep background surfaces (dark)
+val Graphite = Color(0xFF141414)       // Cards and containers (dark)
+val Charcoal = Color(0xFF202020)       // Elevated surfaces, input fields (dark)
+val SteelBorder = Color(0xFF303030)    // Borders, separators, dividers (dark)
+val SilverGrey = Color(0xFF888888)     // Secondary text, inactive icons (dark)
+val Platinum = Color(0xFFC7C7C7)       // Supporting text and subtle emphasis (dark)
+val PureWhite = Color(0xFFFFFFFF)      // Primary actions, headings, active elements (dark)
 
-// Neutral tonal steps derived strictly from Obsidian Black / Dark Graphite / Ice White
-val ObsidianSurfaceHigh = Color(0xFF22272F)
-val ObsidianOutline = Color(0xFF2C333D)
-val ObsidianTextMuted = Color(0xFFA7ACB2)
-
-val LightCanvas = Color(0xFFF1F1F0)
-val LightSurfaceCard = Color(0xFFFFFFFF)
-val LightSurfaceMuted = Color(0xFFE5E6E7)
-val LightOutline = Color(0xFFD2D4D7)
-val LightTextMuted = Color(0xFF565B63)
-val CrimsonContainerLight = Color(0xFFF9DEE1)
-val CrimsonContainerDark = Color(0xFF3A121B)
-
-// Completed match reward & leaderboard rank tier highlights
-val RewardGoldDark = Color(0xFFF5B82E)
-val RewardGoldLight = Color(0xFFB8860B)
-val RankSilverDark = Color(0xFFC8CFD8)
-val RankSilverLight = Color(0xFF6B7280)
-val RankBronzeDark = Color(0xFFD98A4E)
-val RankBronzeLight = Color(0xFF9A5524)
+// Matching Monochrome Light Palette (8 Colors)
+val LightBackground = Color(0xFFF4F4F4)     // Main app background (light)
+val LightObsidian = Color(0xFFEAEAEA)       // Deep/recessed surfaces (light)
+val LightSurface = Color(0xFFFFFFFF)        // Cards and containers (light)
+val LightElevated = Color(0xFFEDEDED)       // Elevated surfaces, input fields (light)
+val LightBorder = Color(0xFFD2D2D2)         // Borders, separators, dividers (light)
+val LightMutedText = Color(0xFF636363)      // Secondary text, inactive icons (light)
+val LightSupportingText = Color(0xFF383838) // Supporting text and subtle emphasis (light)
+val LightInk = Color(0xFF0A0A0A)            // Primary actions, headings, active elements (light)

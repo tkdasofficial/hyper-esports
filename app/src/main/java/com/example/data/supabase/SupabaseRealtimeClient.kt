@@ -1,6 +1,6 @@
 package com.example.data.supabase
 
-import com.example.BuildConfig
+import com.example.data.supabase.config.SupabaseConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -33,8 +33,8 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 class SupabaseRealtimeClient(
     private val tokenProvider: suspend () -> String?,
-    private val baseUrl: String = BuildConfig.SUPABASE_URL.trimEnd('/'),
-    private val publishableKey: String = BuildConfig.SUPABASE_PUBLISHABLE_KEY,
+    private val baseUrl: String = SupabaseConfig.SUPABASE_URL.trimEnd('/'),
+    private val publishableKey: String = SupabaseConfig.SUPABASE_PUBLISHABLE_KEY,
     private val httpClient: OkHttpClient = defaultWebSocketClient()
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

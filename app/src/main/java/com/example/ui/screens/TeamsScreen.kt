@@ -23,12 +23,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.MailOutline
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -42,31 +45,33 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.model.ManagedTeam
 import com.example.data.model.TeamOperationResult
-import com.example.ui.components.HyperBadge
-import com.example.ui.components.HyperCapsuleChip
+import com.example.ui.components.ChamferedFrameSurface
 import com.example.ui.components.HyperEmptyState
-import com.example.ui.components.HyperPrimaryButton
-import com.example.ui.components.HyperSecondaryButton
+import com.example.ui.components.HyperSectionLabel
 import com.example.ui.components.HyperTextField
 import com.example.ui.components.HyperTopBar
+import com.example.ui.components.MicroTagBadge
 import com.example.ui.components.TeamLogoAvatar
 import com.example.ui.components.TeamMemberCountPill
-import com.example.ui.theme.CrimsonRed
 import com.example.ui.theme.HyperTheme
 import com.example.ui.viewmodel.HyperUiState
 import kotlinx.coroutines.launch
 
 /**
- * Main Team Page (shown when user has NO team).
- * - Header: Back button + centered "Teams".
- * - Primary actions: Create Team, Join with Team Code, Pending Invitations.
- * - Browse Teams: Public teams searchable by Team Name or Team Code.
+ * Main Team Page matching the web blueprint reference:
+ * - BackTopBar with right white `+ CREATE` pill when user has no active team.
+ * - Active team beveled banner (`Open My Team`) OR 2 side-by-side bordered buttons (`JOIN BY CODE` / `INVITATIONS (X)`).
+ * - Public team cards with rounded-square monogram/logo, `#CODE`, member count, description, and dual footer CTA.
  */
 @Composable
 fun TeamsScreen(
@@ -109,142 +114,222 @@ fun TeamsScreen(
             HyperTopBar(
                 title = "Teams",
                 showBack = true,
-                onBackClick = onBack
+                onBackClick = onBack,
+                rightContent = {
+                    if (state.currentTeam == null) {
+                        Box(
+                            modifier = Modifier
+                                .height(48.dp)
+                                .clickable(role = Role.Button, onClick = onOpenCreateTeam)
+                                .testTag("teams_create_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .height(34.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(MaterialTheme.colorScheme.primary)
+                                    .padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Add,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = "CREATE",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Black,
+                                        letterSpacing = 0.6.sp
+                                    ),
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                            }
+                        }
+                    }
+                }
             )
 
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                Column(
+                LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
-                        .widthIn(max = 600.dp)
+                        .widthIn(max = 600.dp),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        // Primary Actions Row
-                        item {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    // Active team beveled banner OR dual quick action buttons
+                    item {
+                        val activeTeam = state.currentTeam
+                        if (activeTeam != null) {
+                            ChamferedFrameSurface(
+                                onClick = onOpenMyTeamDashboard,
+                                borderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
+                                testTag = "teams_active_banner"
+                            ) {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    HyperPrimaryButton(
-                                        text = "Create Team",
-                                        leadingIcon = Icons.Filled.Add,
-                                        onClick = onOpenCreateTeam,
-                                        modifier = Modifier.weight(1f),
-                                        testTag = "teams_create_button"
+                                    TeamLogoAvatar(
+                                        logoUri = activeTeam.logoUri,
+                                        teamName = activeTeam.name,
+                                        size = 48.dp,
+                                        highlightBorder = true
                                     )
-                                    HyperSecondaryButton(
-                                        text = "Join by Code",
-                                        leadingIcon = Icons.Filled.QrCode2,
-                                        onClick = { showCodeSheet = true },
+                                    Column(
                                         modifier = Modifier.weight(1f),
-                                        testTag = "teams_join_code_button"
-                                    )
-                                }
-
-                                if (receivedInvites.isNotEmpty()) {
-                                    HyperCapsuleChip(
-                                        label = "${receivedInvites.size} Pending Invitation${if (receivedInvites.size == 1) "" else "s"}",
-                                        selected = false,
-                                        trailingIcon = Icons.Filled.MailOutline,
-                                        onClick = { showInvitesSheet = true },
-                                        testTag = "teams_open_invitations_chip"
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            MicroTagBadge(text = "YOUR SQUAD", inverted = true)
+                                            Text(
+                                                text = activeTeam.code,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontFeatureSettings = "tnum"
+                                                ),
+                                                color = HyperTheme.colors.mutedText
+                                            )
+                                        }
+                                        Text(
+                                            text = activeTeam.name,
+                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                fontWeight = FontWeight.Black,
+                                                fontStyle = FontStyle.Italic
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "Tap to open squad dashboard & roster",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = HyperTheme.colors.mutedText,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                        contentDescription = "Open my team",
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
                             }
-                        }
-
-                        // Search bar (by Team Name or Team Code)
-                        item {
-                            HyperTextField(
-                                value = searchQuery,
-                                onValueChange = { searchQuery = it },
-                                label = "Search teams",
-                                placeholder = "Team name or #XYZ1234",
-                                leadingIcon = Icons.Filled.Search,
-                                testTag = "teams_search_input"
-                            )
-                        }
-
-                        item {
+                        } else {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Text(
-                                    text = "Browse Public Teams",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onBackground
+                                BlueprintTeamActionButton(
+                                    icon = Icons.Filled.QrCode2,
+                                    label = "JOIN BY CODE",
+                                    onClick = { showCodeSheet = true },
+                                    modifier = Modifier.weight(1f),
+                                    testTag = "teams_join_code_button"
                                 )
-                                Text(
-                                    text = "${filteredPublicTeams.size} found",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = HyperTheme.colors.mutedText
+                                BlueprintTeamActionButton(
+                                    icon = Icons.Filled.MailOutline,
+                                    label = if (receivedInvites.isNotEmpty()) {
+                                        "INVITES (${receivedInvites.size})"
+                                    } else {
+                                        "INVITATIONS"
+                                    },
+                                    highlight = receivedInvites.isNotEmpty(),
+                                    onClick = { showInvitesSheet = true },
+                                    modifier = Modifier.weight(1f),
+                                    testTag = "teams_open_invitations_chip"
+                                )
+                            }
+                        }
+                    }
+
+                    // Search bar (by Team Name or Team Code)
+                    item {
+                        HyperTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            label = "Search teams",
+                            placeholder = "Team name, leader, or #CODE",
+                            leadingIcon = Icons.Filled.Search,
+                            testTag = "teams_search_input"
+                        )
+                    }
+
+                    item {
+                        HyperSectionLabel(
+                            title = "Public Teams",
+                            meta = "${filteredPublicTeams.size} found",
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+
+                    when {
+                        !state.isInitialized -> {
+                            item {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(32.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary, strokeWidth = 2.dp)
+                                }
+                            }
+                        }
+
+                        filteredPublicTeams.isEmpty() -> {
+                            item {
+                                HyperEmptyState(
+                                    icon = Icons.Filled.Groups,
+                                    title = "No matching teams",
+                                    description = "Try another team name or code, or create your own squad.",
+                                    actionLabel = if (state.currentTeam == null) "Create Team" else null,
+                                    onActionClick = if (state.currentTeam == null) onOpenCreateTeam else null
                                 )
                             }
                         }
 
-                        when {
-                            !state.isInitialized -> {
-                                item {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(32.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        CircularProgressIndicator(color = CrimsonRed)
-                                    }
-                                }
-                            }
-
-                            filteredPublicTeams.isEmpty() -> {
-                                item {
-                                    HyperEmptyState(
-                                        icon = Icons.Filled.Groups,
-                                        title = "No matching teams",
-                                        description = "Try another team name or code, or create your own squad.",
-                                        actionLabel = "Create Team",
-                                        onActionClick = onOpenCreateTeam
-                                    )
-                                }
-                            }
-
-                            else -> {
-                                items(filteredPublicTeams, key = { it.id }) { team ->
-                                    val isPending = hasPendingRequest(team.id)
-                                    PublicTeamCard(
-                                        team = team,
-                                        isPendingRequest = isPending,
-                                        onClick = { onOpenTeamDetails(team.id) },
-                                        onActionClick = {
-                                            scope.launch {
-                                                when (val res = onJoinOrRequestTeam(team.id)) {
-                                                    is TeamOperationResult.Success -> {
-                                                        if (!team.requiresApproval) {
-                                                            onOpenMyTeamDashboard()
-                                                        } else {
-                                                            snackbarHostState.showSnackbar(res.message)
-                                                        }
+                        else -> {
+                            items(filteredPublicTeams, key = { it.id }) { team ->
+                                val isPending = hasPendingRequest(team.id)
+                                BlueprintPublicTeamCard(
+                                    team = team,
+                                    isPendingRequest = isPending,
+                                    userHasTeam = state.currentTeam != null,
+                                    onViewClick = { onOpenTeamDetails(team.id) },
+                                    onActionClick = {
+                                        scope.launch {
+                                            when (val res = onJoinOrRequestTeam(team.id)) {
+                                                is TeamOperationResult.Success -> {
+                                                    if (!team.requiresApproval) {
+                                                        onOpenMyTeamDashboard()
+                                                    } else {
+                                                        snackbarHostState.showSnackbar(res.message)
                                                     }
-                                                    is TeamOperationResult.Failure -> {
-                                                        snackbarHostState.showSnackbar(res.reason)
-                                                    }
+                                                }
+                                                is TeamOperationResult.Failure -> {
+                                                    snackbarHostState.showSnackbar(res.reason)
                                                 }
                                             }
                                         }
-                                    )
-                                }
+                                    }
+                                )
                             }
                         }
-
-                        item { Spacer(modifier = Modifier.height(12.dp)) }
                     }
+
+                    item { Spacer(modifier = Modifier.height(12.dp)) }
                 }
             }
         }
@@ -295,100 +380,215 @@ fun TeamsScreen(
 }
 
 @Composable
-private fun PublicTeamCard(
+private fun BlueprintTeamActionButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    highlight: Boolean = false,
+    modifier: Modifier = Modifier,
+    testTag: String? = null
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = if (highlight) MaterialTheme.colorScheme.primary else HyperTheme.colors.cardSurface,
+        border = BorderStroke(1.dp, if (highlight) MaterialTheme.colorScheme.primary else HyperTheme.colors.subtleDivider),
+        modifier = modifier
+            .height(48.dp)
+            .let { if (testTag != null) it.testTag(testTag) else it }
+            .clickable(role = Role.Button, onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (highlight) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 0.6.sp
+                ),
+                color = if (highlight) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun BlueprintPublicTeamCard(
     team: ManagedTeam,
     isPendingRequest: Boolean,
-    onClick: () -> Unit,
+    userHasTeam: Boolean,
+    onViewClick: () -> Unit,
     onActionClick: () -> Unit
 ) {
     val ctaLabel = when {
-        team.isFull -> "Full"
-        isPendingRequest -> "Requested"
-        team.requiresApproval -> "Request to Join"
-        else -> "Join"
+        team.isFull -> "FULL"
+        isPendingRequest -> "REQUESTED"
+        userHasTeam -> "VIEW ONLY"
+        team.requiresApproval -> "REQUEST JOIN"
+        else -> "JOIN SQUAD"
     }
-    val ctaEnabled = !team.isFull && !isPendingRequest
+    val ctaEnabled = !team.isFull && !isPendingRequest && !userHasTeam
 
     Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(12.dp),
+        color = HyperTheme.colors.cardSurface,
         border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onViewClick)
             .testTag("browse_team_card_${team.id}")
     ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Card top section
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                TeamLogoAvatar(
-                    logoUri = team.logoUri,
-                    teamName = team.name,
-                    size = 48.dp,
-                    highlightBorder = true
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = team.name,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    TeamLogoAvatar(
+                        logoUri = team.logoUri,
+                        teamName = team.name,
+                        size = 46.dp,
+                        highlightBorder = false
                     )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = team.name,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.Black,
+                                fontStyle = FontStyle.Italic
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = team.code,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = HyperTheme.colors.supportingText
+                            )
+                            Text("•", style = MaterialTheme.typography.labelSmall, color = HyperTheme.colors.subtleDivider)
+                            Text(
+                                text = "@${team.leaderUsername}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = HyperTheme.colors.mutedText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    TeamMemberCountPill(team.memberCount)
+                }
+
+                if (team.description.isNotBlank()) {
                     Text(
-                        text = "Leader @${team.leaderUsername}",
+                        text = team.description,
                         style = MaterialTheme.typography.bodySmall,
                         color = HyperTheme.colors.mutedText,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                TeamMemberCountPill(team.memberCount)
+
+                if (team.requiresApproval) {
+                    MicroTagBadge(
+                        text = "LEADER APPROVAL",
+                        inverted = false,
+                        textColor = HyperTheme.colors.supportingText,
+                        bgColor = HyperTheme.colors.deepSurface
+                    )
+                }
             }
 
+            HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.elevatedSurface)
+
+            // Recessed dual-CTA footer
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(HyperTheme.colors.deepSurface.copy(alpha = 0.75f))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .clickable(role = Role.Button, onClick = onViewClick),
+                    contentAlignment = Alignment.Center
                 ) {
-                    HyperBadge(
-                        text = team.code,
-                        backgroundColor = MaterialTheme.colorScheme.surfaceVariant,
-                        contentColor = MaterialTheme.colorScheme.onSurface
-                    )
-                    if (team.requiresApproval) {
-                        HyperBadge(
-                            text = "APPROVAL",
-                            backgroundColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(HyperTheme.colors.elevatedSurface),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "VIEW",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Black,
+                                letterSpacing = 0.8.sp
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
                 }
 
-                if (team.requiresApproval && ctaEnabled) {
-                    HyperSecondaryButton(
-                        text = ctaLabel,
-                        height = 38.dp,
-                        onClick = onActionClick,
-                        testTag = "join_team_btn_${team.id}"
-                    )
-                } else {
-                    HyperPrimaryButton(
-                        text = ctaLabel,
-                        enabled = ctaEnabled,
-                        height = 38.dp,
-                        onClick = onActionClick,
-                        testTag = "join_team_btn_${team.id}"
-                    )
+                Box(
+                    modifier = Modifier
+                        .weight(1.3f)
+                        .height(48.dp)
+                        .clickable(
+                            enabled = ctaEnabled,
+                            role = Role.Button,
+                            onClick = onActionClick
+                        )
+                        .testTag("join_team_btn_${team.id}"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (ctaEnabled) MaterialTheme.colorScheme.primary else HyperTheme.colors.elevatedSurface),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = ctaLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Black,
+                                letterSpacing = 0.8.sp
+                            ),
+                            color = if (ctaEnabled) MaterialTheme.colorScheme.onPrimary else HyperTheme.colors.mutedText
+                        )
+                    }
                 }
             }
         }

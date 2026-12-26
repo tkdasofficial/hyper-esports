@@ -14,11 +14,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PersonRemove
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -49,36 +50,37 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.MAX_TEAM_MEMBERS
 import com.example.data.model.ManagedTeamMember
 import com.example.data.model.TeamOperationResult
 import com.example.data.model.TeamRole
-import com.example.ui.components.HyperBadge
+import com.example.ui.components.ChamferedFrameSurface
 import com.example.ui.components.HyperCircleIconButton
 import com.example.ui.components.HyperConfirmDialog
 import com.example.ui.components.HyperEmptyState
+import com.example.ui.components.HyperGroupedCard
 import com.example.ui.components.HyperPrimaryButton
 import com.example.ui.components.HyperSecondaryButton
 import com.example.ui.components.HyperTopBar
 import com.example.ui.components.MemberInitialAvatar
+import com.example.ui.components.MicroTagBadge
 import com.example.ui.components.TeamCodePill
 import com.example.ui.components.TeamLogoAvatar
 import com.example.ui.components.TeamMemberCountPill
 import com.example.ui.components.TeamRoleBadge
 import com.example.ui.components.TeamVisibilityPill
-import com.example.ui.theme.CrimsonRed
 import com.example.ui.theme.HyperTheme
 import com.example.ui.viewmodel.HyperUiState
 import kotlinx.coroutines.launch
 
 /**
- * My Team Dashboard screen.
- * Displays team header, copyable Team Code, member count (X/5), leader controls,
- * roster list with leader-only Make Team Leader & Remove Member overflow menu, and Leave Team.
+ * My Team Dashboard matching the web blueprint reference:
+ * beveled squad header card, pending join requests grouped card (leader),
+ * grouped roster list (`60.dp` rows), and leader/member action footer.
  */
 @Composable
 fun MyTeamDashboardScreen(
@@ -122,7 +124,7 @@ fun MyTeamDashboardScreen(
                             icon = Icons.Filled.Settings,
                             contentDescription = "Team Settings",
                             onClick = onOpenSettings,
-                            containerColor = MaterialTheme.colorScheme.surface,
+                            containerColor = HyperTheme.colors.cardSurface,
                             iconTint = MaterialTheme.colorScheme.onSurface,
                             testTag = "my_team_settings_button"
                         )
@@ -155,251 +157,302 @@ fun MyTeamDashboardScreen(
                         contentPadding = PaddingValues(16.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        // Team Header Card
+                        // Beveled Team Header Card
                         item {
-                            Surface(
-                                shape = RoundedCornerShape(20.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
+                            ChamferedFrameSurface {
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(18.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    TeamLogoAvatar(
-                                        logoUri = team.logoUri,
-                                        teamName = team.name,
-                                        size = 76.dp,
-                                        highlightBorder = true
-                                    )
-                                    Text(
-                                        text = team.name,
-                                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        textAlign = TextAlign.Center
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                    ) {
+                                        TeamLogoAvatar(
+                                            logoUri = team.logoUri,
+                                            teamName = team.name,
+                                            size = 64.dp,
+                                            highlightBorder = true
+                                        )
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Text(
+                                                text = team.name,
+                                                style = MaterialTheme.typography.headlineSmall.copy(
+                                                    fontWeight = FontWeight.Black,
+                                                    fontStyle = FontStyle.Italic
+                                                ),
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "Leader @${team.leaderUsername} • Est. ${team.createdAt}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = HyperTheme.colors.mutedText,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                TeamVisibilityPill(team.visibility)
+                                                TeamMemberCountPill(team.memberCount, MAX_TEAM_MEMBERS)
+                                                TeamRoleBadge(if (isLeader) TeamRole.LEADER else TeamRole.MEMBER)
+                                            }
+                                        }
+                                    }
+
                                     if (team.description.isNotBlank()) {
                                         Text(
                                             text = team.description,
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = HyperTheme.colors.mutedText,
-                                            textAlign = TextAlign.Center
+                                            color = HyperTheme.colors.mutedText
                                         )
                                     }
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        TeamVisibilityPill(team.visibility)
-                                        TeamMemberCountPill(team.memberCount, MAX_TEAM_MEMBERS)
-                                        TeamRoleBadge(if (isLeader) TeamRole.LEADER else TeamRole.MEMBER)
-                                    }
+
                                     TeamCodePill(
                                         code = team.code,
                                         onCopied = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
                                     )
-                                    Text(
-                                        text = "Leader @${team.leaderUsername} • Est. ${team.createdAt}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = HyperTheme.colors.mutedText
-                                    )
-                                }
-                            }
-                        }
 
-                        // Quick Actions Row
-                        item {
-                            if (isLeader) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    HyperPrimaryButton(
-                                        text = "Invite",
-                                        leadingIcon = Icons.Filled.PersonAdd,
-                                        enabled = !team.isFull,
-                                        height = 44.dp,
-                                        onClick = { showInviteSheet = true },
-                                        modifier = Modifier.weight(1f),
-                                        testTag = "dashboard_invite_button"
-                                    )
-                                    HyperSecondaryButton(
-                                        text = if (pendingRequests.isNotEmpty()) {
-                                            "Requests (${pendingRequests.size})"
-                                        } else {
-                                            "Requests"
-                                        },
-                                        height = 44.dp,
-                                        onClick = { showRequestsSheet = true },
-                                        modifier = Modifier.weight(1f),
-                                        testTag = "dashboard_requests_button"
-                                    )
-                                }
-                            } else {
-                                HyperSecondaryButton(
-                                    text = "Team Settings",
-                                    leadingIcon = Icons.Filled.Settings,
-                                    height = 44.dp,
-                                    onClick = onOpenSettings,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    testTag = "dashboard_member_settings_button"
-                                )
-                            }
-                        }
-
-                        // Team Members List Card
-                        item {
-                            Surface(
-                                shape = RoundedCornerShape(20.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = "Team Members",
-                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.onSurface
+                                    if (isLeader) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            HyperPrimaryButton(
+                                                text = "Invite",
+                                                leadingIcon = Icons.Filled.PersonAdd,
+                                                enabled = !team.isFull,
+                                                height = 48.dp,
+                                                onClick = { showInviteSheet = true },
+                                                modifier = Modifier.weight(1f),
+                                                testTag = "dashboard_invite_button"
+                                            )
+                                            HyperSecondaryButton(
+                                                text = if (pendingRequests.isNotEmpty()) {
+                                                    "Requests (${pendingRequests.size})"
+                                                } else {
+                                                    "Requests"
+                                                },
+                                                height = 48.dp,
+                                                onClick = { showRequestsSheet = true },
+                                                modifier = Modifier.weight(1f),
+                                                testTag = "dashboard_requests_button"
+                                            )
+                                        }
+                                    } else {
+                                        HyperSecondaryButton(
+                                            text = "Team Settings",
+                                            leadingIcon = Icons.Filled.Settings,
+                                            height = 48.dp,
+                                            onClick = onOpenSettings,
+                                            modifier = Modifier.fillMaxWidth(),
+                                            testTag = "dashboard_member_settings_button"
                                         )
-                                        TeamMemberCountPill(team.memberCount, MAX_TEAM_MEMBERS)
                                     }
+                                }
+                            }
+                        }
 
-                                    sortedMembers.forEachIndexed { idx, member ->
-                                        val isSelf = member.username.equals(state.profile.username, true)
-                                        var menuExpanded by remember(member.username) { mutableStateOf(false) }
-
+                        // Pending Join Requests quick banner for leader
+                        if (isLeader && pendingRequests.isNotEmpty()) {
+                            item {
+                                HyperGroupedCard(
+                                    headerTitle = "Pending Join Requests",
+                                    headerTrailing = {
+                                        MicroTagBadge(
+                                            text = "${pendingRequests.size} NEW",
+                                            inverted = true
+                                        )
+                                    }
+                                ) {
+                                    pendingRequests.take(2).forEachIndexed { idx, req ->
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(vertical = 6.dp),
-                                            verticalAlignment = Alignment.CenterVertically
+                                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                                         ) {
-                                            MemberInitialAvatar(
-                                                label = member.displayName,
-                                                isLeader = member.role == TeamRole.LEADER,
-                                                size = 40.dp
-                                            )
-                                            Spacer(modifier = Modifier.width(10.dp))
+                                            MemberInitialAvatar(req.applicantDisplayName, isLeader = false, size = 36.dp)
                                             Column(modifier = Modifier.weight(1f)) {
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                                ) {
-                                                    Text(
-                                                        text = "@${member.username}",
-                                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                                        color = MaterialTheme.colorScheme.onSurface,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                    if (isSelf) {
-                                                        HyperBadge(
-                                                            text = "YOU",
-                                                            backgroundColor = CrimsonRed.copy(alpha = 0.16f),
-                                                            contentColor = CrimsonRed
-                                                        )
-                                                    }
-                                                }
                                                 Text(
-                                                    text = "${member.ign} • UID ${member.uid}",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = HyperTheme.colors.mutedText,
+                                                    text = req.applicantIgn,
+                                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                                    color = MaterialTheme.colorScheme.onSurface,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
+                                                Text(
+                                                    text = "@${req.applicantUsername} • UID ${req.applicantUid}",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = HyperTheme.colors.mutedText,
+                                                    maxLines = 1
+                                                )
                                             }
-                                            TeamRoleBadge(member.role)
+                                            HyperSecondaryButton(
+                                                text = "Review",
+                                                height = 40.dp,
+                                                onClick = { showRequestsSheet = true }
+                                            )
+                                        }
+                                        if (idx < pendingRequests.take(2).lastIndex) {
+                                            HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.elevatedSurface)
+                                        }
+                                    }
+                                }
+                            }
+                        }
 
-                                            // Leader-only member actions overflow menu
-                                            if (isLeader && !isSelf) {
-                                                Box {
-                                                    IconButton(
-                                                        onClick = { menuExpanded = true },
-                                                        modifier = Modifier.testTag("member_menu_${member.username}")
-                                                    ) {
-                                                        Icon(
-                                                            imageVector = Icons.Filled.MoreVert,
-                                                            contentDescription = "Manage @${member.username}",
-                                                            tint = HyperTheme.colors.mutedText
-                                                        )
-                                                    }
-                                                    DropdownMenu(
-                                                        expanded = menuExpanded,
-                                                        onDismissRequest = { menuExpanded = false },
-                                                        containerColor = MaterialTheme.colorScheme.surface
-                                                    ) {
-                                                        DropdownMenuItem(
-                                                            text = {
-                                                                Text(
-                                                                    text = "Make Team Leader",
-                                                                    style = MaterialTheme.typography.bodyMedium
-                                                                )
-                                                            },
-                                                            leadingIcon = {
-                                                                Icon(
-                                                                    imageVector = Icons.Filled.Star,
-                                                                    contentDescription = null,
-                                                                    tint = HyperTheme.colors.coralTint
-                                                                )
-                                                            },
-                                                            onClick = {
-                                                                menuExpanded = false
-                                                                memberToPromote = member
-                                                            },
-                                                            modifier = Modifier.testTag("make_leader_${member.username}")
-                                                        )
-                                                        DropdownMenuItem(
-                                                            text = {
-                                                                Text(
-                                                                    text = "Remove Member",
-                                                                    style = MaterialTheme.typography.bodyMedium,
-                                                                    color = CrimsonRed
-                                                                )
-                                                            },
-                                                            leadingIcon = {
-                                                                Icon(
-                                                                    imageVector = Icons.Filled.PersonRemove,
-                                                                    contentDescription = null,
-                                                                    tint = CrimsonRed
-                                                                )
-                                                            },
-                                                            onClick = {
-                                                                menuExpanded = false
-                                                                memberToRemove = member
-                                                            },
-                                                            modifier = Modifier.testTag("remove_member_${member.username}")
-                                                        )
-                                                    }
+                        // Team Roster Grouped Card
+                        item {
+                            HyperGroupedCard(
+                                headerTitle = "Team Roster",
+                                headerIcon = Icons.Filled.Groups,
+                                headerTrailing = {
+                                    TeamMemberCountPill(team.memberCount, MAX_TEAM_MEMBERS)
+                                }
+                            ) {
+                                sortedMembers.forEachIndexed { idx, member ->
+                                    val isSelf = member.username.equals(state.profile.username, true)
+                                    var menuExpanded by remember(member.username) { mutableStateOf(false) }
+
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(60.dp)
+                                            .padding(horizontal = 14.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        MemberInitialAvatar(
+                                            label = member.displayName,
+                                            isLeader = member.role == TeamRole.LEADER,
+                                            size = 38.dp
+                                        )
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = member.ign,
+                                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                if (member.role == TeamRole.LEADER) {
+                                                    Icon(
+                                                        imageVector = Icons.Filled.Shield,
+                                                        contentDescription = "Team leader",
+                                                        tint = MaterialTheme.colorScheme.onSurface,
+                                                        modifier = Modifier.size(13.dp)
+                                                    )
+                                                }
+                                                if (isSelf) {
+                                                    MicroTagBadge(text = "YOU", inverted = true)
+                                                }
+                                            }
+                                            Text(
+                                                text = "@${member.username} • UID ${member.uid}",
+                                                style = MaterialTheme.typography.bodySmall.copy(
+                                                    fontFeatureSettings = "tnum"
+                                                ),
+                                                color = HyperTheme.colors.mutedText,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        TeamRoleBadge(member.role)
+
+                                        if (isLeader && !isSelf) {
+                                            Box {
+                                                IconButton(
+                                                    onClick = { menuExpanded = true },
+                                                    modifier = Modifier.testTag("member_menu_${member.username}")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Filled.MoreVert,
+                                                        contentDescription = "Manage @${member.username}",
+                                                        tint = HyperTheme.colors.mutedText
+                                                    )
+                                                }
+                                                DropdownMenu(
+                                                    expanded = menuExpanded,
+                                                    onDismissRequest = { menuExpanded = false },
+                                                    containerColor = HyperTheme.colors.cardSurface
+                                                ) {
+                                                    DropdownMenuItem(
+                                                        text = {
+                                                            Text(
+                                                                text = "Make Team Leader",
+                                                                style = MaterialTheme.typography.bodyMedium,
+                                                                color = MaterialTheme.colorScheme.onSurface
+                                                            )
+                                                        },
+                                                        leadingIcon = {
+                                                            Icon(
+                                                                imageVector = Icons.Filled.Star,
+                                                                contentDescription = null,
+                                                                tint = HyperTheme.colors.supportingText
+                                                            )
+                                                        },
+                                                        onClick = {
+                                                            menuExpanded = false
+                                                            memberToPromote = member
+                                                        },
+                                                        modifier = Modifier.testTag("make_leader_${member.username}")
+                                                    )
+                                                    DropdownMenuItem(
+                                                        text = {
+                                                            Text(
+                                                                text = "Remove Member",
+                                                                style = MaterialTheme.typography.bodyMedium,
+                                                                color = HyperTheme.colors.supportingText
+                                                            )
+                                                        },
+                                                        leadingIcon = {
+                                                            Icon(
+                                                                imageVector = Icons.Filled.PersonRemove,
+                                                                contentDescription = null,
+                                                                tint = HyperTheme.colors.supportingText
+                                                            )
+                                                        },
+                                                        onClick = {
+                                                            menuExpanded = false
+                                                            memberToRemove = member
+                                                        },
+                                                        modifier = Modifier.testTag("remove_member_${member.username}")
+                                                    )
                                                 }
                                             }
                                         }
-
-                                        if (idx < sortedMembers.lastIndex) {
-                                            HorizontalDivider(
-                                                thickness = 0.5.dp,
-                                                color = HyperTheme.colors.subtleDivider
-                                            )
-                                        }
                                     }
 
-                                    if (team.availableSlots > 0) {
+                                    if (idx < sortedMembers.lastIndex) {
+                                        HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.elevatedSurface)
+                                    }
+                                }
+
+                                if (team.availableSlots > 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(HyperTheme.colors.deepSurface.copy(alpha = 0.7f))
+                                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                                    ) {
                                         Text(
                                             text = "${team.availableSlots} open slot${if (team.availableSlots == 1) "" else "s"} remaining.",
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = HyperTheme.colors.mutedText,
-                                            modifier = Modifier.padding(top = 4.dp)
+                                            color = HyperTheme.colors.mutedText
                                         )
                                     }
                                 }
@@ -410,13 +463,14 @@ fun MyTeamDashboardScreen(
                         item {
                             if (isLeader) {
                                 Surface(
-                                    shape = RoundedCornerShape(18.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = HyperTheme.colors.cardSurface,
+                                    border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Text(
                                         text = if (team.memberCount > 1) {
-                                            "As Team Leader, transfer leadership to another member before leaving, or manage team dissolution in Team Settings."
+                                            "As Team Leader, transfer leadership to another member before leaving, or manage squad dissolution in Team Settings."
                                         } else {
                                             "You are the sole member and Leader. Use Team Settings to disband the team if you wish to leave."
                                         },
@@ -428,9 +482,9 @@ fun MyTeamDashboardScreen(
                             } else {
                                 OutlinedButton(
                                     onClick = { showLeaveDialog = true },
-                                    shape = CircleShape,
-                                    border = BorderStroke(1.dp, CrimsonRed.copy(alpha = 0.6f)),
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = CrimsonRed),
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(48.dp)
@@ -438,10 +492,14 @@ fun MyTeamDashboardScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Filled.Logout,
-                                        contentDescription = null
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Leave Team", style = MaterialTheme.typography.labelLarge)
+                                    Text(
+                                        text = "LEAVE TEAM",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black)
+                                    )
                                 }
                             }
                             Spacer(modifier = Modifier.height(12.dp))
@@ -471,7 +529,6 @@ fun MyTeamDashboardScreen(
                     )
                 }
 
-                // Confirmation Dialogs
                 memberToPromote?.let { target ->
                     HyperConfirmDialog(
                         title = "Transfer Leadership?",

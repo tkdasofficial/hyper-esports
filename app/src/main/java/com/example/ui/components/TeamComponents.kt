@@ -20,9 +20,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.Icon
@@ -39,22 +39,22 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.model.MAX_TEAM_LOGO_BYTES
 import com.example.data.model.MAX_TEAM_MEMBERS
 import com.example.data.model.TeamRole
 import com.example.data.model.TeamVisibility
-import com.example.ui.theme.CrimsonRed
 import com.example.ui.theme.HyperTheme
-import com.example.ui.theme.IceWhite
 
 /**
- * Circular team avatar displaying an uploaded logo URI via Coil,
- * or the official Hyper eSports team icon fallback when unavailable.
+ * Blueprint rounded-square team avatar displaying an uploaded logo URI via Coil,
+ * or a crisp high-contrast monogram fallback when unavailable.
  */
 @Composable
 fun TeamLogoAvatar(
@@ -64,45 +64,42 @@ fun TeamLogoAvatar(
     highlightBorder: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val borderColor = if (highlightBorder) {
-        CrimsonRed.copy(alpha = 0.6f)
-    } else {
-        HyperTheme.colors.subtleDivider
-    }
+    val cornerRadius = (size * 0.24f).coerceIn(8.dp, 16.dp)
+    val shape = RoundedCornerShape(cornerRadius)
+    val borderColor = if (highlightBorder) MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+    else HyperTheme.colors.subtleDivider
 
-    Box(
-        modifier = modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(
-                if (logoUri.isNullOrBlank()) MaterialTheme.colorScheme.primaryContainer
-                else MaterialTheme.colorScheme.surfaceVariant
-            )
-            .border(1.dp, borderColor, CircleShape),
-        contentAlignment = Alignment.Center
-    ) {
-        if (!logoUri.isNullOrBlank()) {
+    if (logoUri.isNullOrBlank()) {
+        MonogramAvatarTile(
+            label = teamName.ifBlank { "SQ" },
+            size = size,
+            inverted = highlightBorder,
+            cornerRadius = cornerRadius,
+            modifier = modifier
+        )
+    } else {
+        Box(
+            modifier = modifier
+                .size(size)
+                .clip(shape)
+                .background(HyperTheme.colors.deepSurface)
+                .border(1.dp, borderColor, shape),
+            contentAlignment = Alignment.Center
+        ) {
             AsyncImage(
                 model = Uri.parse(logoUri),
                 contentDescription = "$teamName logo",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .clip(CircleShape)
-            )
-        } else {
-            Icon(
-                imageVector = Icons.Filled.Groups,
-                contentDescription = "$teamName icon",
-                tint = CrimsonRed,
-                modifier = Modifier.size(size * 0.54f)
+                    .clip(shape)
             )
         }
     }
 }
 
 /**
- * Capsule Team Code badge with independent Copy button.
+ * Blueprint rounded-rectangle Team Code badge with independent >= 48.dp Copy touch target.
  */
 @Composable
 fun TeamCodePill(
@@ -115,43 +112,39 @@ fun TeamCodePill(
     val clipboard = LocalClipboardManager.current
 
     Surface(
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.background,
+        shape = RoundedCornerShape(8.dp),
+        color = HyperTheme.colors.deepSurface,
         border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
-        modifier = modifier.height(40.dp)
+        modifier = modifier
+            .height(48.dp)
+            .clickable(role = Role.Button) {
+                clipboard.setText(AnnotatedString(code))
+                onCopied("Team Code copied: $code")
+            }
+            .testTag(testTag)
     ) {
         Row(
-            modifier = Modifier.padding(start = 14.dp, end = 2.dp),
-            verticalAlignment = Alignment.CenterVertically
+            modifier = Modifier.padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = code,
+                text = code.uppercase(),
                 style = MaterialTheme.typography.labelLarge.copy(
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.Black,
+                    fontStyle = FontStyle.Italic,
+                    letterSpacing = 0.8.sp,
                     fontFeatureSettings = "tnum"
                 ),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1
             )
-            Spacer(modifier = Modifier.width(2.dp))
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .clickable(role = Role.Button) {
-                        clipboard.setText(AnnotatedString(code))
-                        onCopied("Team Code copied: $code")
-                    }
-                    .testTag(testTag),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.ContentCopy,
-                    contentDescription = "Copy team code",
-                    tint = HyperTheme.colors.coralTint,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
+            Icon(
+                imageVector = Icons.Filled.ContentCopy,
+                contentDescription = "Copy team code",
+                tint = HyperTheme.colors.mutedText,
+                modifier = Modifier.size(14.dp)
+            )
         }
     }
 }
@@ -159,19 +152,22 @@ fun TeamCodePill(
 @Composable
 fun TeamRoleBadge(role: TeamRole) {
     val isLeader = role == TeamRole.LEADER
-    HyperBadge(
-        text = role.label.uppercase(),
-        backgroundColor = if (isLeader) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-        contentColor = if (isLeader) MaterialTheme.colorScheme.onPrimaryContainer else HyperTheme.colors.mutedText
+    MicroTagBadge(
+        text = role.label,
+        inverted = isLeader,
+        textColor = if (isLeader) MaterialTheme.colorScheme.onPrimary else HyperTheme.colors.mutedText,
+        bgColor = if (isLeader) MaterialTheme.colorScheme.primary else HyperTheme.colors.elevatedSurface
     )
 }
 
 @Composable
 fun TeamVisibilityPill(visibility: TeamVisibility) {
-    HyperBadge(
-        text = visibility.label.uppercase(),
-        backgroundColor = MaterialTheme.colorScheme.surfaceVariant,
-        contentColor = if (visibility == TeamVisibility.PRIVATE) HyperTheme.colors.coralTint else MaterialTheme.colorScheme.onSurface
+    MicroTagBadge(
+        text = visibility.label,
+        inverted = false,
+        textColor = if (visibility == TeamVisibility.PRIVATE) MaterialTheme.colorScheme.onSurface
+        else HyperTheme.colors.supportingText,
+        bgColor = HyperTheme.colors.deepSurface
     )
 }
 
@@ -181,10 +177,11 @@ fun TeamMemberCountPill(
     maxMembers: Int = MAX_TEAM_MEMBERS
 ) {
     val isFull = memberCount >= maxMembers
-    HyperBadge(
+    MicroTagBadge(
         text = "$memberCount/$maxMembers",
-        backgroundColor = if (isFull) CrimsonRed.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant,
-        contentColor = if (isFull) CrimsonRed else MaterialTheme.colorScheme.onSurface
+        inverted = isFull,
+        textColor = if (isFull) MaterialTheme.colorScheme.onPrimary else HyperTheme.colors.supportingText,
+        bgColor = if (isFull) MaterialTheme.colorScheme.primary else HyperTheme.colors.elevatedSurface
     )
 }
 
@@ -233,8 +230,8 @@ fun TeamLogoPickerSection(
     ) {
         TeamLogoAvatar(
             logoUri = logoUri,
-            teamName = teamName.ifBlank { "Team" },
-            size = 84.dp,
+            teamName = teamName.ifBlank { "SQ" },
+            size = 80.dp,
             highlightBorder = true
         )
 
@@ -245,7 +242,7 @@ fun TeamLogoPickerSection(
             HyperSecondaryButton(
                 text = if (logoUri.isNullOrBlank()) "Upload Logo" else "Change Logo",
                 leadingIcon = Icons.Filled.PhotoLibrary,
-                height = 40.dp,
+                height = 48.dp,
                 onClick = {
                     pickerLauncher.launch(
                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -261,9 +258,8 @@ fun TeamLogoPickerSection(
                         onValidationError(null)
                         onLogoSelected(null)
                     },
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    iconTint = CrimsonRed,
-                    circleSize = 40.dp,
+                    containerColor = HyperTheme.colors.elevatedSurface,
+                    iconTint = MaterialTheme.colorScheme.onSurface,
                     testTag = "team_logo_remove_button"
                 )
             }
@@ -273,7 +269,7 @@ fun TeamLogoPickerSection(
             Text(
                 text = errorMessage,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error
+                color = MaterialTheme.colorScheme.onSurface
             )
         } else {
             Text(
@@ -293,17 +289,35 @@ fun MemberInitialAvatar(
     isLeader: Boolean,
     size: Dp = 40.dp
 ) {
+    val initials = label.trim()
+        .split(Regex("\\s+"))
+        .filter { it.isNotEmpty() }
+        .let { words ->
+            if (words.size >= 2) "${words[0].first()}${words[1].first()}"
+            else label.trim().take(2)
+        }
+        .uppercase()
+        .ifEmpty { "PL" }
+
     Box(
         modifier = Modifier
             .size(size)
             .clip(CircleShape)
-            .background(if (isLeader) CrimsonRed else MaterialTheme.colorScheme.surfaceVariant),
+            .background(if (isLeader) MaterialTheme.colorScheme.primary else HyperTheme.colors.deepSurface)
+            .border(
+                1.dp,
+                if (isLeader) MaterialTheme.colorScheme.primary else HyperTheme.colors.subtleDivider,
+                CircleShape
+            ),
         contentAlignment = Alignment.Center
     ) {
         Text(
-            text = label.take(2).uppercase(),
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-            color = if (isLeader) IceWhite else MaterialTheme.colorScheme.onSurface
+            text = initials,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = FontWeight.Black,
+                fontStyle = FontStyle.Italic
+            ),
+            color = if (isLeader) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
         )
     }
 }

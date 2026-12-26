@@ -8,7 +8,7 @@ import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
 import androidx.credentials.exceptions.NoCredentialException
-import com.example.BuildConfig
+import com.example.data.supabase.config.SupabaseConfig
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
@@ -27,7 +27,7 @@ object NativeGoogleSignInHelper {
 
     suspend fun requestIdToken(
         activity: Activity,
-        webClientId: String = BuildConfig.GOOGLE_WEB_CLIENT_ID
+        webClientId: String = SupabaseConfig.GOOGLE_WEB_CLIENT_ID
     ): AuthResult<NativeGoogleCredential> {
         if (webClientId.isBlank()) {
             return AuthResult.Failure(

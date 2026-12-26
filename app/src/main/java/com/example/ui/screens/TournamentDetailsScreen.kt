@@ -2,15 +2,18 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,8 +30,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ConfirmationNumber
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material3.AlertDialog
@@ -42,6 +47,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,20 +57,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import androidx.compose.runtime.LaunchedEffect
-import com.example.data.model.TournamentParticipantSlot
 import com.example.data.model.GameMode
 import com.example.data.model.MatchType
 import com.example.data.model.PlayerProfile
@@ -72,56 +77,60 @@ import com.example.data.model.RegistrationResult
 import com.example.data.model.SpecialFormat
 import com.example.data.model.Tournament
 import com.example.data.model.TournamentDetailsTab
-import com.example.data.model.TournamentMatch
+import com.example.data.model.TournamentParticipantSlot
 import com.example.data.model.TournamentRegistration
 import com.example.data.model.TournamentStatus
-import com.example.ui.components.HyperBadge
+import com.example.ui.components.ChamferedFrameSurface
+import com.example.ui.components.GradientHorizontalDivider
 import com.example.ui.components.HyperCircleIconButton
 import com.example.ui.components.HyperEmptyState
-import com.example.ui.components.HyperPrimaryButton
 import com.example.ui.components.HyperTopBar
-import com.example.ui.theme.CrimsonRed
+import com.example.ui.components.MicroTagBadge
+import com.example.ui.components.ParallelogramButton
+import com.example.ui.components.formatInr
 import com.example.ui.theme.HyperTheme
-import com.example.ui.theme.IceWhite
-import com.example.ui.theme.ObsidianBlack
 import kotlinx.coroutines.launch
 
 /**
- * Single canonical Tournament Details screen used across Home, Search, and My Matches.
- * Displays banner, Basic Information, slot progress, optional registered-match state
- * (room credentials with dot placeholders OR completed result), exactly three capsule tabs
- * (Prize Distribution, Players, Rules), and state-appropriate registration action.
+ * Tournament Details screen matching the web blueprint:
+ * - BackTopBar with Match ID copy pill & refresh action
+ * - Top beveled summary card (NO Join button inside card)
+ * - Optional Registered Room Credentials / Match Result card
+ * - 3-Tab Segmented Bar inside bordered Graphite container (`Prize` | `Players`/`Teams` | `Rules`)
+ * - Docked bottom action bar with Entry Fee + Parallelogram CTA (bottom nav hidden)
  */
 @Composable
 fun TournamentDetailsScreen(
     tournament: Tournament?,
     registration: TournamentRegistration?,
-    profile: PlayerProfile,
+    @Suppress("UNUSED_PARAMETER") profile: PlayerProfile,
     walletBalance: Int,
     liveSyncRevision: Long = 0L,
     isRealtimeConnected: Boolean = false,
     onBack: () -> Unit,
     onRefresh: () -> Unit = {},
     onFetchSlots: suspend (Tournament) -> List<TournamentParticipantSlot>,
-    onFetchMatches: suspend (String) -> List<TournamentMatch> = { emptyList() },
     onRegister: suspend (String) -> RegistrationResult
 ) {
+    @Suppress("DEPRECATION")
+    val clipboard = LocalClipboardManager.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var resultDialog by remember { mutableStateOf<RegistrationResult?>(null) }
     var isRegistering by remember { mutableStateOf(false) }
     var selectedTab by rememberSaveable { mutableStateOf(TournamentDetailsTab.PRIZE_DISTRIBUTION) }
     var liveSlots by remember { mutableStateOf<List<TournamentParticipantSlot>>(emptyList()) }
-    var liveMatches by remember { mutableStateOf<List<TournamentMatch>>(emptyList()) }
 
     LaunchedEffect(tournament?.id, tournament?.filledSlots, liveSyncRevision) {
         if (tournament != null) {
             liveSlots = onFetchSlots(tournament)
-            liveMatches = onFetchMatches(tournament.id)
         }
     }
 
     val isRegistered = registration != null
+    val matchIdCode = remember(tournament?.id) {
+        tournament?.id?.take(8)?.uppercase().orEmpty()
+    }
 
     Box(
         modifier = Modifier
@@ -135,20 +144,51 @@ fun TournamentDetailsScreen(
                 showBack = true,
                 onBackClick = onBack,
                 rightContent = {
+                    if (tournament != null) {
+                        Row(
+                            modifier = Modifier
+                                .height(34.dp)
+                                .clip(CircleShape)
+                                .background(HyperTheme.colors.cardSurface)
+                                .border(1.dp, HyperTheme.colors.subtleDivider, CircleShape)
+                                .clickable(role = Role.Button) {
+                                    clipboard.setText(AnnotatedString(matchIdCode))
+                                    scope.launch {
+                                        snackbarHostState.currentSnackbarData?.dismiss()
+                                        snackbarHostState.showSnackbar("Match ID copied: #$matchIdCode")
+                                    }
+                                }
+                                .padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "ID",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Black,
+                                    letterSpacing = 0.6.sp
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Icon(
+                                imageVector = Icons.Filled.ContentCopy,
+                                contentDescription = "Copy Match ID",
+                                tint = HyperTheme.colors.supportingText,
+                                modifier = Modifier.size(12.dp)
+                            )
+                        }
+                    }
                     HyperCircleIconButton(
                         icon = Icons.Filled.Refresh,
                         contentDescription = if (isRealtimeConnected) "Live synced — tap to refresh" else "Refresh details",
                         onClick = {
                             onRefresh()
                             tournament?.let { t ->
-                                scope.launch {
-                                    liveSlots = onFetchSlots(t)
-                                    liveMatches = onFetchMatches(t.id)
-                                }
+                                scope.launch { liveSlots = onFetchSlots(t) }
                             }
                         },
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        iconTint = if (isRealtimeConnected) CrimsonRed else MaterialTheme.colorScheme.onSurface,
+                        containerColor = HyperTheme.colors.cardSurface,
+                        iconTint = if (isRealtimeConnected) MaterialTheme.colorScheme.onSurface else HyperTheme.colors.supportingText,
                         testTag = "details_refresh_button"
                     )
                 }
@@ -160,22 +200,24 @@ fun TournamentDetailsScreen(
                     title = "Tournament Not Found",
                     description = "This tournament could not be loaded or is no longer available.",
                     actionLabel = "Go Back",
-                    onActionClick = onBack
+                    onActionClick = onBack,
+                    modifier = Modifier.padding(16.dp)
                 )
             } else {
                 val previewPainter = if (LocalInspectionMode.current) {
                     painterResource(tournament.imageRes)
                 } else null
 
-                val slots = liveSlots
-
-                val formatTag = when {
-                    tournament.gameMode == GameMode.LW -> {
-                        if (tournament.matchType == MatchType.SOLO) "1V1" else "2V2"
+                val formatLabel = remember(tournament) {
+                    when (tournament.gameMode) {
+                        GameMode.CS -> if (tournament.specialFormat == SpecialFormat.SIX_VS_SIX) "6V6" else tournament.matchType.label.uppercase()
+                        GameMode.LW -> if (tournament.matchType == MatchType.SOLO) "1V1" else "2V2"
+                        GameMode.BR -> tournament.matchType.label.uppercase()
                     }
-                    tournament.specialFormat == SpecialFormat.SIX_VS_SIX -> "6V6"
-                    else -> null
                 }
+                val headline = "${tournament.gameMode.code} $formatLabel"
+                val fillRatio = (tournament.filledSlots.toFloat() / tournament.totalSlots.coerceAtLeast(1))
+                    .coerceIn(0f, 1f)
 
                 Box(
                     modifier = Modifier
@@ -186,380 +228,396 @@ fun TournamentDetailsScreen(
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxSize()
-                            .widthIn(max = 600.dp),
-                        contentPadding = PaddingValues(bottom = 24.dp),
+                            .widthIn(max = 900.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        // A. Banner with status, title, and core tags
-                        item(key = "banner") {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .aspectRatio(16f / 9f)
-                                    .background(ObsidianBlack)
+                        // A. Top Beveled Summary Card (no Join button inside)
+                        item(key = "summary_card") {
+                            ChamferedFrameSurface(
+                                cutSize = 14.dp,
+                                borderColor = if (tournament.status == TournamentStatus.LIVE) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f) else HyperTheme.colors.subtleDivider,
+                                containerColor = HyperTheme.colors.cardSurface
                             ) {
-                                AsyncImage(
-                                    model = tournament.imageRes,
-                                    contentDescription = tournament.title,
-                                    placeholder = previewPainter,
-                                    error = previewPainter,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(
-                                            Brush.verticalGradient(
-                                                colors = listOf(
-                                                    ObsidianBlack.copy(alpha = 0.2f),
-                                                    Color.Transparent,
-                                                    ObsidianBlack.copy(alpha = 0.92f)
-                                                )
-                                            )
-                                        )
-                                )
-                                Row(
-                                    modifier = Modifier
-                                        .align(Alignment.TopStart)
-                                        .padding(14.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    HyperBadge(
-                                        text = when (tournament.status) {
-                                            TournamentStatus.LIVE -> "ONGOING"
-                                            TournamentStatus.UPCOMING -> "UPCOMING"
-                                            TournamentStatus.COMPLETED -> "COMPLETED"
-                                            TournamentStatus.CANCELLED -> "CANCELLED"
-                                        },
-                                        backgroundColor = if (tournament.status == TournamentStatus.LIVE) {
-                                            CrimsonRed
-                                        } else {
-                                            ObsidianBlack.copy(alpha = 0.82f)
-                                        },
-                                        contentColor = IceWhite
-                                    )
-                                    if (formatTag == "6V6") {
-                                        HyperBadge(
-                                            text = "6V6 SPECIAL",
-                                            backgroundColor = ObsidianBlack.copy(alpha = 0.82f),
-                                            contentColor = IceWhite
-                                        )
-                                    }
-                                    HyperBadge(
-                                        text = tournament.gameVersionLabel.uppercase(),
-                                        backgroundColor = ObsidianBlack.copy(alpha = 0.82f),
-                                        contentColor = IceWhite
-                                    )
-                                    if (tournament.isTestData) {
-                                        HyperBadge(
-                                            text = "TEST",
-                                            backgroundColor = HyperTheme.colors.rewardGold.copy(alpha = 0.9f),
-                                            contentColor = ObsidianBlack
-                                        )
-                                    }
-                                }
-                                Column(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomStart)
-                                        .padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Text(
-                                        text = tournament.title,
-                                        style = MaterialTheme.typography.headlineSmall.copy(
-                                            fontWeight = FontWeight.Bold
-                                        ),
-                                        color = IceWhite,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                Column(modifier = Modifier.fillMaxWidth()) {
                                     Row(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        HyperBadge(
-                                            text = tournament.gameMode.code,
-                                            backgroundColor = CrimsonRed,
-                                            contentColor = IceWhite
-                                        )
-                                        HyperBadge(
-                                            text = if (tournament.gameMode == GameMode.LW && formatTag != null) {
-                                                formatTag
-                                            } else {
-                                                tournament.matchType.label.uppercase()
-                                            },
-                                            backgroundColor = IceWhite.copy(alpha = 0.18f),
-                                            contentColor = IceWhite
-                                        )
-                                        HyperBadge(
-                                            text = tournament.mapName.uppercase(),
-                                            backgroundColor = IceWhite.copy(alpha = 0.18f),
-                                            contentColor = IceWhite
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        // B. Basic Tournament Information Card
-                        item(key = "basic_info") {
-                            Surface(
-                                shape = RoundedCornerShape(20.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp)
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        MetricCell(
-                                            label = "ENTRY FEE",
-                                            value = if (tournament.entryFee == 0) "Free" else "₹${formatTournamentRupees(tournament.entryFee)}",
-                                            valueColor = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        MetricCell(
-                                            label = "PRIZE POOL",
-                                            value = "₹${formatTournamentRupees(tournament.prizePool)}",
-                                            valueColor = CrimsonRed
-                                        )
-                                        MetricCell(
-                                            label = "SLOTS",
-                                            value = "${tournament.filledSlots}/${tournament.totalSlots}",
-                                            valueColor = MaterialTheme.colorScheme.onSurface
-                                        )
-                                    }
-
-                                    LinearProgressIndicator(
-                                        progress = {
-                                            (tournament.filledSlots.toFloat() / tournament.totalSlots.coerceAtLeast(1)).coerceIn(0f, 1f)
-                                        },
-                                        color = CrimsonRed,
-                                        trackColor = MaterialTheme.colorScheme.surfaceVariant,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(6.dp)
-                                            .clip(CircleShape)
-                                    )
-
-                                    Text(
-                                        text = buildString {
-                                            append("${tournament.filledSlots} / ${tournament.totalSlots} Slots Filled")
-                                            append("  •  ")
-                                            append(
-                                                if (tournament.isFull) "MATCH FULL"
-                                                else "${tournament.availableSlots} Slots Remaining"
-                                            )
-                                        },
-                                        style = MaterialTheme.typography.bodySmall.copy(
-                                            fontWeight = if (tournament.isFull) FontWeight.Bold else FontWeight.Medium,
-                                            fontFeatureSettings = "tnum"
-                                        ),
-                                        color = if (tournament.isFull) CrimsonRed else HyperTheme.colors.mutedText
-                                    )
-
-                                    HorizontalDivider(thickness = 0.75.dp, color = HyperTheme.colors.subtleDivider)
-
-                                    DetailInfoRow(
-                                        label = "Game Mode",
-                                        value = "${tournament.gameMode.code} (${tournament.gameMode.displayName})"
-                                    )
-                                    DetailInfoRow(
-                                        label = "Match Type",
-                                        value = tournament.matchType.label
-                                    )
-                                    if (tournament.gameMode == GameMode.LW && formatTag != null) {
-                                        DetailInfoRow(label = "LW Format", value = formatTag)
-                                    }
-                                    if (tournament.specialFormat != SpecialFormat.STANDARD) {
-                                        DetailInfoRow(label = "Special Format", value = tournament.specialFormat.label)
-                                    }
-                                    DetailInfoRow(label = "Match Rules", value = tournament.matchRule.label)
-                                    DetailInfoRow(
-                                        label = "Status",
-                                        value = when (tournament.status) {
-                                            TournamentStatus.LIVE -> "Ongoing"
-                                            TournamentStatus.UPCOMING -> "Upcoming"
-                                            TournamentStatus.COMPLETED -> "Completed"
-                                            TournamentStatus.CANCELLED -> "Cancelled"
-                                        }
-                                    )
-
-                                    HorizontalDivider(thickness = 0.75.dp, color = HyperTheme.colors.subtleDivider)
-
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            imageVector = Icons.Filled.CalendarToday,
-                                            contentDescription = null,
-                                            tint = CrimsonRed,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = tournament.scheduleText,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                    }
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            imageVector = Icons.Filled.Map,
-                                            contentDescription = null,
-                                            tint = CrimsonRed,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = "Map: ${tournament.mapName}",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                    }
-
-                                    if (tournament.status == TournamentStatus.UPCOMING && !isRegistered) {
-                                        Text(
-                                            text = "Wallet Balance: ₹${formatTournamentRupees(walletBalance)}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = HyperTheme.colors.mutedText
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        // Free Fire MAX Specs & Custom Room Settings
-                        item(key = "freefire_specs") {
-                            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                                FreeFireSpecsCard(tournament = tournament)
-                            }
-                        }
-
-                        // Live Match Schedule / Rounds from public.matches
-                        if (liveMatches.isNotEmpty()) {
-                            item(key = "match_schedule") {
-                                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                                    TournamentScheduleCard(matches = liveMatches)
-                                }
-                            }
-                        }
-
-                        // Registered Match State (Credentials w/ dot placeholders OR Completed Result)
-                        if (registration != null) {
-                            item(key = "registered_state") {
-                                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                                    RegisteredMatchStateCard(
-                                        tournament = tournament,
-                                        registration = registration,
-                                        onCopied = { msg ->
-                                            scope.launch {
-                                                snackbarHostState.currentSnackbarData?.dismiss()
-                                                snackbarHostState.showSnackbar(msg)
+                                            .padding(12.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        verticalAlignment = Alignment.Top
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.width(96.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .aspectRatio(1f)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(HyperTheme.colors.deepSurface)
+                                                    .border(1.dp, HyperTheme.colors.subtleDivider, RoundedCornerShape(10.dp))
+                                            ) {
+                                                AsyncImage(
+                                                    model = tournament.imageRes,
+                                                    contentDescription = tournament.title,
+                                                    placeholder = previewPainter,
+                                                    error = previewPainter,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+                                                MicroTagBadge(
+                                                    text = when (tournament.status) {
+                                                        TournamentStatus.LIVE -> "LIVE"
+                                                        TournamentStatus.UPCOMING -> "OPEN"
+                                                        TournamentStatus.COMPLETED -> "ENDED"
+                                                        TournamentStatus.CANCELLED -> "CLOSED"
+                                                    },
+                                                    inverted = tournament.status == TournamentStatus.LIVE,
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopStart)
+                                                        .padding(5.dp)
+                                                )
+                                            }
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(HyperTheme.colors.deepSurface)
+                                                    .border(1.dp, HyperTheme.colors.subtleDivider, RoundedCornerShape(6.dp))
+                                                    .padding(horizontal = 5.dp, vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.CalendarToday,
+                                                    contentDescription = null,
+                                                    tint = HyperTheme.colors.mutedText,
+                                                    modifier = Modifier.size(9.dp)
+                                                )
+                                                Text(
+                                                    text = tournament.scheduleText,
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontSize = 8.5.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        fontFeatureSettings = "tnum"
+                                                    ),
+                                                    color = HyperTheme.colors.supportingText,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
                                             }
                                         }
-                                    )
+
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                MicroTagBadge(text = tournament.gameMode.code, inverted = true)
+                                                MicroTagBadge(text = formatLabel, textColor = MaterialTheme.colorScheme.onSurface)
+                                                MicroTagBadge(text = tournament.mapName, textColor = HyperTheme.colors.supportingText)
+                                            }
+
+                                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                                Text(
+                                                    text = headline,
+                                                    style = MaterialTheme.typography.titleLarge.copy(
+                                                        fontWeight = FontWeight.Black,
+                                                        fontStyle = FontStyle.Italic,
+                                                        fontSize = 20.sp
+                                                    ),
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = tournament.title,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = HyperTheme.colors.mutedText,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+
+                                            GradientHorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(IntrinsicSize.Min),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = "PRIZE POOL",
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontSize = 8.5.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            letterSpacing = 0.9.sp
+                                                        ),
+                                                        color = HyperTheme.colors.mutedText
+                                                    )
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Filled.EmojiEvents,
+                                                            contentDescription = null,
+                                                            tint = MaterialTheme.colorScheme.onSurface,
+                                                            modifier = Modifier.size(14.dp)
+                                                        )
+                                                        Text(
+                                                            text = formatInr(tournament.prizePool),
+                                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                                fontWeight = FontWeight.Black,
+                                                                fontStyle = FontStyle.Italic,
+                                                                fontFeatureSettings = "tnum"
+                                                            ),
+                                                            color = MaterialTheme.colorScheme.onSurface
+                                                        )
+                                                    }
+                                                }
+                                                Box(
+                                                    modifier = Modifier
+                                                        .padding(horizontal = 10.dp)
+                                                        .fillMaxHeight()
+                                                        .width(1.dp)
+                                                        .background(HyperTheme.colors.subtleDivider)
+                                                )
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = "ENTRY FEE",
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontSize = 8.5.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            letterSpacing = 0.9.sp
+                                                        ),
+                                                        color = HyperTheme.colors.mutedText
+                                                    )
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Filled.ConfirmationNumber,
+                                                            contentDescription = null,
+                                                            tint = HyperTheme.colors.supportingText,
+                                                            modifier = Modifier.size(14.dp)
+                                                        )
+                                                        Text(
+                                                            text = if (tournament.entryFee == 0) "FREE" else formatInr(tournament.entryFee),
+                                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                                fontWeight = FontWeight.Black,
+                                                                fontStyle = FontStyle.Italic,
+                                                                fontFeatureSettings = "tnum"
+                                                            ),
+                                                            color = MaterialTheme.colorScheme.onSurface
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Recessed Slot Progress Strip
+                                    HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.subtleDivider)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(HyperTheme.colors.deepSurface.copy(alpha = 0.85f))
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        LinearProgressIndicator(
+                                            progress = { fillRatio },
+                                            color = if (tournament.isFull) HyperTheme.colors.mutedText else MaterialTheme.colorScheme.primary,
+                                            trackColor = HyperTheme.colors.elevatedSurface,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(5.dp)
+                                                .clip(CircleShape)
+                                        )
+                                        Text(
+                                            text = "${tournament.filledSlots}/${tournament.totalSlots}",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.Black,
+                                                fontStyle = FontStyle.Italic,
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = "•",
+                                            color = HyperTheme.colors.subtleDivider
+                                        )
+                                        Text(
+                                            text = if (tournament.isFull) "FULL" else "${tournament.availableSlots} left",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            color = HyperTheme.colors.supportingText
+                                        )
+                                    }
                                 }
                             }
                         }
 
-                        // C. Exactly three capsule filter tabs: Prize Distribution | Players | Rules
+                        // B. Registered Match Credentials or Results
+                        if (registration != null) {
+                            item(key = "registered_state") {
+                                RegisteredMatchStateCard(
+                                    tournament = tournament,
+                                    registration = registration,
+                                    onCopied = { msg ->
+                                        scope.launch {
+                                            snackbarHostState.currentSnackbarData?.dismiss()
+                                            snackbarHostState.showSnackbar(msg)
+                                        }
+                                    }
+                                )
+                            }
+                        }
+
+                        // C. 3-Tab Segmented Bar inside bordered Graphite container
                         item(key = "details_tabs") {
-                            DetailsTabRow(
+                            DetailsSegmentedTabBar(
                                 selectedTab = selectedTab,
-                                onSelectTab = { selectedTab = it },
-                                modifier = Modifier.padding(horizontal = 16.dp)
+                                matchType = tournament.matchType,
+                                onSelectTab = { selectedTab = it }
                             )
                         }
 
-                        // D. Dynamic Tab Content
+                        // D. Tab Content
                         when (selectedTab) {
                             TournamentDetailsTab.PRIZE_DISTRIBUTION -> {
                                 item(key = "tab_prizes") {
-                                    Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                                        PrizeDistributionTabCard(tournament = tournament)
-                                    }
+                                    PrizeDistributionTabCard(tournament = tournament)
                                 }
                             }
 
                             TournamentDetailsTab.PLAYERS -> {
-                                if (slots.isEmpty()) {
+                                val isSquadMatch = tournament.matchType == MatchType.SQUAD
+                                if (liveSlots.isEmpty()) {
                                     item(key = "tab_players_empty") {
                                         HyperEmptyState(
                                             icon = Icons.Outlined.SportsEsports,
-                                            title = "No Slots Configured",
-                                            description = "Player slots have not been configured for this tournament."
+                                            title = if (isSquadMatch) "No Teams Yet" else "No Players Yet",
+                                            description = if (isSquadMatch) {
+                                                "Squad slots have not been configured for this tournament."
+                                            } else {
+                                                "Player slots have not been configured for this tournament."
+                                            }
                                         )
                                     }
                                 } else {
                                     items(
-                                        items = slots,
+                                        items = liveSlots,
                                         key = { "slot_${tournament.id}_${it.slotNumber}" }
                                     ) { slot ->
-                                        Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                                            PlayerSlotRowCard(slot = slot)
-                                        }
+                                        PlayerSlotRowCard(
+                                            slot = slot,
+                                            showTeamView = isSquadMatch
+                                        )
                                     }
                                 }
                             }
 
                             TournamentDetailsTab.RULES -> {
                                 item(key = "tab_rules") {
-                                    Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                                        RulesTabCard(rules = tournament.rules)
-                                    }
+                                    RulesTabCard(tournament = tournament)
                                 }
                             }
                         }
+
+                        item { Spacer(modifier = Modifier.height(8.dp)) }
                     }
                 }
 
-                // Bottom Action Bar: active Join ONLY when Upcoming, not registered, and not full.
-                // Never show an active Join button for Completed or Ongoing tournaments.
+                // Docked Bottom Action Bar (Upcoming matches)
                 if (tournament.status == TournamentStatus.UPCOMING) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.background,
-                        modifier = Modifier.fillMaxWidth()
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(HyperTheme.colors.deepSurface.copy(alpha = 0.96f))
                     ) {
-                        Column {
-                            HorizontalDivider(thickness = 0.75.dp, color = HyperTheme.colors.subtleDivider)
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                val ctaLabel = when {
-                                    isRegistered -> "Already Registered"
-                                    tournament.isFull -> "Match Full"
-                                    isRegistering -> "Registering..."
-                                    else -> "Register • ₹${formatTournamentRupees(tournament.entryFee)}"
-                                }
-                                HyperPrimaryButton(
-                                    text = ctaLabel,
-                                    enabled = !isRegistered && !tournament.isFull && !isRegistering,
-                                    onClick = {
-                                        isRegistering = true
-                                        scope.launch {
-                                            val res = onRegister(tournament.id)
-                                            resultDialog = res
-                                            if (res is RegistrationResult.Success) {
-                                                liveSlots = onFetchSlots(tournament)
-                                            }
-                                            isRegistering = false
-                                        }
-                                    },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .widthIn(max = 600.dp),
-                                    testTag = "tournament_register_button"
+                        HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.subtleDivider)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .widthIn(max = 900.dp)
+                                .align(Alignment.CenterHorizontally)
+                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text(
+                                    text = "ENTRY FEE",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 8.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 1.sp
+                                    ),
+                                    color = HyperTheme.colors.mutedText
                                 )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = if (tournament.entryFee == 0) "FREE" else formatInr(tournament.entryFee),
+                                        style = MaterialTheme.typography.titleLarge.copy(
+                                            fontWeight = FontWeight.Black,
+                                            fontStyle = FontStyle.Italic,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = if (isRegistered) "Registered" else "${tournament.availableSlots} left • Bal ${formatInr(walletBalance)}",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 10.sp,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        color = HyperTheme.colors.mutedText,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
+
+                            val ctaText = when {
+                                isRegistered -> "JOINED"
+                                tournament.isFull -> "FULL"
+                                isRegistering -> "JOINING..."
+                                else -> "JOIN NOW"
+                            }
+                            ParallelogramButton(
+                                text = ctaText,
+                                enabled = !isRegistered && !tournament.isFull && !isRegistering,
+                                visualHeight = 38.dp,
+                                slant = 10.dp,
+                                onClick = {
+                                    isRegistering = true
+                                    scope.launch {
+                                        val res = onRegister(tournament.id)
+                                        resultDialog = res
+                                        if (res is RegistrationResult.Success) {
+                                            liveSlots = onFetchSlots(tournament)
+                                        }
+                                        isRegistering = false
+                                    }
+                                },
+                                testTag = "tournament_register_button"
+                            )
                         }
                     }
                 }
@@ -578,20 +636,24 @@ fun TournamentDetailsScreen(
         val isSuccess = res is RegistrationResult.Success
         AlertDialog(
             onDismissRequest = { resultDialog = null },
-            shape = RoundedCornerShape(22.dp),
-            containerColor = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(16.dp),
+            containerColor = HyperTheme.colors.cardSurface,
             icon = {
                 Icon(
                     imageVector = if (isSuccess) Icons.Filled.CheckCircle else Icons.Filled.ErrorOutline,
                     contentDescription = null,
-                    tint = CrimsonRed,
-                    modifier = Modifier.size(30.dp)
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(28.dp)
                 )
             },
             title = {
                 Text(
-                    text = if (isSuccess) "Registration Confirmed" else "Registration Failed",
-                    style = MaterialTheme.typography.headlineSmall
+                    text = if (isSuccess) "REGISTRATION CONFIRMED" else "REGISTRATION FAILED",
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Black,
+                        fontStyle = FontStyle.Italic
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             },
             text = {
@@ -601,7 +663,7 @@ fun TournamentDetailsScreen(
                             val r = res.registration
                             append("Your slot has been confirmed in My Matches.")
                             r.slotNumber?.let { append("\nSlot: #${it.toString().padStart(2, '0')}") }
-                            append("\nFee Paid: ${if (r.entryFeePaid <= 0) "Free (₹0)" else "₹${formatTournamentRupees(r.entryFeePaid)}"}")
+                            append("\nFee Paid: ${if (r.entryFeePaid <= 0) "Free (₹0)" else formatInr(r.entryFeePaid)}")
                             r.transactionReference?.let { append("\nTX Ref: $it") }
                             r.playerIgn?.let { append("\nIGN: $it") }
                             r.teamName?.let { append("\nTeam: $it") }
@@ -609,12 +671,16 @@ fun TournamentDetailsScreen(
                         is RegistrationResult.Failure -> res.reason
                     },
                     style = MaterialTheme.typography.bodyMedium,
-                    color = HyperTheme.colors.mutedText
+                    color = HyperTheme.colors.supportingText
                 )
             },
             confirmButton = {
-                TextButton(onClick = { resultDialog = null }, shape = CircleShape) {
-                    Text("OK", color = CrimsonRed, style = MaterialTheme.typography.labelLarge)
+                TextButton(onClick = { resultDialog = null }, shape = RoundedCornerShape(8.dp)) {
+                    Text(
+                        "OK",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black)
+                    )
                 }
             }
         )
@@ -622,91 +688,49 @@ fun TournamentDetailsScreen(
 }
 
 @Composable
-private fun DetailsTabRow(
+private fun DetailsSegmentedTabBar(
     selectedTab: TournamentDetailsTab,
-    onSelectTab: (TournamentDetailsTab) -> Unit,
-    modifier: Modifier = Modifier
+    matchType: MatchType,
+    onSelectTab: (TournamentDetailsTab) -> Unit
 ) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = HyperTheme.colors.cardSurface,
+        border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
+        modifier = Modifier.fillMaxWidth()
     ) {
-        TournamentDetailsTab.entries.forEach { tab ->
-            val selected = selectedTab == tab
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp)
-                    .clip(CircleShape)
-                    .clickable(
-                        role = Role.Tab,
-                        onClick = { onSelectTab(tab) }
-                    )
-                    .testTag("details_tab_${tab.name.lowercase()}"),
-                contentAlignment = Alignment.Center
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = if (selected) CrimsonRed else MaterialTheme.colorScheme.surface,
-                    border = if (selected) null else BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TournamentDetailsTab.entries.forEach { tab ->
+                val selected = selectedTab == tab
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(36.dp)
+                        .weight(1f)
+                        .height(40.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (selected) MaterialTheme.colorScheme.primary else HyperTheme.colors.cardSurface)
+                        .clickable(role = Role.Tab) { onSelectTab(tab) }
+                        .testTag("details_tab_${tab.name.lowercase()}"),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(
-                        modifier = Modifier.padding(horizontal = 8.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = tab.label,
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontSize = 12.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                            ),
-                            color = if (selected) IceWhite else MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    Text(
+                        text = tab.labelFor(matchType).uppercase(),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 0.7.sp
+                        ),
+                        color = if (selected) MaterialTheme.colorScheme.onPrimary else HyperTheme.colors.mutedText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun MetricCell(label: String, value: String, valueColor: Color) {
-    Column {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = HyperTheme.colors.mutedText)
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleMedium.copy(
-                fontWeight = FontWeight.Bold,
-                fontFeatureSettings = "tnum"
-            ),
-            color = valueColor
-        )
-    }
-}
-
-@Composable
-private fun DetailInfoRow(label: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = HyperTheme.colors.mutedText
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-            color = MaterialTheme.colorScheme.onSurface
-        )
     }
 }

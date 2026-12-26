@@ -9,149 +9,154 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import com.example.data.model.AppearanceMode
 
 @Immutable
 data class HyperExtendedColors(
     val isDark: Boolean,
+    val deepSurface: Color,
+    val cardSurface: Color,
+    val elevatedSurface: Color,
     val mutedText: Color,
+    val supportingText: Color,
     val subtleDivider: Color,
     val navContainer: Color,
     val navInactiveItem: Color,
+    val navInactiveIcon: Color,
     val navActiveItem: Color,
-    val navIconOnDark: Color,
+    val navActiveIcon: Color,
     val liveBadgeBg: Color,
     val liveBadgeText: Color,
-    val coralTint: Color,
     val badgeNeutralBg: Color,
     val badgeNeutralText: Color,
-    val rewardGold: Color,
-    val rankSilver: Color,
-    val rankBronze: Color
+    val accentTint: Color,
+    val rewardHighlight: Color,
+    val rankSecond: Color,
+    val rankThird: Color
 )
 
-val LocalHyperColors = staticCompositionLocalOf {
-    HyperExtendedColors(
-        isDark = true,
-        mutedText = ObsidianTextMuted,
-        subtleDivider = ObsidianOutline,
-        navContainer = ObsidianBlack,
-        navInactiveItem = DarkGraphite,
-        navActiveItem = CrimsonRed,
-        navIconOnDark = IceWhite,
-        liveBadgeBg = CrimsonRed,
-        liveBadgeText = IceWhite,
-        coralTint = SoftCoral,
-        badgeNeutralBg = ObsidianSurfaceHigh,
-        badgeNeutralText = IceWhite,
-        rewardGold = RewardGoldDark,
-        rankSilver = RankSilverDark,
-        rankBronze = RankBronzeDark
-    )
-}
+private val DarkMonochromeExtendedColors = HyperExtendedColors(
+    isDark = true,
+    deepSurface = Obsidian,
+    cardSurface = Graphite,
+    elevatedSurface = Charcoal,
+    mutedText = SilverGrey,
+    supportingText = Platinum,
+    subtleDivider = SteelBorder,
+    navContainer = Obsidian,
+    navInactiveItem = Color.Transparent,
+    navInactiveIcon = SilverGrey,
+    navActiveItem = PureWhite,
+    navActiveIcon = PureBlack,
+    liveBadgeBg = PureWhite,
+    liveBadgeText = PureBlack,
+    badgeNeutralBg = Charcoal,
+    badgeNeutralText = Platinum,
+    accentTint = Platinum,
+    rewardHighlight = PureWhite,
+    rankSecond = Platinum,
+    rankThird = SilverGrey
+)
+
+private val LightMonochromeExtendedColors = HyperExtendedColors(
+    isDark = false,
+    deepSurface = LightObsidian,
+    cardSurface = LightSurface,
+    elevatedSurface = LightElevated,
+    mutedText = LightMutedText,
+    supportingText = LightSupportingText,
+    subtleDivider = LightBorder,
+    navContainer = LightSurface,
+    navInactiveItem = Color.Transparent,
+    navInactiveIcon = LightMutedText,
+    navActiveItem = LightInk,
+    navActiveIcon = PureWhite,
+    liveBadgeBg = LightInk,
+    liveBadgeText = PureWhite,
+    badgeNeutralBg = LightElevated,
+    badgeNeutralText = LightSupportingText,
+    accentTint = LightSupportingText,
+    rewardHighlight = LightInk,
+    rankSecond = LightSupportingText,
+    rankThird = LightMutedText
+)
+
+val LocalHyperColors = staticCompositionLocalOf { DarkMonochromeExtendedColors }
 
 private val HyperDarkColorScheme = darkColorScheme(
-    primary = CrimsonRed,
-    onPrimary = IceWhite,
-    primaryContainer = CrimsonContainerDark,
-    onPrimaryContainer = SoftCoral,
-    secondary = SoftCoral,
-    onSecondary = ObsidianBlack,
-    secondaryContainer = ObsidianSurfaceHigh,
-    onSecondaryContainer = IceWhite,
-    tertiary = SoftCoral,
-    onTertiary = ObsidianBlack,
-    background = ObsidianBlack,
-    onBackground = IceWhite,
-    surface = DarkGraphite,
-    onSurface = IceWhite,
-    surfaceVariant = ObsidianSurfaceHigh,
-    onSurfaceVariant = ObsidianTextMuted,
-    outline = ObsidianOutline,
-    outlineVariant = ObsidianOutline,
-    error = SoftCoral,
-    onError = ObsidianBlack,
-    errorContainer = CrimsonContainerDark,
-    onErrorContainer = SoftCoral,
-    surfaceContainerLowest = ObsidianBlack,
-    surfaceContainerLow = DarkGraphite,
-    surfaceContainer = DarkGraphite,
-    surfaceContainerHigh = ObsidianSurfaceHigh,
-    surfaceContainerHighest = ObsidianSurfaceHigh
+    primary = PureWhite,
+    onPrimary = PureBlack,
+    primaryContainer = Charcoal,
+    onPrimaryContainer = PureWhite,
+    secondary = Charcoal,
+    onSecondary = PureWhite,
+    secondaryContainer = Charcoal,
+    onSecondaryContainer = Platinum,
+    tertiary = Platinum,
+    onTertiary = PureBlack,
+    background = PureBlack,
+    onBackground = PureWhite,
+    surface = Graphite,
+    onSurface = PureWhite,
+    surfaceVariant = Charcoal,
+    onSurfaceVariant = SilverGrey,
+    outline = SteelBorder,
+    outlineVariant = SteelBorder,
+    error = Platinum,
+    onError = PureBlack,
+    errorContainer = Charcoal,
+    onErrorContainer = PureWhite,
+    surfaceContainerLowest = PureBlack,
+    surfaceContainerLow = Obsidian,
+    surfaceContainer = Graphite,
+    surfaceContainerHigh = Charcoal,
+    surfaceContainerHighest = Charcoal
 )
 
 private val HyperLightColorScheme = lightColorScheme(
-    primary = CrimsonRed,
-    onPrimary = IceWhite,
-    primaryContainer = CrimsonContainerLight,
-    onPrimaryContainer = CrimsonRed,
-    secondary = DarkGraphite,
-    onSecondary = IceWhite,
-    secondaryContainer = LightSurfaceMuted,
-    onSecondaryContainer = ObsidianBlack,
-    tertiary = SoftCoral,
-    onTertiary = ObsidianBlack,
-    background = LightCanvas,
-    onBackground = ObsidianBlack,
-    surface = LightSurfaceCard,
-    onSurface = ObsidianBlack,
-    surfaceVariant = LightSurfaceMuted,
-    onSurfaceVariant = LightTextMuted,
-    outline = LightOutline,
-    outlineVariant = LightOutline,
-    error = CrimsonRed,
-    onError = IceWhite,
-    errorContainer = CrimsonContainerLight,
-    onErrorContainer = CrimsonRed,
-    surfaceContainerLowest = LightSurfaceCard,
-    surfaceContainerLow = LightSurfaceCard,
-    surfaceContainer = LightSurfaceMuted,
-    surfaceContainerHigh = LightSurfaceMuted,
-    surfaceContainerHighest = LightOutline
+    primary = LightInk,
+    onPrimary = PureWhite,
+    primaryContainer = LightElevated,
+    onPrimaryContainer = LightInk,
+    secondary = LightElevated,
+    onSecondary = LightInk,
+    secondaryContainer = LightElevated,
+    onSecondaryContainer = LightSupportingText,
+    tertiary = LightSupportingText,
+    onTertiary = PureWhite,
+    background = LightBackground,
+    onBackground = LightInk,
+    surface = LightSurface,
+    onSurface = LightInk,
+    surfaceVariant = LightElevated,
+    onSurfaceVariant = LightMutedText,
+    outline = LightBorder,
+    outlineVariant = LightBorder,
+    error = LightSupportingText,
+    onError = PureWhite,
+    errorContainer = LightElevated,
+    onErrorContainer = LightInk,
+    surfaceContainerLowest = LightSurface,
+    surfaceContainerLow = LightBackground,
+    surfaceContainer = LightSurface,
+    surfaceContainerHigh = LightElevated,
+    surfaceContainerHighest = LightObsidian
 )
 
-private val DarkExtendedColors = HyperExtendedColors(
-    isDark = true,
-    mutedText = ObsidianTextMuted,
-    subtleDivider = ObsidianOutline,
-    navContainer = ObsidianBlack,
-    navInactiveItem = DarkGraphite,
-    navActiveItem = CrimsonRed,
-    navIconOnDark = IceWhite,
-    liveBadgeBg = CrimsonRed,
-    liveBadgeText = IceWhite,
-    coralTint = SoftCoral,
-    badgeNeutralBg = ObsidianSurfaceHigh,
-    badgeNeutralText = IceWhite,
-    rewardGold = RewardGoldDark,
-    rankSilver = RankSilverDark,
-    rankBronze = RankBronzeDark
-)
-
-private val LightExtendedColors = HyperExtendedColors(
-    isDark = false,
-    mutedText = LightTextMuted,
-    subtleDivider = LightOutline,
-    navContainer = LightSurfaceCard,
-    navInactiveItem = DarkGraphite,
-    navActiveItem = CrimsonRed,
-    navIconOnDark = IceWhite,
-    liveBadgeBg = CrimsonRed,
-    liveBadgeText = IceWhite,
-    coralTint = CrimsonRed,
-    badgeNeutralBg = LightSurfaceMuted,
-    badgeNeutralText = ObsidianBlack,
-    rewardGold = RewardGoldLight,
-    rankSilver = RankSilverLight,
-    rankBronze = RankBronzeLight
-)
+@Composable
+fun shouldUseDarkTheme(mode: AppearanceMode): Boolean = when (mode) {
+    AppearanceMode.SYSTEM -> isSystemInDarkTheme()
+    AppearanceMode.LIGHT -> false
+    AppearanceMode.DARK -> true
+}
 
 @Composable
 fun HyperEsportsTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit
 ) {
+    val extendedColors = if (darkTheme) DarkMonochromeExtendedColors else LightMonochromeExtendedColors
     val colorScheme = if (darkTheme) HyperDarkColorScheme else HyperLightColorScheme
-    val extendedColors = if (darkTheme) DarkExtendedColors else LightExtendedColors
 
     CompositionLocalProvider(LocalHyperColors provides extendedColors) {
         MaterialTheme(

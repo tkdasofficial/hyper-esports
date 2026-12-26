@@ -1,6 +1,6 @@
 package com.example.data.supabase
 
-import com.example.BuildConfig
+import com.example.data.supabase.config.SupabaseConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -19,13 +19,13 @@ sealed interface SupabaseResult<out T> {
 
 /**
  * Shared OkHttp REST/RPC client for Supabase PostgREST.
- * Uses only public URL and publishable key from BuildConfig plus the authenticated user's Bearer JWT.
+ * Uses only public URL and publishable key from SupabaseConfig plus the authenticated user's Bearer JWT.
  * Never embeds service_role keys or logs sensitive payloads.
  */
 class SupabaseRestClient(
     private val tokenProvider: suspend () -> String?,
-    private val baseUrl: String = BuildConfig.SUPABASE_URL.trimEnd('/'),
-    private val publishableKey: String = BuildConfig.SUPABASE_PUBLISHABLE_KEY,
+    private val baseUrl: String = SupabaseConfig.SUPABASE_URL.trimEnd('/'),
+    private val publishableKey: String = SupabaseConfig.SUPABASE_PUBLISHABLE_KEY,
     private val httpClient: OkHttpClient = defaultClient()
 ) {
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()

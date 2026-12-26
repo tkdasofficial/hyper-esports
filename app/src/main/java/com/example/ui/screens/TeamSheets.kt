@@ -1,16 +1,13 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -23,7 +20,6 @@ import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
@@ -33,37 +29,34 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
-import com.example.data.validation.TeamValidation
 import com.example.data.model.MAX_TEAM_MEMBERS
 import com.example.data.model.ManagedTeam
 import com.example.data.model.TeamInvitation
 import com.example.data.model.TeamJoinRequest
 import com.example.data.model.TeamOperationResult
 import com.example.data.model.TeamUserDirectoryEntry
-import com.example.ui.components.HyperBadge
+import com.example.data.validation.TeamValidation
 import com.example.ui.components.HyperPrimaryButton
 import com.example.ui.components.HyperSecondaryButton
 import com.example.ui.components.HyperTextField
 import com.example.ui.components.MemberInitialAvatar
+import com.example.ui.components.MicroTagBadge
 import com.example.ui.components.TeamLogoAvatar
 import com.example.ui.components.TeamMemberCountPill
 import com.example.ui.components.TeamVisibilityPill
-import com.example.ui.theme.CrimsonRed
 import com.example.ui.theme.HyperTheme
+import kotlinx.coroutines.launch
 
 /**
- * Join with Team Code sheet (#XYZ1234).
- * Validates format, locates matching team (including private teams), shows preview,
- * and requires explicit user confirmation before joining or sending a request.
+ * Join with Team Code sheet (#XYZ1234) styled to match the Obsidian Monochrome blueprint.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -85,8 +78,8 @@ fun JoinByCodeSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        containerColor = HyperTheme.colors.cardSurface,
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
     ) {
         Column(
             modifier = Modifier
@@ -96,12 +89,15 @@ fun JoinByCodeSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "Join with Team Code",
-                style = MaterialTheme.typography.headlineSmall,
+                text = "JOIN BY TEAM CODE",
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontWeight = FontWeight.Black,
+                    fontStyle = FontStyle.Italic
+                ),
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = "Enter a team code such as #APX2048 or private code #PHT9001.",
+                text = "Enter a squad code such as #APX2048 or private code #PHT9001.",
                 style = MaterialTheme.typography.bodySmall,
                 color = HyperTheme.colors.mutedText
             )
@@ -150,15 +146,15 @@ fun JoinByCodeSheet(
                 val pendingReq = hasPendingRequest(team.id)
                 val statusHint = when {
                     userHasTeam -> "You already belong to a team."
-                    team.isFull -> "Team is full (${MAX_TEAM_MEMBERS}/${MAX_TEAM_MEMBERS})."
+                    team.isFull -> "Team is full ($MAX_TEAM_MEMBERS/$MAX_TEAM_MEMBERS)."
                     pendingReq -> "You already have a pending join request."
                     team.requiresApproval -> "Approval required before joining."
                     else -> "Open slot available — confirm to join."
                 }
 
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    shape = RoundedCornerShape(12.dp),
+                    color = HyperTheme.colors.deepSurface,
                     border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -170,11 +166,14 @@ fun JoinByCodeSheet(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            TeamLogoAvatar(team.logoUri, team.name, size = 48.dp, highlightBorder = true)
+                            TeamLogoAvatar(team.logoUri, team.name, size = 46.dp, highlightBorder = true)
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = team.name,
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = FontWeight.Black,
+                                        fontStyle = FontStyle.Italic
+                                    ),
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
@@ -187,16 +186,12 @@ fun JoinByCodeSheet(
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             TeamVisibilityPill(team.visibility)
-                            HyperBadge(
-                                text = team.code,
-                                backgroundColor = MaterialTheme.colorScheme.surface,
-                                contentColor = MaterialTheme.colorScheme.onSurface
-                            )
+                            MicroTagBadge(text = team.code, bgColor = HyperTheme.colors.elevatedSurface, textColor = MaterialTheme.colorScheme.onSurface)
                         }
                         Text(
                             text = statusHint,
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (team.isFull || pendingReq || userHasTeam) HyperTheme.colors.coralTint else HyperTheme.colors.mutedText
+                            color = if (team.isFull || pendingReq || userHasTeam) HyperTheme.colors.supportingText else HyperTheme.colors.mutedText
                         )
                     }
                 }
@@ -209,7 +204,7 @@ fun JoinByCodeSheet(
                         modifier = Modifier.weight(1f)
                     )
                     HyperPrimaryButton(
-                        text = if (team.requiresApproval) "Request to Join" else "Confirm Join",
+                        text = if (team.requiresApproval) "Request Join" else "Confirm Join",
                         enabled = canAct,
                         onClick = {
                             scope.launch {
@@ -261,8 +256,8 @@ fun InviteMembersSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        containerColor = HyperTheme.colors.cardSurface,
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
     ) {
         Column(
             modifier = Modifier
@@ -278,14 +273,17 @@ fun InviteMembersSheet(
             ) {
                 Column {
                     Text(
-                        text = "Invite Members",
-                        style = MaterialTheme.typography.headlineSmall,
+                        text = "INVITE MEMBERS",
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.Black,
+                            fontStyle = FontStyle.Italic
+                        ),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         text = "${team.availableSlots} slot${if (team.availableSlots == 1) "" else "s"} remaining (${team.memberCount}/$MAX_TEAM_MEMBERS)",
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (team.isFull) CrimsonRed else HyperTheme.colors.mutedText
+                        color = if (team.isFull) HyperTheme.colors.supportingText else HyperTheme.colors.mutedText
                     )
                 }
                 TeamMemberCountPill(team.memberCount)
@@ -307,7 +305,7 @@ fun InviteMembersSheet(
                 Text(
                     text = msg,
                     style = MaterialTheme.typography.bodySmall,
-                    color = CrimsonRed
+                    color = HyperTheme.colors.supportingText
                 )
             }
 
@@ -315,7 +313,7 @@ fun InviteMembersSheet(
                 Text(
                     text = "Your team is full. Remove a member before inviting new players.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = HyperTheme.colors.coralTint
+                    color = HyperTheme.colors.supportingText
                 )
             }
 
@@ -333,15 +331,16 @@ fun InviteMembersSheet(
                         (entry.currentTeamId != null && entry.currentTeamId != team.id)
 
                     Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        shape = RoundedCornerShape(10.dp),
+                        color = HyperTheme.colors.deepSurface,
+                        border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            MemberInitialAvatar(entry.displayName, isLeader = false, size = 38.dp)
+                            MemberInitialAvatar(entry.displayName, isLeader = false, size = 36.dp)
                             Spacer(modifier = Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
@@ -360,17 +359,13 @@ fun InviteMembersSheet(
                                 )
                             }
                             when {
-                                inOtherTeam -> HyperBadge("IN TEAM")
-                                alreadyInvited -> HyperBadge(
-                                    text = "INVITED",
-                                    backgroundColor = MaterialTheme.colorScheme.primaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
+                                inOtherTeam -> MicroTagBadge("IN TEAM")
+                                alreadyInvited -> MicroTagBadge(text = "INVITED", inverted = true)
                                 else -> HyperPrimaryButton(
                                     text = "Invite",
                                     leadingIcon = Icons.Filled.PersonAdd,
                                     enabled = !team.isFull,
-                                    height = 38.dp,
+                                    height = 48.dp,
                                     onClick = {
                                         scope.launch {
                                             when (val res = onSendInvite(entry.username)) {
@@ -413,8 +408,8 @@ fun PendingInvitationsSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        containerColor = HyperTheme.colors.cardSurface,
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
     ) {
         Column(
             modifier = Modifier
@@ -424,8 +419,11 @@ fun PendingInvitationsSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "Pending Invitations",
-                style = MaterialTheme.typography.headlineSmall,
+                text = "PENDING INVITATIONS",
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontWeight = FontWeight.Black,
+                    fontStyle = FontStyle.Italic
+                ),
                 color = MaterialTheme.colorScheme.onSurface
             )
 
@@ -441,13 +439,13 @@ fun PendingInvitationsSheet(
                     Text(
                         text = "You already belong to a team. Leave your current team before accepting another invitation.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = HyperTheme.colors.coralTint
+                        color = HyperTheme.colors.supportingText
                     )
                 }
                 invitations.forEach { inv ->
                     Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        shape = RoundedCornerShape(12.dp),
+                        color = HyperTheme.colors.deepSurface,
                         border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -463,7 +461,10 @@ fun PendingInvitationsSheet(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = inv.teamName,
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontWeight = FontWeight.Black,
+                                            fontStyle = FontStyle.Italic
+                                        ),
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
@@ -478,7 +479,7 @@ fun PendingInvitationsSheet(
                                 HyperSecondaryButton(
                                     text = "Decline",
                                     leadingIcon = Icons.Filled.Close,
-                                    height = 42.dp,
+                                    height = 48.dp,
                                     onClick = {
                                         scope.launch {
                                             when (val res = onRespond(inv.id, false)) {
@@ -494,7 +495,7 @@ fun PendingInvitationsSheet(
                                     text = "Accept",
                                     leadingIcon = Icons.Filled.Check,
                                     enabled = !userHasTeam && inv.memberCount < inv.maxMembers,
-                                    height = 42.dp,
+                                    height = 48.dp,
                                     onClick = {
                                         scope.launch {
                                             when (val res = onRespond(inv.id, true)) {
@@ -533,8 +534,8 @@ fun JoinRequestsSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        containerColor = HyperTheme.colors.cardSurface,
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
     ) {
         Column(
             modifier = Modifier
@@ -549,8 +550,11 @@ fun JoinRequestsSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Join Requests",
-                    style = MaterialTheme.typography.headlineSmall,
+                    text = "JOIN REQUESTS",
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontWeight = FontWeight.Black,
+                        fontStyle = FontStyle.Italic
+                    ),
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 TeamMemberCountPill(team.memberCount)
@@ -566,15 +570,16 @@ fun JoinRequestsSheet(
             } else {
                 if (team.isFull) {
                     Text(
-                        text = "Team is full (${MAX_TEAM_MEMBERS}/${MAX_TEAM_MEMBERS}). Remove a member before accepting new players.",
+                        text = "Team is full ($MAX_TEAM_MEMBERS/$MAX_TEAM_MEMBERS). Remove a member before accepting new players.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = HyperTheme.colors.coralTint
+                        color = HyperTheme.colors.supportingText
                     )
                 }
                 requests.forEachIndexed { idx, req ->
                     Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        shape = RoundedCornerShape(12.dp),
+                        color = HyperTheme.colors.deepSurface,
+                        border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -602,7 +607,7 @@ fun JoinRequestsSheet(
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 HyperSecondaryButton(
                                     text = "Reject",
-                                    height = 40.dp,
+                                    height = 48.dp,
                                     onClick = {
                                         scope.launch {
                                             val res = onRespond(req.id, false)
@@ -619,7 +624,7 @@ fun JoinRequestsSheet(
                                 HyperPrimaryButton(
                                     text = "Accept",
                                     enabled = !team.isFull,
-                                    height = 40.dp,
+                                    height = 48.dp,
                                     onClick = {
                                         scope.launch {
                                             val res = onRespond(req.id, true)
@@ -637,7 +642,7 @@ fun JoinRequestsSheet(
                         }
                     }
                     if (idx < requests.lastIndex) {
-                        HorizontalDivider(thickness = 0.5.dp, color = HyperTheme.colors.subtleDivider)
+                        HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.elevatedSurface)
                     }
                 }
             }

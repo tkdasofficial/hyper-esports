@@ -8,13 +8,12 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.data.model.AppearanceMode
 import com.example.ui.navigation.HyperApp
 import com.example.ui.theme.HyperEsportsTheme
+import com.example.ui.theme.shouldUseDarkTheme
 import com.example.ui.viewmodel.HyperViewModel
 
 class MainActivity : ComponentActivity() {
@@ -23,34 +22,30 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT)
+        )
         handleAuthDeepLink(intent)
 
         setContent {
-            val state by viewModel.uiState.collectAsStateWithLifecycle()
-            val systemDark = isSystemInDarkTheme()
-            val useDarkTheme = when (state.appearanceMode) {
-                AppearanceMode.SYSTEM -> systemDark
-                AppearanceMode.LIGHT -> false
-                AppearanceMode.DARK -> true
-            }
+            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            val darkTheme = shouldUseDarkTheme(uiState.appearanceMode)
 
-            LaunchedEffect(useDarkTheme) {
+            DisposableEffect(darkTheme) {
+                val barStyle = if (darkTheme) {
+                    SystemBarStyle.dark(Color.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                }
                 enableEdgeToEdge(
-                    statusBarStyle = if (useDarkTheme) {
-                        SystemBarStyle.dark(Color.TRANSPARENT)
-                    } else {
-                        SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
-                    },
-                    navigationBarStyle = if (useDarkTheme) {
-                        SystemBarStyle.dark(Color.TRANSPARENT)
-                    } else {
-                        SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
-                    }
+                    statusBarStyle = barStyle,
+                    navigationBarStyle = barStyle
                 )
+                onDispose {}
             }
 
-            HyperEsportsTheme(darkTheme = useDarkTheme) {
+            HyperEsportsTheme(darkTheme = darkTheme) {
                 HyperApp(viewModel = viewModel)
             }
         }

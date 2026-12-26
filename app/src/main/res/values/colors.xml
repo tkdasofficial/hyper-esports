@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="purple_200">#FFBB86FC</color>
-    <color name="purple_500">#FF6200EE</color>
-    <color name="purple_700">#FF3700B3</color>
-    <color name="teal_200">#FF03DAC5</color>
-    <color name="teal_700">#FF018786</color>
-    <color name="black">#FF000000</color>
-    <color name="white">#FFFFFFFF</color>
+    <color name="pure_black">#FF000000</color>
+    <color name="obsidian">#FF0A0A0A</color>
+    <color name="graphite">#FF141414</color>
+    <color name="charcoal">#FF202020</color>
+    <color name="steel_border">#FF303030</color>
+    <color name="silver_grey">#FF888888</color>
+    <color name="platinum">#FFC7C7C7</color>
+    <color name="pure_white">#FFFFFFFF</color>
 </resources>

@@ -1,15 +1,18 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,7 +23,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,9 +32,9 @@ import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -42,21 +44,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.model.AppNotification
 import com.example.data.model.NotificationCategory
 import com.example.data.model.NotificationGroup
 import com.example.ui.components.HyperCapsuleChip
-import com.example.ui.components.HyperCircleIconButton
 import com.example.ui.components.HyperEmptyState
+import com.example.ui.components.HyperGroupedCard
+import com.example.ui.components.HyperSectionLabel
 import com.example.ui.components.HyperTopBar
-import com.example.ui.theme.CrimsonRed
 import com.example.ui.theme.HyperTheme
-import com.example.ui.theme.IceWhite
 import com.example.ui.viewmodel.HyperUiState
 
+/**
+ * Notifications screen matching the web blueprint (`r20-mob-notifications.png`):
+ * - BackTopBar (`Notifications`, right `Mark all read` pill)
+ * - Compact category filter chips (`All`, `Matches`, `Team`, `Wallet`)
+ * - TODAY / YESTERDAY grouped cards with white left-bar accent on unread items
+ */
 @Composable
 fun NotificationsScreen(
     state: HyperUiState,
@@ -84,76 +95,94 @@ fun NotificationsScreen(
             showBack = true,
             onBackClick = onBack,
             rightContent = {
-                HyperCircleIconButton(
-                    icon = Icons.Filled.DoneAll,
-                    contentDescription = "Mark All Read",
-                    onClick = onMarkAllRead,
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    iconTint = if (state.unreadNotificationsCount > 0) CrimsonRed else HyperTheme.colors.mutedText,
-                    testTag = "notifications_mark_all_read"
-                )
+                if (state.unreadNotificationsCount > 0) {
+                    Row(
+                        modifier = Modifier
+                            .height(34.dp)
+                            .clip(CircleShape)
+                            .background(HyperTheme.colors.cardSurface)
+                            .border(1.dp, HyperTheme.colors.subtleDivider, CircleShape)
+                            .clickable(role = Role.Button, onClick = onMarkAllRead)
+                            .padding(horizontal = 12.dp)
+                            .testTag("notifications_mark_all_read"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.DoneAll,
+                            contentDescription = "Mark all read",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "Mark all read",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
             }
         )
 
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-            Column(
+            LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 600.dp)
+                    .widthIn(max = 900.dp),
+                contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    HyperCapsuleChip("All", selectedCategory == null, { selectedCategory = null })
-                    NotificationCategory.entries.forEach { cat ->
-                        HyperCapsuleChip(cat.label, selectedCategory == cat, { selectedCategory = cat })
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        HyperCapsuleChip("All", selectedCategory == null, { selectedCategory = null })
+                        NotificationCategory.entries.forEach { cat ->
+                            HyperCapsuleChip(cat.label, selectedCategory == cat, { selectedCategory = cat })
+                        }
                     }
                 }
 
                 if (filtered.isEmpty()) {
-                    HyperEmptyState(
-                        icon = Icons.Filled.NotificationsNone,
-                        title = "You're all caught up",
-                        description = "No notifications in this category yet."
-                    )
+                    item {
+                        HyperEmptyState(
+                            icon = Icons.Filled.NotificationsNone,
+                            title = "All Caught Up",
+                            description = if (selectedCategory == null) {
+                                "Match updates, room credentials, wallet alerts, and team invites will show here."
+                            } else {
+                                "No notifications match the selected category right now."
+                            },
+                            actionLabel = if (selectedCategory != null) "Show All" else null,
+                            onActionClick = if (selectedCategory != null) { { selectedCategory = null } } else null,
+                            modifier = Modifier.padding(horizontal = 12.dp)
+                        )
+                    }
                 } else {
-                    LazyColumn(
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        if (todayItems.isNotEmpty()) {
-                            item {
-                                Text(
-                                    text = "TODAY",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = CrimsonRed,
-                                    modifier = Modifier.padding(top = 2.dp, start = 4.dp)
-                                )
-                            }
-                            items(todayItems, key = { it.id }) { notif ->
-                                NotificationRow(notif = notif, onClick = { onMarkRead(notif.id) })
-                            }
+                    if (todayItems.isNotEmpty()) {
+                        item {
+                            NotificationGroupSection(
+                                title = "TODAY",
+                                items = todayItems,
+                                onMarkRead = onMarkRead
+                            )
                         }
-
-                        if (yesterdayItems.isNotEmpty()) {
-                            item {
-                                Text(
-                                    text = "YESTERDAY",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = HyperTheme.colors.mutedText,
-                                    modifier = Modifier.padding(top = 8.dp, start = 4.dp)
-                                )
-                            }
-                            items(yesterdayItems, key = { it.id }) { notif ->
-                                NotificationRow(notif = notif, onClick = { onMarkRead(notif.id) })
-                            }
+                    }
+                    if (yesterdayItems.isNotEmpty()) {
+                        item {
+                            NotificationGroupSection(
+                                title = "YESTERDAY",
+                                items = yesterdayItems,
+                                onMarkRead = onMarkRead
+                            )
                         }
-
-                        item { Spacer(modifier = Modifier.height(14.dp)) }
                     }
                 }
             }
@@ -162,7 +191,34 @@ fun NotificationsScreen(
 }
 
 @Composable
-private fun NotificationRow(
+private fun NotificationGroupSection(
+    title: String,
+    items: List<AppNotification>,
+    onMarkRead: (String) -> Unit
+) {
+    val unreadCount = items.count { !it.isRead }
+    Column(
+        modifier = Modifier.padding(horizontal = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        HyperSectionLabel(
+            title = title,
+            meta = if (unreadCount > 0) "$unreadCount new" else "${items.size} ${if (items.size == 1) "alert" else "alerts"}",
+            metaHighlight = unreadCount > 0
+        )
+        HyperGroupedCard {
+            items.forEachIndexed { idx, notif ->
+                NotificationBlueprintRow(notif = notif, onClick = { onMarkRead(notif.id) })
+                if (idx < items.lastIndex) {
+                    HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.elevatedSurface)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NotificationBlueprintRow(
     notif: AppNotification,
     onClick: () -> Unit
 ) {
@@ -172,37 +228,49 @@ private fun NotificationRow(
         NotificationCategory.WALLET -> Icons.Filled.AccountBalanceWallet
     }
 
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = if (!notif.isRead) 2.dp else 1.dp,
+    Row(
         modifier = Modifier
             .fillMaxWidth()
+            .height(IntrinsicSize.Min)
+            .background(if (!notif.isRead) HyperTheme.colors.elevatedSurface.copy(alpha = 0.65f) else Color.Transparent)
             .clickable(onClick = onClick)
             .testTag("notification_item_${notif.id}")
     ) {
+        if (!notif.isRead) {
+            Box(
+                modifier = Modifier
+                    .width(2.5.dp)
+                    .fillMaxHeight()
+                    .background(MaterialTheme.colorScheme.primary)
+            )
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
-            verticalAlignment = Alignment.Top
+                .padding(start = if (!notif.isRead) 11.5.dp else 14.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(if (!notif.isRead) CrimsonRed else MaterialTheme.colorScheme.surfaceVariant),
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (!notif.isRead) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f) else HyperTheme.colors.deepSurface)
+                    .border(
+                        1.dp,
+                        if (!notif.isRead) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f) else HyperTheme.colors.subtleDivider,
+                        RoundedCornerShape(8.dp)
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = notif.category.label,
-                    tint = if (!notif.isRead) IceWhite else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(18.dp)
+                    tint = if (!notif.isRead) MaterialTheme.colorScheme.onSurface else HyperTheme.colors.supportingText,
+                    modifier = Modifier.size(16.dp)
                 )
             }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -210,33 +278,45 @@ private fun NotificationRow(
                 ) {
                     Text(
                         text = notif.title,
-                        style = MaterialTheme.typography.titleSmall.copy(
-                            fontWeight = if (!notif.isRead) FontWeight.Bold else FontWeight.SemiBold
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
                         ),
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = if (!notif.isRead) MaterialTheme.colorScheme.onSurface else HyperTheme.colors.supportingText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    if (!notif.isRead) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(CrimsonRed)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Text(
+                            text = notif.timestamp,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = HyperTheme.colors.mutedText,
+                            maxLines = 1
                         )
+                        if (!notif.isRead) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary)
+                            )
+                        }
                     }
                 }
-                Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = notif.description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = HyperTheme.colors.mutedText
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = notif.timestamp,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = HyperTheme.colors.mutedText
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                    color = HyperTheme.colors.mutedText,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }

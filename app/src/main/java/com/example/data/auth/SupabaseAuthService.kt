@@ -1,6 +1,6 @@
 package com.example.data.auth
 
-import com.example.BuildConfig
+import com.example.data.supabase.config.SupabaseConfig
 import com.example.data.model.AuthProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -49,12 +49,12 @@ interface SupabaseAuthApi {
 
 /**
  * Direct OkHttp REST client for Supabase Auth (GoTrue) and PostgREST (`public.profiles`).
- * Uses only the public project URL and publishable client key from BuildConfig.
+ * Uses only the public project URL and publishable client key from SupabaseConfig.
  * Never logs OTPs, tokens, or response bodies.
  */
 class SupabaseAuthService(
-    private val baseUrl: String = BuildConfig.SUPABASE_URL.trimEnd('/'),
-    private val publishableKey: String = BuildConfig.SUPABASE_PUBLISHABLE_KEY,
+    private val baseUrl: String = SupabaseConfig.SUPABASE_URL.trimEnd('/'),
+    private val publishableKey: String = SupabaseConfig.SUPABASE_PUBLISHABLE_KEY,
     private val httpClient: OkHttpClient = defaultHttpClient()
 ) : SupabaseAuthApi {
 

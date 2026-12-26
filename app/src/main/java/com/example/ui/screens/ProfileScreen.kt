@@ -1,14 +1,17 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,50 +22,55 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Badge
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.ui.components.HyperBadge
-import com.example.ui.components.HyperCircleIconButton
-import com.example.ui.components.HyperConfirmDialog
-import com.example.ui.components.HyperSecondaryButton
+import androidx.compose.ui.unit.sp
+import com.example.ui.components.ChamferedFrameSurface
+import com.example.ui.components.HyperGroupedCard
+import com.example.ui.components.HyperSectionLabel
 import com.example.ui.components.HyperTopBar
-import com.example.ui.components.TeamLogoAvatar
-import com.example.ui.theme.CrimsonRed
+import com.example.ui.components.MonogramAvatarTile
+import com.example.ui.components.formatInr
 import com.example.ui.theme.HyperTheme
-import com.example.ui.theme.IceWhite
 import com.example.ui.viewmodel.HyperUiState
+import kotlinx.coroutines.launch
 
 /**
- * Profile screen — strictly NO primary bottom navigation displayed.
+ * Profile screen matching the web blueprint:
+ * - BackTopBar (`Profile`)
+ * - Beveled Hero Card (monogram avatar, bold-italic IGN + verified icon,
+ *   @username • copyable UID pill, legal name + member since, recessed 4-col stats strip)
+ * - ACCOUNT & TOOLS grouped list (Player Details, Teams, Wallet w/ balance, Help & Support, Settings)
  */
 @Composable
 fun ProfileScreen(
@@ -72,320 +80,376 @@ fun ProfileScreen(
     onOpenPlayerDetails: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenSupport: () -> Unit,
-    onOpenTerms: () -> Unit,
-    onOpenPrivacy: () -> Unit,
-    onLogoutConfirmed: () -> Unit
+    onOpenTerms: () -> Unit = {},
+    onOpenPrivacy: () -> Unit = {},
+    onOpenWallet: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onLogoutConfirmed: () -> Unit
 ) {
+    @Suppress("DEPRECATION")
+    val clipboard = LocalClipboardManager.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     val profile = state.profile
-    var showLogoutDialog by remember { mutableStateOf(false) }
+    val activeTeam = state.currentTeam
+    val displayIgn = profile.ign.ifBlank {
+        profile.legalName.ifBlank { state.user?.email?.substringBefore("@").orEmpty().ifBlank { "Player" } }
+    }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .windowInsetsPadding(WindowInsets.navigationBars)
     ) {
-        HyperTopBar(
-            title = "Profile",
-            showBack = true,
-            onBackClick = onBack,
-            rightContent = {
-                HyperCircleIconButton(
-                    icon = Icons.Filled.Edit,
-                    contentDescription = "Edit Profile",
-                    onClick = onOpenPlayerDetails,
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    iconTint = CrimsonRed,
-                    testTag = "profile_header_edit_button"
-                )
-            }
-        )
+        Column(modifier = Modifier.fillMaxSize()) {
+            HyperTopBar(title = "Profile", showBack = true, onBackClick = onBack)
 
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .widthIn(max = 600.dp),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                // Avatar + identity block (clean, no duplicate box clutter)
-                item {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 6.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        val displayName = profile.legalName.ifBlank {
-                            state.user?.email?.substringBefore("@").orEmpty().ifBlank { "Player" }
-                        }
-                        Box(
-                            modifier = Modifier
-                                .size(76.dp)
-                                .clip(CircleShape)
-                                .background(CrimsonRed),
-                            contentAlignment = Alignment.Center
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .widthIn(max = 900.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    // Beveled Player Hero Card
+                    item {
+                        ChamferedFrameSurface(
+                            cutSize = 14.dp,
+                            borderColor = HyperTheme.colors.subtleDivider,
+                            containerColor = HyperTheme.colors.cardSurface
                         ) {
-                            Text(
-                                text = displayName.take(2).uppercase(),
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = IceWhite
-                            )
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                ) {
+                                    MonogramAvatarTile(
+                                        label = displayIgn,
+                                        size = 56.dp,
+                                        inverted = true,
+                                        cornerRadius = 12.dp
+                                    )
+
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            Text(
+                                                text = displayIgn,
+                                                style = MaterialTheme.typography.titleLarge.copy(
+                                                    fontWeight = FontWeight.Black,
+                                                    fontStyle = FontStyle.Italic,
+                                                    fontSize = 20.sp
+                                                ),
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+                                            if (profile.isVerified) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Verified,
+                                                    contentDescription = "Verified Player",
+                                                    tint = MaterialTheme.colorScheme.onSurface,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        }
+
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            val handle = if (profile.username.isNotBlank()) "@${profile.username}" else state.user?.email.orEmpty()
+                                            Text(
+                                                text = handle,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.SemiBold
+                                                ),
+                                                color = HyperTheme.colors.supportingText,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+                                            if (profile.gameUid.isNotBlank()) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(4.dp))
+                                                        .background(HyperTheme.colors.deepSurface)
+                                                        .border(1.dp, HyperTheme.colors.subtleDivider, RoundedCornerShape(4.dp))
+                                                        .clickable(role = Role.Button) {
+                                                            clipboard.setText(AnnotatedString(profile.gameUid))
+                                                            scope.launch {
+                                                                snackbarHostState.currentSnackbarData?.dismiss()
+                                                                snackbarHostState.showSnackbar("UID copied: ${profile.gameUid}")
+                                                            }
+                                                        }
+                                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                ) {
+                                                    Text(
+                                                        text = "UID ${profile.gameUid}",
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontSize = 9.5.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            fontFeatureSettings = "tnum"
+                                                        ),
+                                                        color = HyperTheme.colors.supportingText
+                                                    )
+                                                    Icon(
+                                                        imageVector = Icons.Filled.ContentCopy,
+                                                        contentDescription = "Copy UID",
+                                                        tint = HyperTheme.colors.mutedText,
+                                                        modifier = Modifier.size(10.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        Text(
+                                            text = buildString {
+                                                if (profile.legalName.isNotBlank()) {
+                                                    append(profile.legalName)
+                                                    append(" • ")
+                                                }
+                                                append("Member since ${profile.memberSince}")
+                                            },
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                            color = HyperTheme.colors.mutedText,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+
+                                // 4-Column Stats Footer Strip
+                                HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.subtleDivider)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(IntrinsicSize.Min)
+                                        .background(HyperTheme.colors.deepSurface.copy(alpha = 0.85f))
+                                ) {
+                                    ProfileStatCell("RANK", if (profile.currentRank > 0) "#${profile.currentRank}" else "#—", Modifier.weight(1f))
+                                    Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(HyperTheme.colors.subtleDivider))
+                                    ProfileStatCell("MATCHES", "${profile.matchesPlayed}", Modifier.weight(1f))
+                                    Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(HyperTheme.colors.subtleDivider))
+                                    ProfileStatCell("WINS", "${profile.tournamentsWon}", Modifier.weight(1f))
+                                    Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(HyperTheme.colors.subtleDivider))
+                                    ProfileStatCell("EARNINGS", formatInr(profile.totalEarnings), Modifier.weight(1.2f))
+                                }
+                            }
                         }
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Text(
-                                text = displayName,
-                                style = MaterialTheme.typography.headlineSmall,
-                                color = MaterialTheme.colorScheme.onBackground
-                            )
-                            if (profile.isVerified) {
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Icon(
-                                    imageVector = Icons.Filled.Verified,
-                                    contentDescription = "Verified Player",
-                                    tint = CrimsonRed,
-                                    modifier = Modifier.size(18.dp)
+                    }
+
+                    // ACCOUNT & TOOLS grouped card
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            HyperSectionLabel(title = "Account & Tools")
+                            HyperGroupedCard {
+                                ProfileToolRow(
+                                    icon = Icons.Filled.Badge,
+                                    title = "Player Details",
+                                    subtitle = "Edit legal name, username, IGN & Free Fire UID",
+                                    onClick = onOpenPlayerDetails,
+                                    testTag = "profile_player_details_link"
+                                )
+                                HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.elevatedSurface)
+                                ProfileToolRow(
+                                    icon = Icons.Filled.Groups,
+                                    title = activeTeam?.let { "My Team · ${it.name}" } ?: "Teams",
+                                    subtitle = activeTeam?.let { "${it.code} • ${it.memberCount}/5 members" }
+                                        ?: "Browse squads, join by code, or create your team",
+                                    meta = activeTeam?.let { "${it.memberCount}/5" },
+                                    onClick = onOpenTeam,
+                                    testTag = "profile_my_team_row"
+                                )
+                                HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.elevatedSurface)
+                                ProfileToolRow(
+                                    icon = Icons.Filled.AccountBalanceWallet,
+                                    title = "Wallet",
+                                    subtitle = "Deposit ${formatInr(state.wallet.depositBalance)} • Winnings ${formatInr(state.wallet.winningBalance)}",
+                                    meta = formatInr(state.wallet.totalBalance),
+                                    onClick = onOpenWallet,
+                                    testTag = "profile_wallet_link"
+                                )
+                                HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.elevatedSurface)
+                                ProfileToolRow(
+                                    icon = Icons.AutoMirrored.Filled.HelpOutline,
+                                    title = "Help & Support",
+                                    subtitle = "FAQs and raise a support ticket",
+                                    onClick = onOpenSupport,
+                                    testTag = "profile_support_link"
+                                )
+                                HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.elevatedSurface)
+                                ProfileToolRow(
+                                    icon = Icons.Filled.Settings,
+                                    title = "Settings",
+                                    subtitle = "Appearance, notifications, security & logout",
+                                    onClick = onOpenSettings,
+                                    testTag = "profile_settings_link"
                                 )
                             }
                         }
-                        Spacer(modifier = Modifier.height(2.dp))
-                        val handleText = if (profile.username.isNotBlank()) "@${profile.username}" else state.user?.email.orEmpty()
-                        Text(
-                            text = "$handleText  •  Member since ${profile.memberSince}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = HyperTheme.colors.mutedText
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        HyperSecondaryButton(
-                            text = "Edit Profile",
-                            onClick = onOpenPlayerDetails,
-                            height = 40.dp,
-                            testTag = "profile_edit_button"
-                        )
                     }
-                }
 
-                // Balanced Stats Row
-                item {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 1.dp
-                    ) {
+                    // Keep terms/privacy references available without cluttering top tools
+                    item {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 14.dp, horizontal = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceEvenly
-                        ) {
-                            ProfileStat("Matches", "${profile.matchesPlayed}")
-                            ProfileStat("Won", "${profile.tournamentsWon}")
-                            ProfileStat("Earnings", "₹${profile.totalEarnings}")
-                        }
-                    }
-                }
-
-                // Current Ranking Row
-                item {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 1.dp
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                .padding(horizontal = 4.dp),
+                            horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
+                            Text(
+                                text = "Terms & Conditions",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = HyperTheme.colors.mutedText,
                                 modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primaryContainer),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.EmojiEvents,
-                                    contentDescription = null,
-                                    tint = CrimsonRed,
-                                    modifier = Modifier.size(19.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                text = "Current Ranking",
-                                style = MaterialTheme.typography.titleSmall,
-                                modifier = Modifier.weight(1f)
+                                    .clickable { onOpenTerms() }
+                                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                                    .testTag("profile_terms_link")
                             )
+                            Text("•", color = HyperTheme.colors.subtleDivider, style = MaterialTheme.typography.labelSmall)
                             Text(
-                                text = "#${profile.currentRank} Overall",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = CrimsonRed
+                                text = "Privacy Policy",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = HyperTheme.colors.mutedText,
+                                modifier = Modifier
+                                    .clickable { onOpenPrivacy() }
+                                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                                    .testTag("profile_privacy_link")
                             )
                         }
                     }
-                }
-
-                // Dynamic My Team Row:
-                // - No Team: [Official Team Icon]  My Team  >  -> Team Page
-                // - Has Team: [Actual Team Logo]  Team Name  > -> My Team Dashboard
-                item {
-                    val activeTeam = state.currentTeam
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surface,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(CircleShape)
-                            .clickable(onClick = onOpenTeam)
-                            .testTag("profile_my_team_row")
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(60.dp)
-                                .padding(horizontal = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            TeamLogoAvatar(
-                                logoUri = activeTeam?.logoUri,
-                                teamName = activeTeam?.name ?: "My Team",
-                                size = 38.dp,
-                                highlightBorder = activeTeam != null
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                text = activeTeam?.name ?: "My Team",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                contentDescription = if (activeTeam != null) "Open ${activeTeam.name}" else "Open Teams",
-                                tint = HyperTheme.colors.mutedText,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
-                }
-
-                // Navigation Links with circular leading icons
-                item {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 1.dp
-                    ) {
-                        Column {
-                            ProfileLinkRow(Icons.Filled.Badge, "Player Details", onOpenPlayerDetails, "profile_player_details_link")
-                            HorizontalDivider(thickness = 0.75.dp, color = HyperTheme.colors.subtleDivider)
-                            ProfileLinkRow(Icons.Filled.Settings, "Settings", onOpenSettings, "profile_settings_link")
-                            HorizontalDivider(thickness = 0.75.dp, color = HyperTheme.colors.subtleDivider)
-                            ProfileLinkRow(Icons.AutoMirrored.Filled.HelpOutline, "Help & Support", onOpenSupport, "profile_support_link")
-                            HorizontalDivider(thickness = 0.75.dp, color = HyperTheme.colors.subtleDivider)
-                            ProfileLinkRow(Icons.Filled.Description, "Terms & Conditions", onOpenTerms, "profile_terms_link")
-                            HorizontalDivider(thickness = 0.75.dp, color = HyperTheme.colors.subtleDivider)
-                            ProfileLinkRow(Icons.Filled.PrivacyTip, "Privacy Policy", onOpenPrivacy, "profile_privacy_link")
-                        }
-                    }
-                }
-
-                // Separate Capsule Log Out button
-                item {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    HyperSecondaryButton(
-                        text = "Log Out",
-                        leadingIcon = Icons.AutoMirrored.Filled.Logout,
-                        onClick = { showLogoutDialog = true },
-                        modifier = Modifier.fillMaxWidth(),
-                        testTag = "profile_logout_button"
-                    )
                 }
             }
         }
-    }
 
-    if (showLogoutDialog) {
-        HyperConfirmDialog(
-            title = "Log Out",
-            message = "Are you sure you want to log out of Hyper eSports?",
-            confirmText = "Log Out",
-            onConfirm = {
-                showLogoutDialog = false
-                onLogoutConfirmed()
-            },
-            onDismiss = { showLogoutDialog = false }
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 16.dp, vertical = 12.dp)
         )
     }
 }
 
 @Composable
-private fun ProfileStat(label: String, value: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.onSurface
-        )
+private fun ProfileStatCell(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier.padding(horizontal = 6.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = HyperTheme.colors.mutedText
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 8.5.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.sp
+            ),
+            color = HyperTheme.colors.mutedText,
+            maxLines = 1
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontWeight = FontWeight.Black,
+                fontStyle = FontStyle.Italic,
+                fontFeatureSettings = "tnum"
+            ),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            textAlign = TextAlign.Center
         )
     }
 }
 
 @Composable
-private fun ProfileLinkRow(
+private fun ProfileToolRow(
     icon: ImageVector,
-    label: String,
+    title: String,
+    subtitle: String,
     onClick: () -> Unit,
-    testTag: String
+    testTag: String,
+    meta: String? = null
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(54.dp)
+            .height(64.dp)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp)
             .testTag(testTag),
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(34.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceVariant),
+                .size(36.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(HyperTheme.colors.deepSurface)
+                .border(1.dp, HyperTheme.colors.subtleDivider, RoundedCornerShape(8.dp)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(17.dp)
             )
         }
-        Spacer(modifier = Modifier.width(12.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f)
-        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.5.sp
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                color = HyperTheme.colors.mutedText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (!meta.isNullOrBlank()) {
+            Text(
+                text = meta,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.Black,
+                    fontStyle = FontStyle.Italic,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1
+            )
+        }
         Icon(
             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
             contentDescription = null,
             tint = HyperTheme.colors.mutedText,
-            modifier = Modifier.size(20.dp)
+            modifier = Modifier.size(18.dp)
         )
     }
 }

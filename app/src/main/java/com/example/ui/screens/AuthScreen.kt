@@ -5,7 +5,10 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,7 +26,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -39,22 +41,34 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.validation.Validators
+import com.example.ui.components.ChamferedFrameSurface
 import com.example.ui.components.HyperAuthButton
-import com.example.ui.components.HyperLogoMark
 import com.example.ui.components.HyperPrimaryButton
 import com.example.ui.components.HyperTextField
 import com.example.ui.components.HyperTopBar
-import com.example.ui.theme.CrimsonRed
 import com.example.ui.theme.HyperTheme
 import com.example.ui.viewmodel.AuthStage
 import com.example.ui.viewmodel.HyperUiState
 
+/**
+ * Authentication screen matching the web blueprint reference:
+ * subtle monochrome hero backdrop + centered beveled `ChamferedFrameSurface` card with app mark.
+ */
 @Composable
 fun AuthScreen(
     state: HyperUiState,
@@ -116,6 +130,39 @@ fun AuthScreen(
 }
 
 @Composable
+private fun AuthHeroBackdrop(content: @Composable () -> Unit) {
+    val bg = MaterialTheme.colorScheme.background
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(bg)
+    ) {
+        Image(
+            painter = painterResource(id = R.drawable.img_hero_banner),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxSize()
+                .alpha(if (HyperTheme.colors.isDark) 0.16f else 0.08f)
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            bg.copy(alpha = 0.55f),
+                            bg.copy(alpha = 0.85f),
+                            bg
+                        )
+                    )
+                )
+        )
+        content()
+    }
+}
+
+@Composable
 private fun AuthWelcomeContent(
     isLoading: Boolean,
     errorMessage: String?,
@@ -124,124 +171,144 @@ private fun AuthWelcomeContent(
     onOpenTerms: () -> Unit,
     onOpenPrivacy: () -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .windowInsetsPadding(WindowInsets.statusBars)
-            .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceBetween
-    ) {
-        Spacer(modifier = Modifier.height(12.dp))
-
+    AuthHeroBackdrop {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 460.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(horizontal = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            HyperLogoMark(size = 84.dp)
-            Spacer(modifier = Modifier.height(20.dp))
-            Text(
-                text = "HYPER ESPORTS",
-                style = MaterialTheme.typography.displaySmall,
-                color = MaterialTheme.colorScheme.onBackground,
-                textAlign = TextAlign.Center
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = "Compete. Conquer. Claim Your Rank.",
-                style = MaterialTheme.typography.bodyLarge,
-                color = HyperTheme.colors.mutedText,
-                textAlign = TextAlign.Center
-            )
+            Spacer(modifier = Modifier.height(16.dp))
 
-            Spacer(modifier = Modifier.height(44.dp))
-
-            HyperAuthButton(
-                text = "Continue with Email",
-                icon = Icons.Filled.Email,
-                onClick = { if (!isLoading) onEmailClick() },
-                testTag = "auth_email_button"
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            HyperAuthButton(
-                text = if (isLoading) "Connecting to Google..." else "Continue with Google",
-                icon = Icons.Filled.AccountCircle,
-                onClick = { if (!isLoading) onGoogleClick() },
-                testTag = "auth_google_button"
-            )
-
-            if (!errorMessage.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(16.dp))
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant
-                ) {
-                    Row(
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 440.dp)
+            ) {
+                ChamferedFrameSurface(cutSize = 18.dp, borderColor = HyperTheme.colors.subtleDivider) {
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(horizontal = 24.dp, vertical = 30.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.Info,
-                            contentDescription = null,
-                            tint = CrimsonRed,
-                            modifier = Modifier.size(18.dp)
+                        Image(
+                            painter = painterResource(id = R.drawable.hyper_icon_fg),
+                            contentDescription = "Hyper eSports logo",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(72.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .border(1.dp, HyperTheme.colors.subtleDivider, RoundedCornerShape(16.dp))
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.height(18.dp))
                         Text(
-                            text = errorMessage,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface
+                            text = "HYPER ESPORTS",
+                            style = MaterialTheme.typography.headlineMedium.copy(
+                                fontWeight = FontWeight.Black,
+                                fontStyle = FontStyle.Italic,
+                                letterSpacing = 1.sp
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center
                         )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Compete. Conquer. Claim Your Rank.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = HyperTheme.colors.mutedText,
+                            textAlign = TextAlign.Center
+                        )
+
+                        Spacer(modifier = Modifier.height(28.dp))
+
+                        HyperAuthButton(
+                            text = "Continue with Email",
+                            icon = Icons.Filled.Email,
+                            onClick = { if (!isLoading) onEmailClick() },
+                            testTag = "auth_email_button"
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        HyperAuthButton(
+                            text = if (isLoading) "Connecting to Google..." else "Continue with Google",
+                            icon = Icons.Filled.AccountCircle,
+                            onClick = { if (!isLoading) onGoogleClick() },
+                            testTag = "auth_google_button"
+                        )
+
+                        if (!errorMessage.isNullOrBlank()) {
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = HyperTheme.colors.deepSurface,
+                                border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Info,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = errorMessage,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = HyperTheme.colors.supportingText
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
-        }
 
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(bottom = 16.dp)
-        ) {
-            Text(
-                text = "By continuing, you agree to our",
-                style = MaterialTheme.typography.bodySmall,
-                color = HyperTheme.colors.mutedText
-            )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(bottom = 14.dp)
             ) {
-                TextButton(
-                    onClick = onOpenTerms,
-                    shape = CircleShape,
-                    modifier = Modifier.testTag("auth_terms_link")
-                ) {
-                    Text(
-                        text = "Terms & Conditions",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = CrimsonRed
-                    )
-                }
                 Text(
-                    text = "•",
-                    color = HyperTheme.colors.mutedText,
-                    style = MaterialTheme.typography.bodySmall
+                    text = "By continuing, you agree to our",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = HyperTheme.colors.mutedText
                 )
-                TextButton(
-                    onClick = onOpenPrivacy,
-                    shape = CircleShape,
-                    modifier = Modifier.testTag("auth_privacy_link")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
                 ) {
+                    TextButton(
+                        onClick = onOpenTerms,
+                        modifier = Modifier.testTag("auth_terms_link")
+                    ) {
+                        Text(
+                            text = "Terms & Conditions",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
                     Text(
-                        text = "Privacy Policy",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = CrimsonRed
+                        text = "•",
+                        color = HyperTheme.colors.mutedText,
+                        style = MaterialTheme.typography.labelSmall
                     )
+                    TextButton(
+                        onClick = onOpenPrivacy,
+                        modifier = Modifier.testTag("auth_privacy_link")
+                    ) {
+                        Text(
+                            text = "Privacy Policy",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
                 }
             }
         }
@@ -257,52 +324,65 @@ private fun AuthEmailContent(
     onEmailChange: (String) -> Unit,
     onContinue: () -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .windowInsetsPadding(WindowInsets.navigationBars)
-    ) {
-        HyperTopBar(title = "Sign In", showBack = true, onBackClick = onBack)
-
+    AuthHeroBackdrop {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .windowInsetsPadding(WindowInsets.navigationBars)
         ) {
-            Column(modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth()) {
-                Text(
-                    text = "Enter your email",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "We will send an 8-digit verification code to continue.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = HyperTheme.colors.mutedText
-                )
-                Spacer(modifier = Modifier.height(24.dp))
-                HyperTextField(
-                    value = email,
-                    onValueChange = onEmailChange,
-                    label = "Email Address",
-                    placeholder = "player@example.com",
-                    leadingIcon = Icons.Filled.Email,
-                    error = error,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                    testTag = "auth_email_input"
-                )
-                Spacer(modifier = Modifier.height(20.dp))
-                HyperPrimaryButton(
-                    text = "Continue",
-                    onClick = onContinue,
-                    isLoading = isLoading,
-                    modifier = Modifier.fillMaxWidth(),
-                    testTag = "auth_send_otp_button"
-                )
+            HyperTopBar(title = "Sign In", showBack = true, onBackClick = onBack)
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 24.dp),
+                contentAlignment = Alignment.TopCenter
+            ) {
+                ChamferedFrameSurface(
+                    cutSize = 16.dp,
+                    modifier = Modifier.widthIn(max = 440.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(22.dp)
+                    ) {
+                        Text(
+                            text = "SIGN IN WITH EMAIL",
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontWeight = FontWeight.Black,
+                                fontStyle = FontStyle.Italic
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "We will send an 8-digit verification code to continue.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = HyperTheme.colors.mutedText
+                        )
+                        Spacer(modifier = Modifier.height(20.dp))
+                        HyperTextField(
+                            value = email,
+                            onValueChange = onEmailChange,
+                            label = "Email Address",
+                            placeholder = "player@example.com",
+                            leadingIcon = Icons.Filled.Email,
+                            error = error,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                            testTag = "auth_email_input"
+                        )
+                        Spacer(modifier = Modifier.height(18.dp))
+                        HyperPrimaryButton(
+                            text = "Send Code",
+                            onClick = onContinue,
+                            isLoading = isLoading,
+                            modifier = Modifier.fillMaxWidth(),
+                            testTag = "auth_send_otp_button"
+                        )
+                    }
+                }
             }
         }
     }
@@ -322,104 +402,121 @@ private fun AuthOtpContent(
     onVerify: () -> Unit,
     onResend: () -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .windowInsetsPadding(WindowInsets.navigationBars)
-    ) {
-        HyperTopBar(title = "Verify Email", showBack = true, onBackClick = onBack)
-
+    AuthHeroBackdrop {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .windowInsetsPadding(WindowInsets.navigationBars)
         ) {
-            Column(modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth()) {
-                Text(
-                    text = "Enter 8-digit code",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "Sent to ${email.ifBlank { "your email" }}.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = HyperTheme.colors.mutedText
-                )
+            HyperTopBar(title = "Verify Email", showBack = true, onBackClick = onBack)
 
-                Spacer(modifier = Modifier.height(14.dp))
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 24.dp),
+                contentAlignment = Alignment.TopCenter
+            ) {
+                ChamferedFrameSurface(
+                    cutSize = 16.dp,
+                    modifier = Modifier.widthIn(max = 440.dp)
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(22.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.Info,
-                            contentDescription = null,
-                            tint = HyperTheme.colors.coralTint,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = bannerMessage ?: "Enter the 8-digit code sent to your email. It expires in 10 minutes.",
-                            style = MaterialTheme.typography.bodySmall,
+                            text = "VERIFY 8-DIGIT CODE",
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontWeight = FontWeight.Black,
+                                fontStyle = FontStyle.Italic
+                            ),
                             color = MaterialTheme.colorScheme.onSurface
                         )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(20.dp))
-                HyperTextField(
-                    value = otp,
-                    onValueChange = onOtpChange,
-                    label = "8-Digit OTP",
-                    placeholder = "12345678",
-                    error = error,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    testTag = "auth_otp_input"
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Attempts left: $attemptsRemaining",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = HyperTheme.colors.mutedText
-                    )
-                    TextButton(
-                        onClick = onResend,
-                        enabled = resendSeconds == 0 && !isLoading,
-                        shape = CircleShape,
-                        modifier = Modifier.testTag("auth_resend_otp_button")
-                    ) {
+                        Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = if (resendSeconds > 0) "Resend in ${resendSeconds}s" else "Resend OTP",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = if (resendSeconds > 0) HyperTheme.colors.mutedText else CrimsonRed
+                            text = "Sent to ${email.ifBlank { "your email" }}.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = HyperTheme.colors.mutedText
+                        )
+
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = HyperTheme.colors.deepSurface,
+                            border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Info,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = bannerMessage ?: "Enter the 8-digit code sent to your email. It expires in 10 minutes.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = HyperTheme.colors.supportingText
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(18.dp))
+                        HyperTextField(
+                            value = otp,
+                            onValueChange = onOtpChange,
+                            label = "8-Digit OTP",
+                            placeholder = "12345678",
+                            error = error,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            testTag = "auth_otp_input"
+                        )
+
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Attempts left: $attemptsRemaining",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = HyperTheme.colors.mutedText
+                            )
+                            TextButton(
+                                onClick = onResend,
+                                enabled = resendSeconds == 0 && !isLoading,
+                                modifier = Modifier.testTag("auth_resend_otp_button")
+                            ) {
+                                Text(
+                                    text = if (resendSeconds > 0) "Resend in ${resendSeconds}s" else "Resend OTP",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Black,
+                                        letterSpacing = 0.5.sp
+                                    ),
+                                    color = if (resendSeconds > 0) HyperTheme.colors.mutedText
+                                    else MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+                        HyperPrimaryButton(
+                            text = "Verify & Continue",
+                            onClick = onVerify,
+                            isLoading = isLoading,
+                            modifier = Modifier.fillMaxWidth(),
+                            testTag = "auth_verify_otp_button"
                         )
                     }
                 }
-
-                Spacer(modifier = Modifier.height(16.dp))
-                HyperPrimaryButton(
-                    text = "Verify & Continue",
-                    onClick = onVerify,
-                    isLoading = isLoading,
-                    modifier = Modifier.fillMaxWidth(),
-                    testTag = "auth_verify_otp_button"
-                )
             }
         }
     }

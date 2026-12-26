@@ -523,6 +523,18 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
             teamRepo.refresh()
             teamRepo.refreshUserDirectory()
             refreshMyStats()
+            prefsSync.fetch()?.let { remotePrefs ->
+                prefsStore.setAppearanceMode(remotePrefs.appearanceMode)
+                prefsStore.updateNotificationPrefs(remotePrefs.notificationPrefs)
+                prefsStore.updateSecurityPrefs(remotePrefs.securityPrefs)
+                _uiState.update { state ->
+                    state.copy(
+                        appearanceMode = remotePrefs.appearanceMode,
+                        notificationPrefs = remotePrefs.notificationPrefs,
+                        securityPrefs = remotePrefs.securityPrefs
+                    )
+                }
+            }
             val combinedError = listOfNotNull(
                 tournamentRepo.error.value,
                 matchRepo.error.value,

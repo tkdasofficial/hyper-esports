@@ -49,7 +49,6 @@ import com.example.ui.screens.TeamsScreen
 import com.example.ui.screens.TermsScreen
 import com.example.ui.screens.TournamentDetailsScreen
 import com.example.ui.screens.WalletScreen
-import com.example.ui.theme.CrimsonRed
 import com.example.ui.viewmodel.HyperViewModel
 
 object HyperRoutes {
@@ -88,7 +87,7 @@ fun HyperApp(viewModel: HyperViewModel) {
                 .background(MaterialTheme.colorScheme.background),
             contentAlignment = Alignment.Center
         ) {
-            CircularProgressIndicator(color = CrimsonRed)
+            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
         }
         return
     }
@@ -327,7 +326,6 @@ fun HyperApp(viewModel: HyperViewModel) {
                         onBack = { navController.popBackStack() },
                         onRefresh = { viewModel.refreshTournaments() },
                         onFetchSlots = viewModel::fetchTournamentSlots,
-                        onFetchMatches = viewModel::fetchTournamentMatches,
                         onRegister = viewModel::registerForTournament
                     )
                 }
@@ -345,6 +343,7 @@ fun HyperApp(viewModel: HyperViewModel) {
                             }
                         },
                         onOpenSettings = { navController.navigate(HyperRoutes.SETTINGS) },
+                        onOpenWallet = { navController.navigate(HyperRoutes.WALLET) },
                         onOpenSupport = { navController.navigate(HyperRoutes.SUPPORT) },
                         onOpenTerms = { navController.navigate(HyperRoutes.TERMS) },
                         onOpenPrivacy = { navController.navigate(HyperRoutes.PRIVACY) },
