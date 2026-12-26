@@ -24,12 +24,15 @@ Open **APIs & Services → Credentials** and verify all three items:
    - Application type: **Android**
    - Package name: `com.heaven.hyperesports`
    - Do **not** pass this Android Client ID as `serverClientId` in Credential Manager; Google Play Services matches it automatically using package name + SHA-1 fingerprint.
-3. **Android OAuth 2.0 Client ID — Debug Build** (add if not already registered):
+3. **Android OAuth 2.0 Client ID — Debug Builds** (add every debug keystore SHA-1 you test with):
    - Application type: **Android**
    - Package name: `com.heaven.hyperesports`
-   - SHA-1 fingerprint (`debug.keystore`):
+   - Current AI Studio `debug.keystore` SHA-1:
+     `42:BA:F0:74:17:C2:98:B8:C4:EE:B8:83:18:8A:2B:20:55:DA:A2:53`
+     *(SHA-256: `D8:C1:8C:E5:49:EA:59:12:AE:CC:5C:82:1A:92:AC:02:A5:83:98:18:6D:5C:51:40:64:86:1B:6A:CC:01:F0:ED`)*
+   - Previous / local `debug.keystore` SHA-1:
      `C7:17:38:E5:B5:3A:46:9B:AF:49:57:17:92:59:44:52:EB:0C:8B:5D`
-3. **Android OAuth 2.0 Client ID — Permanent Release Build**:
+4. **Android OAuth 2.0 Client ID — Permanent Release Build**:
    - Application type: **Android**
    - Package name: `com.heaven.hyperesports`
    - SHA-1 fingerprint: *(add the SHA-1 of your permanent production keystore once generated; if enrolled in Play App Signing, add the **App signing key certificate** SHA-1 as well)*
