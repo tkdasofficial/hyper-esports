@@ -193,7 +193,8 @@ fun MatchesScreen(
                             ) {
                                 items(
                                     items = chunked,
-                                    key = { row -> row.joinToString("_") { it.first.id } }
+                                    key = { row -> row.joinToString("_") { it.first.id } },
+                                    contentType = { if (isTwoColumn) "match_row_2col" else "match_card" }
                                 ) { rowItems ->
                                     if (isTwoColumn) {
                                         Row(

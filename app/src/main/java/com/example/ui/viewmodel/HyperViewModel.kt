@@ -13,7 +13,18 @@ import com.example.data.auth.AuthenticatedUserBundle
 import com.example.data.auth.EncryptedSessionStore
 import com.example.data.auth.NativeGoogleSignInHelper
 import com.example.data.auth.SupabaseAuthRepository
+import com.example.data.ai.AiChatMessage
+import com.example.data.ai.AiChatRepository
+import com.example.data.ai.AiChatRole
+import com.example.data.ai.AiChatSession
+import com.example.data.ai.AiResponseSource
+import com.example.data.ai.AiSupportContext
+import com.example.data.ai.AiSupportEngine
+import com.example.data.ai.AiTypingPhase
+import com.example.data.ai.LocalTemplateSupportEngine
+import com.example.data.ai.SupabaseAiChatRepository
 import com.example.data.local.PreferencesStore
+import com.example.util.PerformanceProfile
 import com.example.data.model.AppNotification
 import com.example.data.model.AppearanceMode
 import com.example.data.model.FaqItem
@@ -129,7 +140,13 @@ data class HyperUiState(
     val currentTeamId: String? = null,
     val teamInvitations: List<TeamInvitation> = emptyList(),
     val teamJoinRequests: List<TeamJoinRequest> = emptyList(),
-    val teamUserDirectory: List<TeamUserDirectoryEntry> = emptyList()
+    val teamUserDirectory: List<TeamUserDirectoryEntry> = emptyList(),
+    val aiChatSession: AiChatSession? = null,
+    val aiChatMessages: List<AiChatMessage> = emptyList(),
+    val aiTypingPhase: AiTypingPhase = AiTypingPhase.IDLE,
+    val aiQuickSuggestions: List<String> = emptyList(),
+    val aiChatUsingLocalCache: Boolean = false,
+    val isAiChatLoading: Boolean = false
 ) {
     val currentTeam: ManagedTeam?
         get() = currentTeamId?.let { id -> teams.find { it.id == id } }
@@ -197,6 +214,11 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
     private val leaderboardRepo: LeaderboardRepository = leaderboardRepoImpl
     private val notificationRepo: NotificationRepository = SupabaseNotificationRepository(restClient, currentUserIdProvider)
     private val supportRepo: SupportRepository = SupabaseSupportRepository(restClient, currentUserIdProvider)
+    private val aiChatRepo: AiChatRepository = SupabaseAiChatRepository(restClient, currentUserIdProvider)
+    private val aiSupportEngine: AiSupportEngine = LocalTemplateSupportEngine()
+    private val performanceProfile: PerformanceProfile =
+        (application as? com.example.HyperApplication)?.performanceProfile
+            ?: PerformanceProfile.detect(application.applicationContext)
     private val teamRepo: TeamRepository = SupabaseTeamRepository(restClient, notificationRepo)
     private val prefsSync = SupabasePreferencesSync(restClient, currentUserIdProvider)
     private val realtimeClient = SupabaseRealtimeClient(tokenProvider = { authRepo.getValidSessionToken() })
@@ -205,6 +227,7 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
     val uiState: StateFlow<HyperUiState> = _uiState.asStateFlow()
 
     private var otpTimerJob: Job? = null
+    private var aiReplyJob: Job? = null
     private var otpExpiresAtEpochSec: Long = 0L
     private var otpUsed: Boolean = false
     private var foregroundPollJob: Job? = null
@@ -489,7 +512,7 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
         foregroundPollJob?.cancel()
         foregroundPollJob = viewModelScope.launch {
             while (isActive && isAppInForeground && _uiState.value.isAuthenticated) {
-                delay(25_000L)
+                delay(performanceProfile.foregroundPollIntervalMs)
                 // Safety fallback sync (also catches room_id/room_password publishes on public.matches)
                 tournamentRepo.refresh()
                 matchRepo.refresh()
@@ -1220,12 +1243,165 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun submitSupportTicket(subject: String, category: String, message: String): Result<SupportTicket> =
         supportRepo.submitTicket(subject, category, message)
 
+    // --- Support Assistant Chat (Supabase persistence + natural delay/typing animation) ---
+    fun openAiSupportChat() {
+        if (!_uiState.value.isAuthenticated) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isAiChatLoading = true) }
+            val loaded = aiChatRepo.loadOrCreateActiveSession()
+            _uiState.update {
+                it.copy(
+                    aiChatSession = loaded.session,
+                    aiChatMessages = loaded.messages,
+                    aiChatUsingLocalCache = loaded.usingLocalFallback,
+                    isAiChatLoading = false
+                )
+            }
+        }
+    }
+
+    fun sendAiSupportMessage(rawText: String) {
+        val text = rawText.trim()
+        if (text.isEmpty() || _uiState.value.aiTypingPhase != AiTypingPhase.IDLE) return
+
+        aiReplyJob?.cancel()
+        aiReplyJob = viewModelScope.launch {
+            val activeSession = _uiState.value.aiChatSession ?: run {
+                val loaded = aiChatRepo.loadOrCreateActiveSession()
+                _uiState.update {
+                    it.copy(
+                        aiChatSession = loaded.session,
+                        aiChatMessages = loaded.messages,
+                        aiChatUsingLocalCache = loaded.usingLocalFallback
+                    )
+                }
+                loaded.session
+            }
+
+            val (userMsg, userFallback) = aiChatRepo.saveMessage(
+                sessionId = activeSession.id,
+                role = AiChatRole.USER,
+                content = text,
+                source = AiResponseSource.SYSTEM
+            )
+            _uiState.update { state ->
+                state.copy(
+                    aiChatMessages = state.aiChatMessages + userMsg,
+                    aiChatUsingLocalCache = state.aiChatUsingLocalCache || userFallback,
+                    aiTypingPhase = AiTypingPhase.THINKING
+                )
+            }
+
+            val startedAt = System.currentTimeMillis()
+            val minDelay = performanceProfile.typingThinkDelayMinMs
+            val maxDelay = performanceProfile.typingThinkDelayMaxMs
+            val complexityBonus = ((text.length / 28L) * 90L).coerceAtMost(maxDelay - minDelay)
+            delay(minDelay + complexityBonus)
+
+            val snap = _uiState.value
+            val supportCtx = AiSupportContext(
+                playerName = snap.profile.legalName.ifBlank { snap.profile.username },
+                ign = snap.profile.ign,
+                walletTotalInr = snap.wallet.totalBalance,
+                walletDepositInr = snap.wallet.depositBalance,
+                walletWinningInr = snap.wallet.winningBalance,
+                joinedMatchCount = snap.registrations.size,
+                teamName = snap.currentTeam?.name,
+                faqCount = snap.faqs.size,
+                faqAnswers = snap.faqs.map { it.question to it.answer }
+            )
+            val reply = aiSupportEngine.reply(text, supportCtx, snap.aiChatMessages)
+            val fullText = reply.text
+            val tempId = "streaming-${System.currentTimeMillis()}"
+
+            // Reveal reply smoothly with typewriter pacing tuned for device capability
+            _uiState.update { state ->
+                state.copy(
+                    aiTypingPhase = AiTypingPhase.TYPING,
+                    aiChatMessages = state.aiChatMessages + AiChatMessage(
+                        id = tempId,
+                        sessionId = activeSession.id,
+                        role = AiChatRole.ASSISTANT,
+                        content = "",
+                        source = reply.source,
+                        isStreaming = true,
+                        matchedTopic = reply.matchedTopic,
+                        matchedKeywords = reply.matchedKeywords
+                    )
+                )
+            }
+
+            val chunkSize = performanceProfile.typingChunkSize.coerceAtLeast(1)
+            val stepDelay = performanceProfile.typingStepDelayMs.coerceAtLeast(10L)
+            var cursor = 0
+            while (cursor < fullText.length) {
+                cursor = (cursor + chunkSize).coerceAtMost(fullText.length)
+                val partial = fullText.substring(0, cursor)
+                _uiState.update { state ->
+                    state.copy(
+                        aiChatMessages = state.aiChatMessages.map { msg ->
+                            if (msg.id == tempId) msg.copy(content = partial) else msg
+                        }
+                    )
+                }
+                if (cursor < fullText.length) delay(stepDelay)
+            }
+
+            val totalLatencyMs = (System.currentTimeMillis() - startedAt).toInt().coerceAtLeast(0)
+            val (savedAssistantMsg, assistantFallback) = aiChatRepo.saveMessage(
+                sessionId = activeSession.id,
+                role = AiChatRole.ASSISTANT,
+                content = fullText,
+                source = reply.source,
+                latencyMs = totalLatencyMs,
+                matchedTopic = reply.matchedTopic,
+                matchedKeywords = reply.matchedKeywords
+            )
+            val displayAssistantMsg = savedAssistantMsg.copy(
+                matchedTopic = reply.matchedTopic,
+                matchedKeywords = reply.matchedKeywords
+            )
+
+            _uiState.update { state ->
+                state.copy(
+                    aiTypingPhase = AiTypingPhase.IDLE,
+                    aiQuickSuggestions = reply.quickSuggestions,
+                    aiChatUsingLocalCache = state.aiChatUsingLocalCache || assistantFallback,
+                    aiChatMessages = state.aiChatMessages.map { msg ->
+                        if (msg.id == tempId) displayAssistantMsg else msg
+                    }
+                )
+            }
+        }
+    }
+
+    fun clearAiSupportChat() {
+        aiReplyJob?.cancel()
+        aiReplyJob = null
+        val currentSessionId = _uiState.value.aiChatSession?.id
+        viewModelScope.launch {
+            _uiState.update { it.copy(isAiChatLoading = true, aiTypingPhase = AiTypingPhase.IDLE) }
+            val fresh = aiChatRepo.clearAndStartNewSession(currentSessionId)
+            _uiState.update {
+                it.copy(
+                    aiChatSession = fresh.session,
+                    aiChatMessages = fresh.messages,
+                    aiQuickSuggestions = emptyList(),
+                    aiChatUsingLocalCache = fresh.usingLocalFallback,
+                    isAiChatLoading = false
+                )
+            }
+        }
+    }
+
     fun clearStatusBanner() {
         _uiState.update { it.copy(statusBannerMessage = null) }
     }
 
     fun logout(onLoggedOut: () -> Unit) {
         otpTimerJob?.cancel()
+        aiReplyJob?.cancel()
+        aiReplyJob = null
         otpUsed = false
         otpExpiresAtEpochSec = 0L
         stopLiveSync()
@@ -1238,6 +1414,7 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
             leaderboardRepo.clear()
             notificationRepo.clear()
             supportRepo.clear()
+            aiChatRepo.clearLocalCache()
             teamRepo.clear()
             _uiState.update {
                 it.copy(
@@ -1263,7 +1440,13 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
                     isAuthLoading = false,
                     isSearchActive = false,
                     filter = TournamentFilter(),
-                    leaderboardEntries = emptyMap()
+                    leaderboardEntries = emptyMap(),
+                    aiChatSession = null,
+                    aiChatMessages = emptyList(),
+                    aiTypingPhase = AiTypingPhase.IDLE,
+                    aiQuickSuggestions = emptyList(),
+                    aiChatUsingLocalCache = false,
+                    isAiChatLoading = false
                 )
             }
             onLoggedOut()
@@ -1271,6 +1454,7 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        aiReplyJob?.cancel()
         realtimeClient.shutdown()
         super.onCleared()
     }

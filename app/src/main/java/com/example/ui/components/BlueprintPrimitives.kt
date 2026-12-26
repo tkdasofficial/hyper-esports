@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import com.example.ui.theme.HyperTheme
 import com.example.ui.theme.rememberChamferedCardShape
 import com.example.ui.theme.rememberParallelogramShape
+import com.example.util.LocalPerformanceProfile
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -97,19 +98,22 @@ fun ChamferedFrameSurface(
                 .clip(innerShape)
                 .background(containerColor)
         ) {
-            // Subtle top-left technical highlight glow
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .size(width = 128.dp, height = 64.dp)
-                    .background(
-                        Brush.linearGradient(
-                            colors = listOf(glowColor.copy(alpha = glowAlphaTop), Color.Transparent)
+            val enableGlows = LocalPerformanceProfile.current.enableGlowsAndShadows
+            // Subtle top-left technical highlight glow (skipped on low-end devices to cut overdraw)
+            if (enableGlows) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .size(width = 128.dp, height = 64.dp)
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(glowColor.copy(alpha = glowAlphaTop), Color.Transparent)
+                            )
                         )
-                    )
-            )
+                )
+            }
             // Optional bottom-right subtle highlight glow
-            if (showBottomRightGlow) {
+            if (showBottomRightGlow && enableGlows) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)

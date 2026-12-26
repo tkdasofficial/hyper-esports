@@ -156,7 +156,8 @@ fun HomeScreen(
                     } else {
                         items(
                             items = chunkedTournaments,
-                            key = { row -> row.joinToString("_") { it.id } }
+                            key = { row -> row.joinToString("_") { it.id } },
+                            contentType = { if (isTwoColumn) "tournament_row_2col" else "tournament_card" }
                         ) { rowItems ->
                             if (isTwoColumn) {
                                 Row(

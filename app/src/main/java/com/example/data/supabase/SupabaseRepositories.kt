@@ -51,6 +51,36 @@ data class PlayerStatsSnapshot(
     val currentRank: Int = 0
 )
 
+internal data class RawSlotEntry(
+    val slotNumber: Int,
+    val teamName: String?,
+    val member: SlotMember
+)
+
+internal fun buildTournamentSlots(
+    totalSlots: Int,
+    memberCapacity: Int,
+    entries: List<RawSlotEntry>
+): List<TournamentParticipantSlot> {
+    val grouped = linkedMapOf<Int, MutableList<RawSlotEntry>>()
+    for (entry in entries) {
+        if (entry.slotNumber <= 0) continue
+        grouped.getOrPut(entry.slotNumber) { mutableListOf() }.add(entry)
+    }
+    val safeCapacity = memberCapacity.coerceAtLeast(1)
+    val maxSlot = totalSlots.coerceAtLeast(grouped.keys.maxOrNull() ?: 0)
+    if (maxSlot <= 0) return emptyList()
+    return (1..maxSlot).map { slotNum ->
+        val slotEntries = grouped[slotNum].orEmpty()
+        TournamentParticipantSlot(
+            slotNumber = slotNum,
+            teamName = slotEntries.firstOrNull { !it.teamName.isNullOrBlank() }?.teamName,
+            members = slotEntries.map { it.member },
+            capacity = safeCapacity
+        )
+    }
+}
+
 class SupabaseTournamentRepository(
     private val client: SupabaseRestClient
 ) : TournamentRepository {
@@ -70,9 +100,24 @@ class SupabaseTournamentRepository(
         val path = "tournaments?status=in.(upcoming,live,completed)&select=*&order=starts_at.asc.nullslast"
         when (val res = client.getArray(path)) {
             is SupabaseResult.Success -> {
+                val occupiedCounts = when (val countRes = client.rpcArray("get_tournament_occupied_counts", JSONObject())) {
+                    is SupabaseResult.Success -> buildMap {
+                        for (i in 0 until countRes.data.length()) {
+                            val row = countRes.data.optJSONObject(i) ?: continue
+                            val tid = row.optString("tournament_id", "")
+                            if (tid.isNotBlank() && tid != "null") {
+                                put(tid, row.optInt("occupied_slots", 0).coerceAtLeast(0))
+                            }
+                        }
+                    }
+                    is SupabaseResult.Failure -> emptyMap()
+                }
                 val parsed = buildList {
                     for (i in 0 until res.data.length()) {
-                        parseTournament(res.data.getJSONObject(i))?.let { add(it) }
+                        parseTournament(res.data.getJSONObject(i))?.let { t ->
+                            val corrected = occupiedCounts[t.id]
+                            add(if (corrected != null) t.copy(filledSlots = corrected.coerceAtMost(t.totalSlots.coerceAtLeast(corrected))) else t)
+                        }
                     }
                 }
                 _tournaments.value = parsed
@@ -110,17 +155,30 @@ class SupabaseTournamentRepository(
             is SupabaseResult.Success -> res.data
             is SupabaseResult.Failure -> return emptyList()
         }
-        val grouped = linkedMapOf<Int, MutableList<Pair<String?, SlotMember>>>()
-        for (i in 0 until rawSlots.length()) {
-            val obj = rawSlots.optJSONObject(i) ?: continue
-            val slotNum = obj.optInt("slot_number", i + 1)
-            val teamName = obj.optString("team_name", "").takeIf { it.isNotBlank() && it != "null" }
-            val member = SlotMember(
-                username = obj.optString("username", "player"),
-                ign = obj.optString("ign", "Player"),
-                isCurrentUser = obj.optBoolean("is_current_user", false)
-            )
-            grouped.getOrPut(slotNum) { mutableListOf() }.add(teamName to member)
+        val activeStatuses = setOf("confirmed", "checked_in", "live", "completed")
+        val parsedEntries = buildList {
+            for (i in 0 until rawSlots.length()) {
+                val obj = rawSlots.optJSONObject(i) ?: continue
+                val status = obj.optString("status", "").lowercase(Locale.getDefault())
+                if (status.isNotBlank() && status !in activeStatuses) continue
+                val slotNum = if (obj.isNull("slot_number")) -1 else obj.optInt("slot_number", -1)
+                if (slotNum <= 0) continue
+                val username = obj.optString("username", "").takeIf { it.isNotBlank() && it != "null" }
+                val ign = obj.optString("ign", "").takeIf { it.isNotBlank() && it != "null" }
+                if (username == null && ign == null) continue
+                val teamName = obj.optString("team_name", "").takeIf { it.isNotBlank() && it != "null" }
+                add(
+                    RawSlotEntry(
+                        slotNumber = slotNum,
+                        teamName = teamName,
+                        member = SlotMember(
+                            username = username ?: "player",
+                            ign = ign ?: username ?: "Player",
+                            isCurrentUser = obj.optBoolean("is_current_user", false)
+                        )
+                    )
+                )
+            }
         }
         val memberCapacity = when {
             tournament.specialFormat == SpecialFormat.SIX_VS_SIX -> 6
@@ -128,15 +186,11 @@ class SupabaseTournamentRepository(
             tournament.matchType == MatchType.DUO -> 2
             else -> 1
         }
-        return (1..tournament.totalSlots.coerceAtLeast(grouped.keys.maxOrNull() ?: 0)).map { slotNum ->
-            val entries = grouped[slotNum].orEmpty()
-            TournamentParticipantSlot(
-                slotNumber = slotNum,
-                teamName = entries.firstOrNull()?.first,
-                members = entries.map { it.second },
-                capacity = memberCapacity
-            )
-        }
+        return buildTournamentSlots(
+            totalSlots = tournament.totalSlots,
+            memberCapacity = memberCapacity,
+            entries = parsedEntries
+        )
     }
 
     override suspend fun fetchMatches(tournamentId: String): List<TournamentMatch> {

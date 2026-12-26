@@ -8,13 +8,17 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.navigation.HyperApp
 import com.example.ui.theme.HyperEsportsTheme
 import com.example.ui.theme.shouldUseDarkTheme
 import com.example.ui.viewmodel.HyperViewModel
+import com.example.util.LocalPerformanceProfile
+import com.example.util.PerformanceProfile
 
 class MainActivity : ComponentActivity() {
 
@@ -45,8 +49,15 @@ class MainActivity : ComponentActivity() {
                 onDispose {}
             }
 
-            HyperEsportsTheme(darkTheme = darkTheme) {
-                HyperApp(viewModel = viewModel)
+            val performanceProfile = remember {
+                (application as? HyperApplication)?.performanceProfile
+                    ?: PerformanceProfile.detect(applicationContext)
+            }
+
+            CompositionLocalProvider(LocalPerformanceProfile provides performanceProfile) {
+                HyperEsportsTheme(darkTheme = darkTheme) {
+                    HyperApp(viewModel = viewModel)
+                }
             }
         }
     }

@@ -120,10 +120,12 @@ fun TournamentDetailsScreen(
     var isRegistering by remember { mutableStateOf(false) }
     var selectedTab by rememberSaveable { mutableStateOf(TournamentDetailsTab.PRIZE_DISTRIBUTION) }
     var liveSlots by remember { mutableStateOf<List<TournamentParticipantSlot>>(emptyList()) }
+    var slotsLoaded by remember(tournament?.id) { mutableStateOf(false) }
 
     LaunchedEffect(tournament?.id, tournament?.filledSlots, liveSyncRevision) {
         if (tournament != null) {
             liveSlots = onFetchSlots(tournament)
+            slotsLoaded = true
         }
     }
 
@@ -216,7 +218,12 @@ fun TournamentDetailsScreen(
                     }
                 }
                 val headline = "${tournament.gameMode.code} $formatLabel"
-                val fillRatio = (tournament.filledSlots.toFloat() / tournament.totalSlots.coerceAtLeast(1))
+                val effectiveFilledSlots = remember(slotsLoaded, liveSlots, tournament.filledSlots) {
+                    if (slotsLoaded) liveSlots.count { !it.isEmpty } else tournament.filledSlots
+                }
+                val effectiveAvailableSlots = (tournament.totalSlots - effectiveFilledSlots).coerceAtLeast(0)
+                val effectiveIsFull = tournament.totalSlots > 0 && effectiveFilledSlots >= tournament.totalSlots
+                val fillRatio = (effectiveFilledSlots.toFloat() / tournament.totalSlots.coerceAtLeast(1))
                     .coerceIn(0f, 1f)
 
                 Box(
@@ -437,7 +444,7 @@ fun TournamentDetailsScreen(
                                     ) {
                                         LinearProgressIndicator(
                                             progress = { fillRatio },
-                                            color = if (tournament.isFull) HyperTheme.colors.mutedText else MaterialTheme.colorScheme.primary,
+                                            color = if (effectiveIsFull) HyperTheme.colors.mutedText else MaterialTheme.colorScheme.primary,
                                             trackColor = HyperTheme.colors.elevatedSurface,
                                             modifier = Modifier
                                                 .weight(1f)
@@ -445,7 +452,7 @@ fun TournamentDetailsScreen(
                                                 .clip(CircleShape)
                                         )
                                         Text(
-                                            text = "${tournament.filledSlots}/${tournament.totalSlots}",
+                                            text = "$effectiveFilledSlots/${tournament.totalSlots}",
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontWeight = FontWeight.Black,
                                                 fontStyle = FontStyle.Italic,
@@ -458,7 +465,7 @@ fun TournamentDetailsScreen(
                                             color = HyperTheme.colors.subtleDivider
                                         )
                                         Text(
-                                            text = if (tournament.isFull) "FULL" else "${tournament.availableSlots} left",
+                                            text = if (effectiveIsFull) "FULL" else "$effectiveAvailableSlots left",
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontWeight = FontWeight.Bold,
                                                 fontFeatureSettings = "tnum"
@@ -582,7 +589,7 @@ fun TournamentDetailsScreen(
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = if (isRegistered) "Registered" else "${tournament.availableSlots} left • Bal ${formatInr(walletBalance)}",
+                                        text = if (isRegistered) "Registered" else "$effectiveAvailableSlots left • Bal ${formatInr(walletBalance)}",
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontSize = 10.sp,
                                             fontFeatureSettings = "tnum"
@@ -596,13 +603,13 @@ fun TournamentDetailsScreen(
 
                             val ctaText = when {
                                 isRegistered -> "JOINED"
-                                tournament.isFull -> "FULL"
+                                effectiveIsFull -> "FULL"
                                 isRegistering -> "JOINING..."
                                 else -> "JOIN NOW"
                             }
                             ParallelogramButton(
                                 text = ctaText,
-                                enabled = !isRegistered && !tournament.isFull && !isRegistering,
+                                enabled = !isRegistered && !effectiveIsFull && !isRegistering,
                                 visualHeight = 38.dp,
                                 slant = 10.dp,
                                 onClick = {

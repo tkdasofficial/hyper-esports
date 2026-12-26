@@ -41,6 +41,7 @@ import com.example.ui.screens.PlayerDetailsScreen
 import com.example.ui.screens.PrivacyPolicyScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.SearchScreen
+import com.example.ui.screens.AiSupportChatScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SupportScreen
 import com.example.ui.screens.TeamDetailsScreen
@@ -64,6 +65,7 @@ object HyperRoutes {
     const val NOTIFICATIONS = "notifications"
     const val SETTINGS = "settings"
     const val SUPPORT = "support"
+    const val AI_SUPPORT_CHAT = "ai_support_chat"
     const val TERMS = "terms"
     const val PRIVACY = "privacy"
     const val TEAMS = "teams"
@@ -159,6 +161,7 @@ fun HyperApp(viewModel: HyperViewModel) {
             HyperRoutes.LEADERBOARD -> viewModel.refreshLeaderboard()
             HyperRoutes.NOTIFICATIONS -> viewModel.refreshNotifications()
             HyperRoutes.SUPPORT -> viewModel.refreshSupport()
+            HyperRoutes.AI_SUPPORT_CHAT -> viewModel.openAiSupportChat()
             HyperRoutes.TEAMS, HyperRoutes.MY_TEAM, HyperRoutes.TEAM_DETAILS -> viewModel.refreshTeams()
         }
     }
@@ -499,7 +502,18 @@ fun HyperApp(viewModel: HyperViewModel) {
                     SupportScreen(
                         state = state,
                         onBack = { navController.popBackStack() },
+                        onOpenAiChat = { navController.navigate(HyperRoutes.AI_SUPPORT_CHAT) },
                         onSubmitTicket = viewModel::submitSupportTicket
+                    )
+                }
+
+                composable(HyperRoutes.AI_SUPPORT_CHAT) {
+                    AiSupportChatScreen(
+                        state = state,
+                        onBack = { navController.popBackStack() },
+                        onSendMessage = viewModel::sendAiSupportMessage,
+                        onClearChat = viewModel::clearAiSupportChat,
+                        onOpenTickets = { navController.popBackStack() }
                     )
                 }
 

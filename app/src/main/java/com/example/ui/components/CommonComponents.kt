@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.ui.theme.HyperTheme
+import com.example.util.LocalPerformanceProfile
 
 enum class BottomNavTab(
     val route: String,
@@ -343,7 +344,7 @@ fun HyperBottomBar(
                             modifier = Modifier
                                 .size(40.dp)
                                 .let {
-                                    if (selected && HyperTheme.colors.isDark) {
+                                    if (selected && HyperTheme.colors.isDark && LocalPerformanceProfile.current.enableGlowsAndShadows) {
                                         it.shadow(
                                             elevation = 10.dp,
                                             shape = CircleShape,
