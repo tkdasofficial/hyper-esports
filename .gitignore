@@ -34,3 +34,7 @@ artifacts/release/*.keystore
 *password*.txt
 *secret*.txt
 
+# Temporary release keystore explicitly tracked per user request
+!signing/
+!signing/google-ai-studio-hyper-esports-keystore.jks
+!signing/keystore.json
