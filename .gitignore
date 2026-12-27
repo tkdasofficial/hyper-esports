@@ -37,4 +37,5 @@ artifacts/release/*.keystore
 # Temporary release keystore explicitly tracked per user request
 !signing/
 !signing/google-ai-studio-hyper-esports-keystore.jks
+!signing/google-ai-studio-hyper-esports-keystore.jks.base64
 !signing/keystore.json
