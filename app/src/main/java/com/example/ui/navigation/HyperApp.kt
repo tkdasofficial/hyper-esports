@@ -1,8 +1,13 @@
 package com.example.ui.navigation
 
+import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -19,9 +24,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import com.example.ui.components.HyperConfirmDialog
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -142,6 +152,25 @@ fun HyperApp(viewModel: HyperViewModel) {
 
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+
+    var showNotificationRationale by remember { mutableStateOf(false) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        viewModel.markNotificationPermissionPrompted()
+    }
+
+    LaunchedEffect(state.isAuthenticated, state.registrationStep) {
+        if (!state.isAuthenticated || state.registrationStep in 1..2) return@LaunchedEffect
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return@LaunchedEffect
+        val alreadyGranted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.POST_NOTIFICATIONS
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!alreadyGranted && viewModel.shouldPromptNotificationPermission()) {
+            showNotificationRationale = true
+        }
+    }
 
     DisposableEffect(lifecycleOwner, viewModel) {
         val observer = LifecycleEventObserver { _, event ->
@@ -634,6 +663,23 @@ fun HyperApp(viewModel: HyperViewModel) {
                 }
             )
         }
+    }
+
+    if (showNotificationRationale && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        HyperConfirmDialog(
+            title = "Stay Updated on Matches",
+            message = "Allow notifications for match countdowns, room credentials, wallet updates, and official Hyper eSports announcements.",
+            confirmText = "Allow",
+            dismissText = "Not Now",
+            onConfirm = {
+                showNotificationRationale = false
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            },
+            onDismiss = {
+                showNotificationRationale = false
+                viewModel.markNotificationPermissionPrompted()
+            }
+        )
     }
 }
 

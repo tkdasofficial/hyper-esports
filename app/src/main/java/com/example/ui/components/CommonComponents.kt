@@ -63,7 +63,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
@@ -419,7 +418,7 @@ fun HyperPrimaryButton(
     Button(
         onClick = onClick,
         enabled = enabled && !isLoading,
-        shape = RoundedCornerShape(10.dp),
+        shape = CircleShape,
         colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -475,7 +474,7 @@ fun HyperSecondaryButton(
     Button(
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(10.dp),
+        shape = CircleShape,
         border = BorderStroke(
             1.dp,
             if (enabled) HyperTheme.colors.subtleDivider else HyperTheme.colors.subtleDivider.copy(alpha = 0.5f)
@@ -723,7 +722,7 @@ fun HyperTextField(
     readOnly: Boolean = false,
     testTag: String? = null
 ) {
-    val fieldShape = RoundedCornerShape(12.dp)
+    val fieldShape = RoundedCornerShape(16.dp)
     Column(modifier = modifier.fillMaxWidth()) {
         OutlinedTextField(
             value = value,
@@ -817,7 +816,7 @@ fun HyperEmptyState(
     onActionClick: (() -> Unit)? = null
 ) {
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(21.dp),
         color = HyperTheme.colors.cardSurface,
         border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
         modifier = modifier.fillMaxWidth()
@@ -832,9 +831,9 @@ fun HyperEmptyState(
             Box(
                 modifier = Modifier
                     .size(48.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(CircleShape)
                     .background(HyperTheme.colors.deepSurface)
-                    .border(1.dp, HyperTheme.colors.subtleDivider, RoundedCornerShape(12.dp)),
+                    .border(1.dp, HyperTheme.colors.subtleDivider, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -849,7 +848,6 @@ fun HyperEmptyState(
                 text = title.uppercase(),
                 style = MaterialTheme.typography.titleSmall.copy(
                     fontWeight = FontWeight.Black,
-                    fontStyle = FontStyle.Italic,
                     letterSpacing = 0.6.sp
                 ),
                 color = MaterialTheme.colorScheme.onSurface,

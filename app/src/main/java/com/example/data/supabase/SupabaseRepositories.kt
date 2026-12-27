@@ -4,6 +4,7 @@ import com.example.R
 import com.example.data.model.AppNotification
 import com.example.data.model.AppearanceMode
 import com.example.data.model.FaqItem
+import com.example.data.model.GameCatalogItem
 import com.example.data.model.GameMode
 import com.example.data.model.LeaderboardCategory
 import com.example.data.model.LeaderboardEntry
@@ -97,6 +98,7 @@ class SupabaseTournamentRepository(
     override suspend fun refresh() {
         _isLoading.value = true
         _error.value = null
+        val games = fetchGamesCatalog()
         val path = "tournaments?status=in.(upcoming,live,completed)&select=*&order=starts_at.asc.nullslast"
         when (val res = client.getArray(path)) {
             is SupabaseResult.Success -> {
@@ -114,7 +116,7 @@ class SupabaseTournamentRepository(
                 }
                 val parsed = buildList {
                     for (i in 0 until res.data.length()) {
-                        parseTournament(res.data.getJSONObject(i))?.let { t ->
+                        parseTournament(res.data.getJSONObject(i), games)?.let { t ->
                             val corrected = occupiedCounts[t.id]
                             add(if (corrected != null) t.copy(filledSlots = corrected.coerceAtMost(t.totalSlots.coerceAtLeast(corrected))) else t)
                         }
@@ -129,6 +131,32 @@ class SupabaseTournamentRepository(
         _isLoading.value = false
     }
 
+    private suspend fun fetchGamesCatalog(): List<GameCatalogItem> {
+        return when (val res = client.getArray("games?is_active=eq.true&select=id,name,slug,icon_url")) {
+            is SupabaseResult.Success -> buildList {
+                for (i in 0 until res.data.length()) {
+                    val obj = res.data.optJSONObject(i) ?: continue
+                    val id = obj.optString("id", "").takeIf { it.isNotBlank() && it != "null" } ?: continue
+                    val name = obj.optString("name", "").trim()
+                    val slug = obj.optString("slug", "").trim().lowercase(Locale.US)
+                    val iconUrl = obj.optString("icon_url", "")
+                        .trim()
+                        .takeIf { it.isNotBlank() && it != "null" && (it.startsWith("https://") || it.startsWith("http://")) }
+                    add(
+                        GameCatalogItem(
+                            id = id,
+                            name = name,
+                            slug = slug,
+                            description = "",
+                            iconUrl = iconUrl
+                        )
+                    )
+                }
+            }
+            is SupabaseResult.Failure -> emptyList()
+        }
+    }
+
     override fun getById(id: String): Tournament? = _tournaments.value.find { it.id == id }
 
     override fun filter(list: List<Tournament>, filter: TournamentFilter): List<Tournament> {
@@ -136,6 +164,7 @@ class SupabaseTournamentRepository(
         return list.filter { t ->
             val matchesQuery = q.isEmpty() ||
                 t.title.lowercase(Locale.getDefault()).contains(q) ||
+                t.tagline?.lowercase(Locale.getDefault())?.contains(q) == true ||
                 t.mapName.lowercase(Locale.getDefault()).contains(q) ||
                 t.gameMode.code.lowercase(Locale.getDefault()).contains(q) ||
                 t.matchType.label.lowercase(Locale.getDefault()).contains(q)
@@ -242,7 +271,48 @@ class SupabaseTournamentRepository(
         _isLoading.value = false
     }
 
-    private fun parseTournament(obj: JSONObject): Tournament? {
+    private fun resolveGameForTournament(
+        games: List<GameCatalogItem>,
+        gameId: String?,
+        gameCode: String?,
+        gameVersion: String?,
+        gameName: String?
+    ): GameCatalogItem? {
+        if (games.isEmpty()) return null
+        val id = gameId?.trim()?.takeIf { it.isNotBlank() && it != "null" }
+        val code = gameCode?.trim()?.lowercase(Locale.US)?.takeIf { it.isNotBlank() && it != "null" }
+        val version = gameVersion?.trim()?.lowercase(Locale.US)?.takeIf { it.isNotBlank() && it != "null" }
+        val name = gameName?.trim()?.lowercase(Locale.US)?.takeIf { it.isNotBlank() && it != "null" }
+
+        if (id != null) {
+            games.firstOrNull { it.id == id }?.let { return it }
+        }
+        if (code != null) {
+            games.firstOrNull { it.slug == code }?.let { return it }
+        }
+        if (version != null) {
+            games.firstOrNull { it.slug == version }?.let { return it }
+        }
+        if (name != null) {
+            games.firstOrNull { it.name.trim().lowercase(Locale.US) == name }?.let { return it }
+        }
+        // Fallback: match longest game slug prefix (e.g. "free_fire_max" -> "free_fire")
+        if (version != null) {
+            games
+                .filter { it.slug.isNotBlank() && version.startsWith(it.slug) }
+                .maxByOrNull { it.slug.length }
+                ?.let { return it }
+        }
+        if (name != null) {
+            games
+                .filter { it.name.isNotBlank() && name.contains(it.name.trim().lowercase(Locale.US)) }
+                .maxByOrNull { it.name.length }
+                ?.let { return it }
+        }
+        return null
+    }
+
+    private fun parseTournament(obj: JSONObject, games: List<GameCatalogItem>): Tournament? {
         val id = obj.optString("id", "").takeIf { it.isNotBlank() } ?: return null
         val mode = when (obj.optString("game_mode", "BR").uppercase(Locale.US)) {
             "CS" -> GameMode.CS
@@ -311,6 +381,18 @@ class SupabaseTournamentRepository(
             }
         }.sortedBy { it.first }
         val checkInRaw = obj.optString("check_in_opens_at", "").takeIf { it.isNotBlank() && it != "null" }
+        val rawGameId = obj.optString("game_id", "").takeIf { it.isNotBlank() && it != "null" }
+        val rawGameCode = obj.optString("game_code", "").takeIf { it.isNotBlank() && it != "null" }
+        val rawGameVersion = obj.optString("game_version", "free_fire_max").ifBlank { "free_fire_max" }
+        val rawGameName = obj.optString("game_name", "").takeIf { it.isNotBlank() && it != "null" }
+        val matchedGame = resolveGameForTournament(
+            games = games,
+            gameId = rawGameId,
+            gameCode = rawGameCode,
+            gameVersion = rawGameVersion,
+            gameName = rawGameName
+        )
+        val resolvedGameName = rawGameName ?: matchedGame?.name?.takeIf { it.isNotBlank() } ?: "Garena Free Fire"
         return Tournament(
             id = id,
             title = obj.optString("title", "Tournament"),
@@ -332,8 +414,8 @@ class SupabaseTournamentRepository(
             isFeatured = obj.optBoolean("is_featured", false),
             isRecommended = obj.optBoolean("is_recommended", false),
             isRecentlyAdded = false,
-            gameName = obj.optString("game_name", "Garena Free Fire MAX").ifBlank { "Garena Free Fire MAX" },
-            gameVersion = obj.optString("game_version", "free_fire_max").ifBlank { "free_fire_max" },
+            gameName = resolvedGameName,
+            gameVersion = rawGameVersion,
             region = obj.optString("region", "IND").ifBlank { "IND" },
             perspective = obj.optString("perspective", "TPP").ifBlank { "TPP" },
             devicePolicy = obj.optString("device_policy", "Mobile Only (No Emulators)").ifBlank { "Mobile Only (No Emulators)" },
@@ -347,7 +429,14 @@ class SupabaseTournamentRepository(
             organizerName = obj.optString("organizer_name", "Hyper eSports").ifBlank { "Hyper eSports" },
             isTestData = obj.optBoolean("is_test_data", false),
             updatedAt = obj.optString("updated_at", "").takeIf { it.isNotBlank() && it != "null" },
-            registrationOpen = obj.optBoolean("registration_open", true)
+            registrationOpen = obj.optBoolean("registration_open", true),
+            gameId = rawGameId ?: matchedGame?.id,
+            gameSlug = matchedGame?.slug ?: rawGameCode?.lowercase(Locale.US),
+            gameLogoUrl = matchedGame?.iconUrl,
+            tagline = obj.optString("tagline", "")
+                .takeIf { it.isNotBlank() && it != "null" }
+                ?.take(Tournament.MAX_TAGLINE_LENGTH),
+            startsAtEpochMillis = SupabaseDateFormatter.parseIsoToMillis(obj.optString("starts_at", null))
         )
     }
 }

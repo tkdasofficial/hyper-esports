@@ -137,7 +137,7 @@ private fun LegalDocumentScreen(
 
                     LegalUiState.PendingPublication -> {
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(19.dp),
                             color = HyperTheme.colors.elevatedSurface,
                             border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
                             modifier = Modifier
@@ -166,7 +166,7 @@ private fun LegalDocumentScreen(
 
                     is LegalUiState.Error -> {
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(19.dp),
                             color = HyperTheme.colors.elevatedSurface,
                             border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
                             modifier = Modifier.fillMaxWidth()
@@ -195,7 +195,7 @@ private fun LegalDocumentScreen(
                         val sections = remember(page.content) { parseLegalSections(page.content) }
 
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(19.dp),
                             color = HyperTheme.colors.elevatedSurface,
                             border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
                             modifier = Modifier.fillMaxWidth()

@@ -40,7 +40,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -156,8 +155,7 @@ fun OnboardingScreen(
                         Text(
                             text = "COMPLETE PROFILE",
                             style = MaterialTheme.typography.headlineSmall.copy(
-                                fontWeight = FontWeight.Black,
-                                fontStyle = FontStyle.Italic
+                                fontWeight = FontWeight.Black
                             ),
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -241,8 +239,7 @@ fun OnboardingScreen(
                         Text(
                             text = "LINK FREE FIRE",
                             style = MaterialTheme.typography.headlineSmall.copy(
-                                fontWeight = FontWeight.Black,
-                                fontStyle = FontStyle.Italic
+                                fontWeight = FontWeight.Black
                             ),
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -255,7 +252,7 @@ fun OnboardingScreen(
 
                         Spacer(modifier = Modifier.height(16.dp))
                         Surface(
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(16.dp),
                             color = HyperTheme.colors.deepSurface,
                             border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider)
                         ) {
@@ -267,8 +264,8 @@ fun OnboardingScreen(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(RoundedCornerShape(8.dp))
+                                        .size(40.dp)
+                                        .clip(androidx.compose.foundation.shape.CircleShape)
                                         .background(MaterialTheme.colorScheme.primary),
                                     contentAlignment = Alignment.Center
                                 ) {

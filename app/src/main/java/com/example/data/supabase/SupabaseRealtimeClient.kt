@@ -260,6 +260,7 @@ class SupabaseRealtimeClient(
         private const val MAX_BACKOFF_SECONDS = 30L
 
         val SUBSCRIBED_TABLES = listOf(
+            "games",
             "tournaments",
             "tournament_registrations",
             "match_participants",

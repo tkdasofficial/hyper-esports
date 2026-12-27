@@ -7,31 +7,25 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ConfirmationNumber
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -42,39 +36,63 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import coil.compose.AsyncImage
 import com.example.data.model.GameMode
-import com.example.data.model.MatchRule
 import com.example.data.model.MatchType
 import com.example.data.model.RegistrationResult
 import com.example.data.model.SpecialFormat
 import com.example.data.model.Tournament
 import com.example.data.model.TournamentStatus
 import com.example.ui.theme.HyperTheme
-import com.example.ui.theme.PureBlack
-import com.example.ui.theme.PureWhite
 import java.text.NumberFormat
 import java.util.Locale
 
+private val ScheduleRegex = Regex(
+    """(\d{1,2})\s+([A-Za-z]{3}),?\s*(\d{1,2}):(\d{2})\s*(AM|PM)""",
+    RegexOption.IGNORE_CASE
+)
+
+internal fun formatCompactCardSchedule(scheduleText: String): String {
+    val match = ScheduleRegex.find(scheduleText)
+    if (match != null) {
+        val day = match.groupValues[1].padStart(2, '0')
+        val month = match.groupValues[2].uppercase(Locale.US)
+        var hours = match.groupValues[3].toIntOrNull() ?: 0
+        val minutes = match.groupValues[4]
+        val period = match.groupValues[5].uppercase(Locale.US)
+        if (period == "PM" && hours != 12) hours += 12
+        if (period == "AM" && hours == 12) hours = 0
+        return "$day $month · ${hours.toString().padStart(2, '0')}:$minutes"
+    }
+    return scheduleText
+        .replace(Regex("""\s*IST$""", RegexOption.IGNORE_CASE), "")
+        .replace(", ", " · ")
+        .trim()
+        .uppercase(Locale.US)
+}
+
 /**
- * Blueprint-matched Free Fire Tournament Card:
- * - Chamfered beveled outer frame (`14.dp` diagonal top-left & bottom-right cuts)
- * - Left: Square rounded thumbnail + compact schedule pill below
- * - Right: Inline micro badges (`BR`, `SQUAD`, `BERMUDA`) + bold-italic headline + subtitle
- *          + technical gradient rule + 2-column Prize Pool / Entry Fee metrics + chevron
- * - Bottom recessed strip: default slot bar + copy Match ID + parallelogram CTA,
- *   OR customFooter slot (used by My Matches for room creds, countdown, or results grid).
+ * Unified rounded Obsidian Monochrome Tournament Card matching `hyper-esports-web-ui`:
+ * - Clean `19.dp` rounded dark card with `1.dp` hairline border (no separate black bottom strip)
+ * - Upper 2-column grid:
+ *   - Left: square rounded thumbnail (`12.dp`) + centered date/time capsule pill directly underneath
+ *   - Right: bold uppercase short title (`BR SQUAD`), subtle subtitle, compact capsule pills,
+ *     and `PRIZE POOL` + amount row
+ * - Unified bottom row directly on card surface: sleek `5.dp` rounded progress bar + `filled/total`
+ *   on left, flush corner-rounded (`topStart = 14.dp`) CTA button on right inside a `48.dp` touch target.
  */
 @Composable
 fun TournamentCard(
@@ -83,446 +101,537 @@ fun TournamentCard(
     modifier: Modifier = Modifier,
     isJoined: Boolean = false,
     onJoinClick: ((String) -> Unit)? = null,
-    onCopyMatchId: ((String) -> Unit)? = null,
+    @Suppress("UNUSED_PARAMETER") onCopyMatchId: ((String) -> Unit)? = null,
     showFeaturedBadge: Boolean = false,
     customFooter: (@Composable () -> Unit)? = null
 ) {
-    val previewPainter = if (LocalInspectionMode.current) {
-        painterResource(tournament.imageRes)
-    } else null
+    val previewPainter = painterResource(tournament.imageRes)
 
-    @Suppress("DEPRECATION")
-    val clipboard = LocalClipboardManager.current
-
-    val fillRatio = (tournament.filledSlots.toFloat() / tournament.totalSlots.coerceAtLeast(1))
-        .coerceIn(0f, 1f)
+    val fillRatio = remember(tournament.filledSlots, tournament.totalSlots) {
+        val raw = tournament.filledSlots.toFloat() / tournament.totalSlots.coerceAtLeast(1)
+        if (tournament.filledSlots > 0) raw.coerceIn(0.08f, 1f) else 0f
+    }
 
     val formattedPrize = remember(tournament.prizePool) {
         NumberFormat.getNumberInstance(Locale("en", "IN")).format(tournament.prizePool)
     }
 
-    val matchIdCode = remember(tournament.id) {
-        tournament.id.take(8).uppercase()
-    }
-
-    val formatLabel = remember(tournament) {
+    val typeBadge = remember(tournament) {
         when (tournament.gameMode) {
             GameMode.CS -> when (tournament.specialFormat) {
                 SpecialFormat.SIX_VS_SIX -> "6V6"
                 SpecialFormat.ONE_VS_ONE -> "1V1"
                 SpecialFormat.TWO_VS_TWO -> "2V2"
-                SpecialFormat.STANDARD -> tournament.matchType.label.uppercase()
+                SpecialFormat.STANDARD -> tournament.matchType.label.uppercase(Locale.US)
             }
             GameMode.LW -> when (tournament.specialFormat) {
                 SpecialFormat.ONE_VS_ONE -> "1V1"
                 SpecialFormat.TWO_VS_TWO -> "2V2"
                 else -> if (tournament.matchType == MatchType.SOLO) "1V1" else "2V2"
             }
-            GameMode.BR -> tournament.matchType.label.uppercase()
+            GameMode.BR -> tournament.matchType.label.uppercase(Locale.US)
         }
     }
 
-    val headline = remember(tournament, formatLabel) {
-        "${tournament.gameMode.code} $formatLabel"
+    val shortTitle = remember(tournament.gameMode, typeBadge) {
+        "${tournament.gameMode.code} $typeBadge".uppercase(Locale.US)
     }
 
-    val subtitle = remember(tournament) {
-        if (tournament.matchRule == MatchRule.ONLY_HEADSHOT) {
-            "Only Headshot • ${tournament.title}"
-        } else {
-            tournament.title
-        }
+    val compactSchedule = remember(tournament.scheduleText) {
+        formatCompactCardSchedule(tournament.scheduleText)
     }
 
-    val canJoin = !isJoined &&
+    val canJoin = onJoinClick != null &&
+        !isJoined &&
         tournament.status == TournamentStatus.UPCOMING &&
         tournament.registrationOpen &&
         !tournament.isFull
+
+    val entryLabel = if (tournament.entryFee <= 0) "FREE" else "₹${tournament.entryFee}"
     val ctaText = when {
+        canJoin -> "$entryLabel · JOIN"
         isJoined -> "JOINED"
         tournament.status == TournamentStatus.COMPLETED -> "VIEW"
         tournament.status == TournamentStatus.CANCELLED -> "CLOSED"
         tournament.status == TournamentStatus.LIVE -> "LIVE"
         !tournament.registrationOpen -> "CLOSED"
         tournament.isFull -> "FULL"
-        else -> "JOIN NOW"
+        tournament.entryFee > 0 && tournament.status == TournamentStatus.UPCOMING -> "$entryLabel · VIEW"
+        else -> "VIEW"
     }
 
     val borderColor = when {
-        tournament.status == TournamentStatus.LIVE -> MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
-        showFeaturedBadge -> HyperTheme.colors.supportingText.copy(alpha = 0.55f)
+        tournament.status == TournamentStatus.LIVE -> MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+        showFeaturedBadge -> HyperTheme.colors.supportingText.copy(alpha = 0.45f)
         else -> HyperTheme.colors.subtleDivider
     }
 
-    ChamferedFrameSurface(
-        modifier = modifier,
-        cutSize = 14.dp,
-        borderColor = borderColor,
-        containerColor = HyperTheme.colors.cardSurface,
+    val badgeBg = if (HyperTheme.colors.isDark) {
+        HyperTheme.colors.subtleDivider
+    } else {
+        HyperTheme.colors.elevatedSurface
+    }
+
+    val scheduleBg = if (HyperTheme.colors.isDark) {
+        HyperTheme.colors.elevatedSurface
+    } else {
+        HyperTheme.colors.deepSurface
+    }
+
+    val cardShape = RoundedCornerShape(19.dp)
+
+    Surface(
         onClick = { onViewDetails(tournament.id) },
-        testTag = "tournament_card_${tournament.id}"
+        shape = cardShape,
+        color = HyperTheme.colors.cardSurface,
+        border = BorderStroke(1.dp, borderColor),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("tournament_card_${tournament.id}")
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            // Main Upper Content Row
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.Top
-            ) {
-                // Left Column: Square Thumbnail + Schedule Pill
-                Column(
-                    modifier = Modifier.width(88.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(HyperTheme.colors.deepSurface)
-                            .border(1.dp, HyperTheme.colors.subtleDivider, RoundedCornerShape(10.dp))
-                    ) {
-                        AsyncImage(
-                            model = tournament.imageRes,
-                            contentDescription = tournament.title,
-                            placeholder = previewPainter,
-                            error = previewPainter,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                        if (tournament.status == TournamentStatus.LIVE) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopStart)
-                                    .padding(5.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(PureWhite)
-                                    .padding(horizontal = 5.dp, vertical = 1.dp)
-                            ) {
-                                Text(
-                                    text = "LIVE",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Black,
-                                        fontSize = 8.sp
-                                    ),
-                                    color = PureBlack
-                                )
-                            }
-                        } else if (showFeaturedBadge) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopStart)
-                                    .padding(5.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(PureWhite)
-                                    .padding(horizontal = 5.dp, vertical = 1.dp)
-                            ) {
-                                Text(
-                                    text = "TOP",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Black,
-                                        fontSize = 8.sp
-                                    ),
-                                    color = PureBlack
-                                )
-                            }
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(HyperTheme.colors.deepSurface)
-                            .border(1.dp, HyperTheme.colors.subtleDivider, RoundedCornerShape(6.dp))
-                            .padding(horizontal = 5.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.CalendarToday,
-                            contentDescription = null,
-                            tint = HyperTheme.colors.mutedText,
-                            modifier = Modifier.size(9.dp)
-                        )
-                        Text(
-                            text = tournament.scheduleText,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 8.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                fontFeatureSettings = "tnum"
-                            ),
-                            color = HyperTheme.colors.supportingText,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                // Right Column: Badges + Headline + Subtitle + Gradient Rule + Prize/Entry Split
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    // Badges row + chevron
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            modifier = Modifier.weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            MicroTagBadge(text = tournament.gameMode.code, inverted = true)
-                            MicroTagBadge(
-                                text = formatLabel,
-                                inverted = false,
-                                textColor = MaterialTheme.colorScheme.onSurface
-                            )
-                            MicroTagBadge(
-                                text = tournament.mapName,
-                                inverted = false,
-                                textColor = HyperTheme.colors.supportingText,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = "View details",
-                            tint = HyperTheme.colors.mutedText,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-
-                    // Headline + 1-line subtitle
-                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                        Text(
-                            text = headline,
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontWeight = FontWeight.Black,
-                                fontStyle = FontStyle.Italic,
-                                fontSize = 18.sp,
-                                letterSpacing = (-0.2).sp
-                            ),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontSize = 11.5.sp
-                            ),
-                            color = HyperTheme.colors.mutedText,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    GradientHorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
-
-                    // 2-Column Metric Split: Prize Pool | Entry Fee
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(IntrinsicSize.Min),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = "PRIZE POOL",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 8.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 0.9.sp
-                                ),
-                                color = HyperTheme.colors.mutedText,
-                                maxLines = 1
-                            )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.EmojiEvents,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Text(
-                                    text = "₹$formattedPrize",
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        fontWeight = FontWeight.Black,
-                                        fontStyle = FontStyle.Italic,
-                                        fontFeatureSettings = "tnum",
-                                        fontSize = 14.sp
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .padding(horizontal = 10.dp)
-                                .fillMaxHeight()
-                                .width(1.dp)
-                                .background(HyperTheme.colors.subtleDivider)
-                        )
-
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = "ENTRY FEE",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 8.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 0.9.sp
-                                ),
-                                color = HyperTheme.colors.mutedText,
-                                maxLines = 1
-                            )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.ConfirmationNumber,
-                                    contentDescription = null,
-                                    tint = HyperTheme.colors.supportingText,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Text(
-                                    text = if (tournament.entryFee == 0) "FREE" else "₹${tournament.entryFee}",
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        fontWeight = FontWeight.Black,
-                                        fontStyle = FontStyle.Italic,
-                                        fontFeatureSettings = "tnum",
-                                        fontSize = 14.sp
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Bottom Recessed Footer Strip
-            HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.subtleDivider)
-            if (customFooter != null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(HyperTheme.colors.deepSurface.copy(alpha = 0.85f))
-                ) {
-                    customFooter()
-                }
-            } else {
+        if (customFooter != null) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // Upper 2-column content area for cards with a custom footer (e.g. My Matches)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(HyperTheme.colors.deepSurface.copy(alpha = 0.85f))
-                        .padding(start = 12.dp, end = 8.dp, top = 2.dp, bottom = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        .padding(start = 12.dp, end = 12.dp, top = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.Top
                 ) {
-                    // Left: Slots progress bar + count + copy match ID
                     Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        modifier = Modifier.width(84.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        TournamentThumbnailBox(
+                            tournament = tournament,
+                            previewPainter = previewPainter,
+                            showFeaturedBadge = showFeaturedBadge
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        TournamentSchedulePill(
+                            compactSchedule = compactSchedule,
+                            scheduleBg = scheduleBg
+                        )
+                    }
+
+                    TournamentInfoColumn(
+                        shortTitle = shortTitle,
+                        tournament = tournament,
+                        typeBadge = typeBadge,
+                        badgeBg = badgeBg,
+                        formattedPrize = formattedPrize,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(top = 1.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                HorizontalDivider(
+                    thickness = 1.dp,
+                    color = HyperTheme.colors.subtleDivider.copy(alpha = 0.8f)
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    customFooter()
+                }
+            }
+        } else {
+            // Exact geometric layout so the date/time pill sits dead-center vertically
+            // between the bottom edge of the 84.dp logo and the top edge of the 5.dp slot bar,
+            // while keeping the >= 48.dp CTA touch target without inflating row height.
+            Layout(
+                content = {
+                    TournamentThumbnailBox(
+                        tournament = tournament,
+                        previewPainter = previewPainter,
+                        showFeaturedBadge = showFeaturedBadge
+                    )
+                    TournamentSchedulePill(
+                        compactSchedule = compactSchedule,
+                        scheduleBg = scheduleBg
+                    )
+                    TournamentInfoColumn(
+                        shortTitle = shortTitle,
+                        tournament = tournament,
+                        typeBadge = typeBadge,
+                        badgeBg = badgeBg,
+                        formattedPrize = formattedPrize
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.semantics {
+                            contentDescription = "${tournament.filledSlots} of ${tournament.totalSlots} slots filled"
+                        }
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(5.dp)
+                                .clip(CircleShape)
+                                .background(HyperTheme.colors.subtleDivider.copy(alpha = 1f))
+                        ) {
+                            if (fillRatio > 0f) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(fillRatio)
+                                        .height(5.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (tournament.isFull) HyperTheme.colors.mutedText
+                                            else MaterialTheme.colorScheme.primary
+                                        )
+                                )
+                            }
+                        }
+                        Text(
+                            text = "${tournament.filledSlots}/${tournament.totalSlots}",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                    // Flush bottom-right corner-rounded CTA with >= 48.dp touch target
+                    Box(
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .widthIn(min = 116.dp)
+                            .clickable(role = Role.Button) {
+                                if (canJoin && onJoinClick != null) {
+                                    onJoinClick(tournament.id)
+                                } else {
+                                    onViewDetails(tournament.id)
+                                }
+                            }
+                            .testTag("join_tournament_${tournament.id}"),
+                        contentAlignment = Alignment.BottomEnd
                     ) {
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            LinearProgressIndicator(
-                                progress = { fillRatio },
-                                color = if (tournament.isFull) HyperTheme.colors.mutedText
-                                else MaterialTheme.colorScheme.primary,
-                                trackColor = HyperTheme.colors.elevatedSurface,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(4.dp)
-                                    .clip(CircleShape)
-                            )
-                            Text(
-                                text = "${tournament.filledSlots}/${tournament.totalSlots}",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Black,
-                                    fontStyle = FontStyle.Italic,
-                                    fontFeatureSettings = "tnum",
-                                    fontSize = 10.5.sp
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1
-                            )
-                        }
-                        Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .clickable(role = Role.Button) {
-                                    clipboard.setText(AnnotatedString(matchIdCode))
-                                    onCopyMatchId?.invoke(matchIdCode)
-                                }
-                                .padding(vertical = 1.dp),
+                                .heightIn(min = 36.dp)
+                                .clip(RoundedCornerShape(topStart = 14.dp))
+                                .background(
+                                    if (canJoin) MaterialTheme.colorScheme.primary
+                                    else HyperTheme.colors.elevatedSurface
+                                )
+                                .padding(horizontal = 18.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.ContentCopy,
-                                contentDescription = "Copy Match ID",
-                                tint = HyperTheme.colors.mutedText,
-                                modifier = Modifier.size(10.dp)
-                            )
+                            if (isJoined) {
+                                Icon(
+                                    imageVector = Icons.Filled.VerifiedUser,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
                             Text(
-                                text = "COPY ID #$matchIdCode",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 9.sp,
+                                text = ctaText,
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
-                                    letterSpacing = 0.5.sp,
+                                    letterSpacing = 0.25.sp,
                                     fontFeatureSettings = "tnum"
                                 ),
-                                color = HyperTheme.colors.mutedText,
-                                maxLines = 1
+                                color = when {
+                                    canJoin -> MaterialTheme.colorScheme.onPrimary
+                                    isJoined -> MaterialTheme.colorScheme.onSurface
+                                    else -> HyperTheme.colors.supportingText
+                                },
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { measurables, constraints ->
+                val padHPx = 12.dp.roundToPx()
+                val padTopPx = 12.dp.roundToPx()
+                val colGapPx = 12.dp.roundToPx()
+                val logoSizePx = 84.dp.roundToPx()
+                val infoTopOffsetPx = 1.dp.roundToPx()
+                val infoBottomGapPx = 10.dp.roundToPx()
+                val slotToCtaGapPx = 12.dp.roundToPx()
+                val barHeightPx = 5.dp.roundToPx()
+                val visibleCtaHeightPx = 36.dp.roundToPx()
+                val minScheduleGapPx = 6.dp.roundToPx()
 
-                    // Right: Slanted Parallelogram CTA
-                    ParallelogramButton(
-                        text = ctaText,
-                        enabled = true,
-                        containerColor = if (canJoin) MaterialTheme.colorScheme.primary
-                        else HyperTheme.colors.elevatedSurface,
-                        contentColor = if (canJoin) MaterialTheme.colorScheme.onPrimary
-                        else if (isJoined) MaterialTheme.colorScheme.onSurface
-                        else HyperTheme.colors.supportingText,
-                        visualHeight = 34.dp,
-                        slant = 9.dp,
-                        onClick = {
-                            if (canJoin && onJoinClick != null) {
-                                onJoinClick(tournament.id)
-                            } else {
-                                onViewDetails(tournament.id)
-                            }
-                        },
-                        testTag = "join_tournament_${tournament.id}"
+                val cardWidth = constraints.maxWidth
+                val logoPlaceable = measurables[0].measure(
+                    Constraints.fixed(logoSizePx, logoSizePx)
+                )
+                val schedulePlaceable = measurables[1].measure(
+                    Constraints(
+                        minWidth = logoSizePx,
+                        maxWidth = logoSizePx,
+                        minHeight = 0,
+                        maxHeight = constraints.maxHeight
                     )
+                )
+                val infoWidth = (cardWidth - padHPx * 2 - logoSizePx - colGapPx).coerceAtLeast(0)
+                val infoPlaceable = measurables[2].measure(
+                    Constraints(
+                        minWidth = infoWidth,
+                        maxWidth = infoWidth,
+                        minHeight = 0,
+                        maxHeight = constraints.maxHeight
+                    )
+                )
+                val ctaPlaceable = measurables[4].measure(
+                    constraints.copy(minWidth = 0, minHeight = 0)
+                )
+                val slotRowWidth = (cardWidth - padHPx - ctaPlaceable.width - slotToCtaGapPx).coerceAtLeast(0)
+                val slotRowPlaceable = measurables[3].measure(
+                    Constraints(
+                        minWidth = slotRowWidth,
+                        maxWidth = slotRowWidth,
+                        minHeight = 0,
+                        maxHeight = constraints.maxHeight
+                    )
+                )
+
+                val logoY = padTopPx
+                val logoBottom = logoY + logoPlaceable.height
+                val infoY = padTopPx + infoTopOffsetPx
+                val infoBottom = infoY + infoPlaceable.height
+
+                val barCenterFromBottom = visibleCtaHeightPx / 2f
+                val barTopFromBottom = (barCenterFromBottom + barHeightPx / 2f).roundToInt()
+
+                val minHeightForSchedule =
+                    logoBottom + schedulePlaceable.height + minScheduleGapPx * 2 + barTopFromBottom
+                val slotTopFromBottom = (barCenterFromBottom + slotRowPlaceable.height / 2f).roundToInt()
+                val minBottomClearance = maxOf(visibleCtaHeightPx, slotTopFromBottom)
+                val minHeightForInfo = infoBottom + infoBottomGapPx + minBottomClearance
+
+                val totalHeight = maxOf(minHeightForSchedule, minHeightForInfo)
+
+                val slotRowY = (totalHeight - barCenterFromBottom - slotRowPlaceable.height / 2f).roundToInt()
+                val slotBarTop = (totalHeight - barCenterFromBottom - barHeightPx / 2f).roundToInt()
+                val scheduleY = logoBottom + (slotBarTop - logoBottom - schedulePlaceable.height) / 2
+                val ctaY = totalHeight - ctaPlaceable.height
+
+                layout(cardWidth, totalHeight) {
+                    logoPlaceable.placeRelative(padHPx, logoY)
+                    schedulePlaceable.placeRelative(padHPx, scheduleY)
+                    infoPlaceable.placeRelative(padHPx + logoSizePx + colGapPx, infoY)
+                    slotRowPlaceable.placeRelative(padHPx, slotRowY)
+                    ctaPlaceable.placeRelative(cardWidth - ctaPlaceable.width, ctaY)
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TournamentThumbnailBox(
+    tournament: Tournament,
+    previewPainter: androidx.compose.ui.graphics.painter.Painter?,
+    showFeaturedBadge: Boolean
+) {
+    Box(
+        modifier = Modifier
+            .size(84.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(HyperTheme.colors.deepSurface)
+            .border(
+                1.dp,
+                HyperTheme.colors.subtleDivider.copy(alpha = 0.55f),
+                RoundedCornerShape(12.dp)
+            )
+    ) {
+        val logoModel: Any = tournament.gameLogoUrl?.takeIf { it.isNotBlank() } ?: tournament.imageRes
+        AsyncImage(
+            model = logoModel,
+            contentDescription = "${tournament.gameName} — ${tournament.title}",
+            placeholder = previewPainter,
+            error = previewPainter,
+            fallback = previewPainter,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+        if (tournament.status == TournamentStatus.LIVE || showFeaturedBadge) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(5.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary)
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = if (tournament.status == TournamentStatus.LIVE) "LIVE" else "TOP",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Black,
+                        fontSize = 8.sp,
+                        letterSpacing = 0.4.sp
+                    ),
+                    color = MaterialTheme.colorScheme.onPrimary
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TournamentSchedulePill(
+    compactSchedule: String,
+    scheduleBg: androidx.compose.ui.graphics.Color
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(21.dp)
+            .clip(CircleShape)
+            .background(scheduleBg)
+            .border(1.dp, HyperTheme.colors.subtleDivider, CircleShape)
+            .padding(horizontal = 4.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = compactSchedule,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 8.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = (-0.2).sp,
+                fontFeatureSettings = "tnum"
+            ),
+            color = HyperTheme.colors.supportingText,
+            maxLines = 1,
+            overflow = TextOverflow.Clip
+        )
+    }
+}
+
+@Composable
+private fun TournamentInfoColumn(
+    shortTitle: String,
+    tournament: Tournament,
+    typeBadge: String,
+    badgeBg: androidx.compose.ui.graphics.Color,
+    formattedPrize: String,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.Top
+    ) {
+        Text(
+            text = shortTitle,
+            style = MaterialTheme.typography.titleLarge.copy(
+                fontSize = 18.5.sp,
+                fontWeight = FontWeight.ExtraBold,
+                lineHeight = 20.sp,
+                letterSpacing = (-0.35).sp
+            ),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        Spacer(modifier = Modifier.height(3.dp))
+
+        Text(
+            text = tournament.cardTagline,
+            style = MaterialTheme.typography.bodySmall.copy(
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                lineHeight = 13.sp
+            ),
+            color = HyperTheme.colors.mutedText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        Spacer(modifier = Modifier.height(9.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CardPillTag(
+                text = tournament.gameMode.code,
+                backgroundColor = badgeBg
+            )
+            CardPillTag(
+                text = typeBadge,
+                backgroundColor = badgeBg
+            )
+            CardPillTag(
+                text = tournament.mapName.uppercase(Locale.US),
+                backgroundColor = badgeBg,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "PRIZE POOL",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.35.sp
+                ),
+                color = HyperTheme.colors.mutedText,
+                maxLines = 1
+            )
+            Text(
+                text = "₹$formattedPrize",
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun CardPillTag(
+    text: String,
+    backgroundColor: androidx.compose.ui.graphics.Color,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .height(20.dp)
+            .clip(CircleShape)
+            .background(backgroundColor)
+            .padding(horizontal = 9.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.35.sp
+            ),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -534,7 +643,7 @@ fun RegistrationResultDialog(
     val isSuccess = result is RegistrationResult.Success
     AlertDialog(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(21.dp),
         containerColor = HyperTheme.colors.cardSurface,
         icon = {
             Icon(
@@ -548,8 +657,7 @@ fun RegistrationResultDialog(
             Text(
                 text = if (isSuccess) "REGISTRATION CONFIRMED" else "REGISTRATION FAILED",
                 style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.Black,
-                    fontStyle = FontStyle.Italic
+                    fontWeight = FontWeight.Black
                 ),
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -573,7 +681,7 @@ fun RegistrationResultDialog(
             )
         },
         confirmButton = {
-            TextButton(onClick = onDismiss, shape = RoundedCornerShape(8.dp)) {
+            TextButton(onClick = onDismiss, shape = CircleShape) {
                 Text(
                     "OK",
                     color = MaterialTheme.colorScheme.primary,

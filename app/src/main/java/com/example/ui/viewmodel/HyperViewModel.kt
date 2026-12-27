@@ -84,6 +84,9 @@ import com.example.data.supabase.SupabaseTournamentRepository
 import com.example.data.supabase.SupabaseWalletRepository
 import com.example.data.model.MAX_TEAM_LOGO_BYTES
 import com.example.data.supabase.SupabaseResult
+import com.example.reminders.HyperAutoRemindersEngine
+import org.heaven.messaging.HNCM
+import org.heaven.messaging.HNCMNotificationPreferences
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -233,6 +236,7 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
     private val teamRepo: TeamRepository = SupabaseTeamRepository(restClient, notificationRepo)
     private val prefsSync = SupabasePreferencesSync(restClient, currentUserIdProvider)
     private val realtimeClient = SupabaseRealtimeClient(tokenProvider = { authRepo.getValidSessionToken() })
+    private val remindersEngine = HyperAutoRemindersEngine(application.applicationContext)
 
     private val _uiState = MutableStateFlow(HyperUiState())
     val uiState: StateFlow<HyperUiState> = _uiState.asStateFlow()
@@ -360,13 +364,33 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
                 listOf(tours, regs, wallet, txs, notifs)
             }.collect { values ->
                 @Suppress("UNCHECKED_CAST")
+                val tours = values[0] as List<Tournament>
+                @Suppress("UNCHECKED_CAST")
+                val regs = values[1] as List<TournamentRegistration>
+                val wallet = values[2] as Wallet
+                @Suppress("UNCHECKED_CAST")
+                val txs = values[3] as List<Transaction>
+                @Suppress("UNCHECKED_CAST")
+                val notifs = values[4] as List<AppNotification>
                 _uiState.update {
                     it.copy(
-                        tournaments = values[0] as List<Tournament>,
-                        registrations = values[1] as List<TournamentRegistration>,
-                        wallet = values[2] as Wallet,
-                        transactions = values[3] as List<Transaction>,
-                        notifications = values[4] as List<AppNotification>
+                        tournaments = tours,
+                        registrations = regs,
+                        wallet = wallet,
+                        transactions = txs,
+                        notifications = notifs
+                    )
+                }
+                val current = _uiState.value
+                if (current.isAuthenticated) {
+                    remindersEngine.syncTournamentReminders(
+                        tournaments = tours,
+                        registrations = regs,
+                        matchRemindersEnabled = current.notificationPrefs.matchReminders
+                    )
+                    remindersEngine.syncTransactionReminders(
+                        transactions = txs,
+                        walletAlertsEnabled = current.notificationPrefs.walletAlerts
                     )
                 }
             }
@@ -458,7 +482,7 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
             if (tables.isEmpty() || !_uiState.value.isAuthenticated) return@launch
 
             var shouldBumpRevision = false
-            if ("tournaments" in tables) {
+            if ("tournaments" in tables || "games" in tables) {
                 tournamentRepo.refresh()
                 matchRepo.refresh()
                 shouldBumpRevision = true
@@ -510,11 +534,17 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
         if (!_uiState.value.isAuthenticated) return
         refreshAllData(silent = true)
         startLiveSync()
+        if (HNCM.isInitialized()) {
+            HNCM.startForegroundSession()
+        }
     }
 
     fun onAppBackgrounded() {
         isAppInForeground = false
         stopLiveSync()
+        if (HNCM.isInitialized()) {
+            HNCM.stopForegroundSession()
+        }
     }
 
     private fun startLiveSync() {
@@ -1155,7 +1185,16 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
 
     suspend fun requestWithdrawal(amount: Int, payoutNote: String): Result<String> {
         val res = walletRepo.requestWithdrawal(amount, payoutNote)
-        if (res.isSuccess) notificationRepo.refresh()
+        if (res.isSuccess) {
+            val refOrMsg = res.getOrNull().orEmpty().ifBlank { "wd_${System.currentTimeMillis()}" }
+            remindersEngine.onWithdrawalSubmitted(
+                referenceOrTxId = refOrMsg,
+                amount = amount,
+                walletAlertsEnabled = _uiState.value.notificationPrefs.walletAlerts
+            )
+            notificationRepo.refresh()
+            walletRepo.refresh()
+        }
         return res
     }
 
@@ -1178,11 +1217,22 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
 
     // --- Notifications ---
     fun markNotificationRead(id: String) {
-        viewModelScope.launch { notificationRepo.markRead(id) }
+        viewModelScope.launch {
+            notificationRepo.markRead(id)
+            if (HNCM.isInitialized()) {
+                HNCM.markAsRead(id)
+            }
+        }
     }
 
     fun markAllNotificationsRead() {
-        viewModelScope.launch { notificationRepo.markAllRead() }
+        viewModelScope.launch {
+            val unreadIds = _uiState.value.notifications.filter { !it.isRead }.map { it.id }
+            notificationRepo.markAllRead()
+            if (HNCM.isInitialized()) {
+                unreadIds.forEach { HNCM.markAsRead(it) }
+            }
+        }
     }
 
     // --- Profile & Settings ---
@@ -1240,7 +1290,31 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
             prefsStore.updateNotificationPrefs(prefs)
             val s = _uiState.value
             prefsSync.sync(s.appearanceMode, prefs, s.securityPrefs)
+            remindersEngine.syncTournamentReminders(
+                tournaments = s.tournaments,
+                registrations = s.registrations,
+                matchRemindersEnabled = prefs.matchReminders
+            )
+            if (HNCM.isInitialized()) {
+                HNCM.updateNotificationPreferences(
+                    HNCMNotificationPreferences(
+                        cloudNotificationsEnabled = prefs.cloudAnnouncements,
+                        matchReminders = prefs.matchReminders,
+                        roomCredentials = prefs.roomCredentials,
+                        walletAlerts = prefs.walletAlerts,
+                        teamInvites = prefs.teamInvites,
+                        cloudAnnouncements = prefs.cloudAnnouncements
+                    )
+                )
+            }
         }
+    }
+
+    suspend fun shouldPromptNotificationPermission(): Boolean =
+        !prefsStore.hasPromptedNotificationPermission()
+
+    fun markNotificationPermissionPrompted() {
+        viewModelScope.launch { prefsStore.markNotificationPermissionPrompted() }
     }
 
     fun updateSecurityPrefs(prefs: SecurityPreferences) {
@@ -1574,6 +1648,10 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
         synchronized(pendingChangedTables) { pendingChangedTables.clear() }
         viewModelScope.launch {
             authRepo.signOut()
+            if (HNCM.isInitialized()) {
+                runCatching { HNCM.onUserSignedOut() }
+            }
+            runCatching { remindersEngine.onLogout() }
             tournamentRepo.clear()
             matchRepo.clear()
             walletRepo.clear()

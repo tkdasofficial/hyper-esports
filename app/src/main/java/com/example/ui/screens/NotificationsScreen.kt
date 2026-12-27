@@ -253,13 +253,13 @@ private fun NotificationBlueprintRow(
         ) {
             Box(
                 modifier = Modifier
-                    .size(36.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .size(38.dp)
+                    .clip(CircleShape)
                     .background(if (!notif.isRead) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f) else HyperTheme.colors.deepSurface)
                     .border(
                         1.dp,
                         if (!notif.isRead) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f) else HyperTheme.colors.subtleDivider,
-                        RoundedCornerShape(8.dp)
+                        CircleShape
                     ),
                 contentAlignment = Alignment.Center
             ) {

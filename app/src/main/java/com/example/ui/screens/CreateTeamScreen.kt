@@ -38,7 +38,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -146,8 +145,7 @@ fun CreateTeamScreen(
                                 Text(
                                     text = liveTeam.name,
                                     style = MaterialTheme.typography.headlineMedium.copy(
-                                        fontWeight = FontWeight.Black,
-                                        fontStyle = FontStyle.Italic
+                                        fontWeight = FontWeight.Black
                                     ),
                                     color = MaterialTheme.colorScheme.onSurface,
                                     textAlign = TextAlign.Center
@@ -190,7 +188,7 @@ fun CreateTeamScreen(
                         if (state.currentTeam != null) {
                             item {
                                 Surface(
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(19.dp),
                                     color = HyperTheme.colors.elevatedSurface,
                                     border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
                                     modifier = Modifier.fillMaxWidth()

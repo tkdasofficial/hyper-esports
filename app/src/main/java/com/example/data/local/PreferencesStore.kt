@@ -68,8 +68,10 @@ class PreferencesStore(private val context: Context) {
         val PREF_ROOM_CREDS = booleanPreferencesKey("pref_room_creds")
         val PREF_WALLET_ALERTS = booleanPreferencesKey("pref_wallet_alerts")
         val PREF_TEAM_INVITES = booleanPreferencesKey("pref_team_invites")
+        val PREF_CLOUD_ANNOUNCEMENTS = booleanPreferencesKey("pref_cloud_announcements")
         val PREF_LOGIN_ALERTS = booleanPreferencesKey("pref_login_alerts")
         val PREF_CONFIRM_WITHDRAW = booleanPreferencesKey("pref_confirm_withdraw")
+        val NOTIF_PERMISSION_PROMPTED = booleanPreferencesKey("notif_permission_prompted")
         val TEAM_STATE_JSON = stringPreferencesKey("team_state_json")
 
         fun readNotifIds(userId: String) = stringSetPreferencesKey("read_notif_ids_$userId")
@@ -104,7 +106,8 @@ class PreferencesStore(private val context: Context) {
                 matchReminders = prefs[Keys.PREF_MATCH_REMINDERS] ?: true,
                 roomCredentials = prefs[Keys.PREF_ROOM_CREDS] ?: true,
                 walletAlerts = prefs[Keys.PREF_WALLET_ALERTS] ?: true,
-                teamInvites = prefs[Keys.PREF_TEAM_INVITES] ?: true
+                teamInvites = prefs[Keys.PREF_TEAM_INVITES] ?: true,
+                cloudAnnouncements = prefs[Keys.PREF_CLOUD_ANNOUNCEMENTS] ?: true
             ),
             securityPrefs = SecurityPreferences(
                 loginAlerts = prefs[Keys.PREF_LOGIN_ALERTS] ?: true,
@@ -155,7 +158,15 @@ class PreferencesStore(private val context: Context) {
             it[Keys.PREF_ROOM_CREDS] = prefs.roomCredentials
             it[Keys.PREF_WALLET_ALERTS] = prefs.walletAlerts
             it[Keys.PREF_TEAM_INVITES] = prefs.teamInvites
+            it[Keys.PREF_CLOUD_ANNOUNCEMENTS] = prefs.cloudAnnouncements
         }
+    }
+
+    suspend fun hasPromptedNotificationPermission(): Boolean =
+        context.dataStore.data.first()[Keys.NOTIF_PERMISSION_PROMPTED] ?: false
+
+    suspend fun markNotificationPermissionPrompted() {
+        context.dataStore.edit { it[Keys.NOTIF_PERMISSION_PROMPTED] = true }
     }
 
     suspend fun updateSecurityPrefs(prefs: SecurityPreferences) {

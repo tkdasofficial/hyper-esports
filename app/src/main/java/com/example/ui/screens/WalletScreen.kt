@@ -60,7 +60,6 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -165,7 +164,6 @@ fun WalletScreen(
                                             text = formatInr(state.wallet.totalBalance),
                                             style = MaterialTheme.typography.displaySmall.copy(
                                                 fontWeight = FontWeight.Black,
-                                                fontStyle = FontStyle.Italic,
                                                 fontFeatureSettings = "tnum",
                                                 fontSize = 32.sp
                                             ),
@@ -230,7 +228,7 @@ fun WalletScreen(
                     feedbackMessage?.let { msg ->
                         item {
                             Surface(
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(16.dp),
                                 color = HyperTheme.colors.elevatedSurface,
                                 border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
                                 modifier = Modifier
@@ -423,7 +421,6 @@ private fun SubBalanceCell(
             text = value,
             style = MaterialTheme.typography.titleMedium.copy(
                 fontWeight = FontWeight.Black,
-                fontStyle = FontStyle.Italic,
                 fontFeatureSettings = "tnum",
                 fontSize = 18.sp
             ),
@@ -458,10 +455,10 @@ private fun LedgerTransactionRow(
     ) {
         Box(
             modifier = Modifier
-                .size(36.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .size(38.dp)
+                .clip(CircleShape)
                 .background(HyperTheme.colors.deepSurface)
-                .border(1.dp, HyperTheme.colors.subtleDivider, RoundedCornerShape(8.dp)),
+                .border(1.dp, HyperTheme.colors.subtleDivider, CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -500,12 +497,12 @@ private fun LedgerTransactionRow(
                 if (transaction.referenceId.isNotBlank()) {
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
+                            .clip(CircleShape)
                             .clickable(role = Role.Button) {
                                 clipboard.setText(AnnotatedString(transaction.referenceId))
                                 onCopyRef(transaction.referenceId)
                             }
-                            .padding(horizontal = 3.dp, vertical = 1.dp),
+                            .padding(horizontal = 5.dp, vertical = 1.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
@@ -538,7 +535,6 @@ private fun LedgerTransactionRow(
                 text = "${if (transaction.isCredit) "+" else "-"}${formatInr(transaction.amount)}",
                 style = MaterialTheme.typography.labelLarge.copy(
                     fontWeight = FontWeight.Black,
-                    fontStyle = FontStyle.Italic,
                     fontFeatureSettings = "tnum",
                     fontSize = 13.5.sp
                 ),
@@ -618,8 +614,7 @@ private fun WalletAmountSheet(
             Text(
                 text = title.uppercase(),
                 style = MaterialTheme.typography.titleLarge.copy(
-                    fontWeight = FontWeight.Black,
-                    fontStyle = FontStyle.Italic
+                    fontWeight = FontWeight.Black
                 ),
                 color = MaterialTheme.colorScheme.onSurface
             )

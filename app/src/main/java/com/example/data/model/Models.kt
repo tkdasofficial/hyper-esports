@@ -100,16 +100,30 @@ data class Tournament(
     val organizerName: String = "Hyper eSports",
     val isTestData: Boolean = false,
     val updatedAt: String? = null,
-    val registrationOpen: Boolean = true
+    val registrationOpen: Boolean = true,
+    val gameId: String? = null,
+    val gameSlug: String? = null,
+    val gameLogoUrl: String? = null,
+    val tagline: String? = null,
+    val startsAtEpochMillis: Long? = null
 ) {
     val availableSlots: Int get() = (totalSlots - filledSlots).coerceAtLeast(0)
     val isFull: Boolean get() = availableSlots == 0
+    val cardTagline: String
+        get() = tagline
+            ?.takeIf { it.isNotBlank() }
+            ?.take(MAX_TAGLINE_LENGTH)
+            ?: title
     val gameVersionLabel: String
         get() = when (gameVersion.lowercase()) {
             "free_fire" -> "Free Fire"
             "both" -> "FF / FF MAX"
             else -> "Free Fire MAX"
         }
+
+    companion object {
+        const val MAX_TAGLINE_LENGTH = 40
+    }
 }
 
 data class TournamentMatch(
@@ -412,7 +426,8 @@ data class NotificationPreferences(
     val matchReminders: Boolean = true,
     val roomCredentials: Boolean = true,
     val walletAlerts: Boolean = true,
-    val teamInvites: Boolean = true
+    val teamInvites: Boolean = true,
+    val cloudAnnouncements: Boolean = true
 )
 
 data class SecurityPreferences(

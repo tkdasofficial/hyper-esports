@@ -43,7 +43,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -68,8 +67,7 @@ fun TeamLogoAvatar(
     highlightBorder: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val cornerRadius = (size * 0.24f).coerceIn(8.dp, 16.dp)
-    val shape = RoundedCornerShape(cornerRadius)
+    val shape = CircleShape
     val borderColor = if (highlightBorder) MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
     else HyperTheme.colors.subtleDivider
 
@@ -80,7 +78,7 @@ fun TeamLogoAvatar(
             label = teamName.ifBlank { "SQ" },
             size = size,
             inverted = highlightBorder,
-            cornerRadius = cornerRadius,
+            cornerRadius = size / 2,
             modifier = modifier
         )
     } else {
@@ -119,8 +117,8 @@ fun TeamCodePill(
     val clipboard = LocalClipboardManager.current
 
     Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = HyperTheme.colors.deepSurface,
+        shape = CircleShape,
+        color = HyperTheme.colors.elevatedSurface,
         border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
         modifier = modifier
             .height(48.dp)
@@ -139,7 +137,6 @@ fun TeamCodePill(
                 text = code.uppercase(),
                 style = MaterialTheme.typography.labelLarge.copy(
                     fontWeight = FontWeight.Black,
-                    fontStyle = FontStyle.Italic,
                     letterSpacing = 0.8.sp,
                     fontFeatureSettings = "tnum"
                 ),
@@ -321,8 +318,7 @@ fun MemberInitialAvatar(
         Text(
             text = initials,
             style = MaterialTheme.typography.labelMedium.copy(
-                fontWeight = FontWeight.Black,
-                fontStyle = FontStyle.Italic
+                fontWeight = FontWeight.Black
             ),
             color = if (isLeader) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
         )

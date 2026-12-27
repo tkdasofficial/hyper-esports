@@ -36,7 +36,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -148,8 +147,7 @@ fun TeamDetailsScreen(
                                             Text(
                                                 text = team.name,
                                                 style = MaterialTheme.typography.headlineSmall.copy(
-                                                    fontWeight = FontWeight.Black,
-                                                    fontStyle = FontStyle.Italic
+                                                    fontWeight = FontWeight.Black
                                                 ),
                                                 color = MaterialTheme.colorScheme.onSurface,
                                                 maxLines = 1,

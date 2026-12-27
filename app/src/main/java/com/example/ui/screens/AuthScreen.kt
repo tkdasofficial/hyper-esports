@@ -47,7 +47,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -210,7 +209,6 @@ private fun AuthWelcomeContent(
                             text = "Hyper eSports",
                             style = MaterialTheme.typography.headlineMedium.copy(
                                 fontWeight = FontWeight.Bold,
-                                fontStyle = FontStyle.Normal,
                                 letterSpacing = 0.sp
                             ),
                             color = MaterialTheme.colorScheme.onSurface,
@@ -254,7 +252,7 @@ private fun AuthWelcomeContent(
                         if (welcomeNotice != null) {
                             Spacer(modifier = Modifier.height(16.dp))
                             Surface(
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(16.dp),
                                 color = HyperTheme.colors.deepSurface,
                                 border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider)
                             ) {
@@ -363,8 +361,7 @@ private fun AuthEmailContent(
                         Text(
                             text = "SIGN IN WITH EMAIL",
                             style = MaterialTheme.typography.titleLarge.copy(
-                                fontWeight = FontWeight.Black,
-                                fontStyle = FontStyle.Italic
+                                fontWeight = FontWeight.Black
                             ),
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -441,8 +438,7 @@ private fun AuthOtpContent(
                         Text(
                             text = "VERIFY 8-DIGIT CODE",
                             style = MaterialTheme.typography.titleLarge.copy(
-                                fontWeight = FontWeight.Black,
-                                fontStyle = FontStyle.Italic
+                                fontWeight = FontWeight.Black
                             ),
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -455,7 +451,7 @@ private fun AuthOtpContent(
 
                         Spacer(modifier = Modifier.height(14.dp))
                         Surface(
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(16.dp),
                             color = HyperTheme.colors.deepSurface,
                             border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider)
                         ) {

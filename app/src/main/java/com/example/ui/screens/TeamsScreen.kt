@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -49,7 +50,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -137,9 +137,9 @@ fun TeamsScreen(
                             Row(
                                 modifier = Modifier
                                     .height(34.dp)
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(CircleShape)
                                     .background(MaterialTheme.colorScheme.primary)
-                                    .padding(horizontal = 12.dp),
+                                    .padding(horizontal = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
@@ -214,8 +214,7 @@ fun TeamsScreen(
                                         Text(
                                             text = activeTeam.name,
                                             style = MaterialTheme.typography.titleMedium.copy(
-                                                fontWeight = FontWeight.Black,
-                                                fontStyle = FontStyle.Italic
+                                                fontWeight = FontWeight.Black
                                             ),
                                             color = MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1,
@@ -399,7 +398,7 @@ private fun BlueprintTeamActionButton(
     testTag: String? = null
 ) {
     Surface(
-        shape = RoundedCornerShape(10.dp),
+        shape = CircleShape,
         color = if (highlight) MaterialTheme.colorScheme.primary else HyperTheme.colors.cardSurface,
         border = BorderStroke(1.dp, if (highlight) MaterialTheme.colorScheme.primary else HyperTheme.colors.subtleDivider),
         modifier = modifier
@@ -451,7 +450,7 @@ private fun BlueprintPublicTeamCard(
     val ctaEnabled = !team.isFull && !isPendingRequest && !userHasTeam
 
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(19.dp),
         color = HyperTheme.colors.cardSurface,
         border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
         modifier = Modifier
@@ -482,8 +481,7 @@ private fun BlueprintPublicTeamCard(
                         Text(
                             text = team.name,
                             style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.Black,
-                                fontStyle = FontStyle.Italic
+                                fontWeight = FontWeight.Black
                             ),
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
@@ -554,8 +552,8 @@ private fun BlueprintPublicTeamCard(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(34.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .height(36.dp)
+                            .clip(CircleShape)
                             .background(HyperTheme.colors.elevatedSurface),
                         contentAlignment = Alignment.Center
                     ) {
@@ -585,8 +583,8 @@ private fun BlueprintPublicTeamCard(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(34.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .height(36.dp)
+                            .clip(CircleShape)
                             .background(if (ctaEnabled) MaterialTheme.colorScheme.primary else HyperTheme.colors.elevatedSurface),
                         contentAlignment = Alignment.Center
                     ) {

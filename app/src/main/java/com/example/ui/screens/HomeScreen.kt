@@ -41,10 +41,10 @@ import com.example.ui.viewmodel.HyperUiState
 import kotlinx.coroutines.launch
 
 /**
- * Home feed matching the web blueprint:
+ * Home feed matching the hyper-esports-web-ui design:
  * - Primary header (`Hyper eSports`, Profile left, Search + Notifications right)
  * - Compact quick filter strip (`All`, `BR SOLO`, `BR DUO`, `BR SQUAD`, etc.)
- * - Beveled chamfered `TournamentCard` list (1-col compact, 2-col expanded)
+ * - Unified rounded Obsidian Monochrome `TournamentCard` list (1-col compact, 2-col expanded)
  */
 @Composable
 fun HomeScreen(

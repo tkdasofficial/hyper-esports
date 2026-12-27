@@ -27,10 +27,12 @@ import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.BatterySaver
 import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -46,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -54,9 +57,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.runtime.DisposableEffect
 import com.example.data.model.AppearanceMode
 import com.example.data.model.NotificationPreferences
 import com.example.data.model.SecurityPreferences
+import com.example.reminders.DevicePowerSettingsHelper
 import com.example.ui.components.ChamferedFrameSurface
 import com.example.ui.components.HyperConfirmDialog
 import com.example.ui.components.HyperGroupedCard
@@ -87,6 +95,20 @@ fun SettingsScreen(
     onLogoutConfirmed: () -> Unit
 ) {
     var showLogoutDialog by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var systemNotificationsEnabled by remember {
+        mutableStateOf(DevicePowerSettingsHelper.areNotificationsEnabled(context))
+    }
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                systemNotificationsEnabled = DevicePowerSettingsHelper.areNotificationsEnabled(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     Column(
         modifier = Modifier
@@ -139,9 +161,9 @@ fun SettingsScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(CircleShape)
                                     .background(HyperTheme.colors.deepSurface)
-                                    .border(1.dp, HyperTheme.colors.subtleDivider, RoundedCornerShape(10.dp))
+                                    .border(1.dp, HyperTheme.colors.subtleDivider, CircleShape)
                                     .padding(4.dp),
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
@@ -155,7 +177,7 @@ fun SettingsScreen(
                                         modifier = Modifier
                                             .weight(1f)
                                             .height(48.dp)
-                                            .clip(RoundedCornerShape(8.dp))
+                                            .clip(CircleShape)
                                             .background(
                                                 if (isSelected) MaterialTheme.colorScheme.primary
                                                 else androidx.compose.ui.graphics.Color.Transparent
@@ -232,6 +254,31 @@ fun SettingsScreen(
                                     onUpdateNotificationPrefs(state.notificationPrefs.copy(teamInvites = it))
                                 }
                             )
+                            HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.elevatedSurface)
+                            SettingsBlueprintToggleRow(
+                                title = "Cloud Announcements",
+                                subtitle = "Official updates from Hyper eSports",
+                                checked = state.notificationPrefs.cloudAnnouncements,
+                                onCheckedChange = {
+                                    onUpdateNotificationPrefs(state.notificationPrefs.copy(cloudAnnouncements = it))
+                                }
+                            )
+                            HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.elevatedSurface)
+                            SettingsBlueprintNavRow(
+                                icon = Icons.Filled.NotificationsActive,
+                                label = if (systemNotificationsEnabled) {
+                                    "System Notifications (On)"
+                                } else {
+                                    "Enable System Notifications"
+                                },
+                                onClick = { DevicePowerSettingsHelper.openAppNotificationSettings(context) }
+                            )
+                            HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.elevatedSurface)
+                            SettingsBlueprintNavRow(
+                                icon = Icons.Filled.BatterySaver,
+                                label = "Battery & Autostart Setup",
+                                onClick = { DevicePowerSettingsHelper.openRecommendedPowerSettings(context) }
+                            )
                         }
                     }
                 }
@@ -282,7 +329,7 @@ fun SettingsScreen(
                 item {
                     Surface(
                         onClick = { showLogoutDialog = true },
-                        shape = RoundedCornerShape(12.dp),
+                        shape = CircleShape,
                         color = HyperTheme.colors.cardSurface,
                         border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
                         modifier = Modifier
@@ -390,10 +437,10 @@ private fun SettingsBlueprintNavRow(
     ) {
         Box(
             modifier = Modifier
-                .size(32.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .size(34.dp)
+                .clip(CircleShape)
                 .background(HyperTheme.colors.deepSurface)
-                .border(1.dp, HyperTheme.colors.subtleDivider, RoundedCornerShape(8.dp)),
+                .border(1.dp, HyperTheme.colors.subtleDivider, CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Icon(

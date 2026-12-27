@@ -25,3 +25,4 @@ dependencyResolutionManagement {
 rootProject.name = "Hyper eSports"
 
 include(":app")
+include(":heaven-native-cloud-messaging")

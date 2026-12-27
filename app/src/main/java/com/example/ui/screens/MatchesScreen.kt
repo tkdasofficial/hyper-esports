@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -43,7 +44,6 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -286,7 +286,9 @@ private fun MyMatchBlueprintCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(IntrinsicSize.Min)
-                            .background(HyperTheme.colors.cardSurface)
+                            .clip(RoundedCornerShape(14.dp))
+                            .border(1.dp, HyperTheme.colors.subtleDivider, RoundedCornerShape(14.dp))
+                            .background(HyperTheme.colors.deepSurface)
                     ) {
                         MatchResultCell(
                             label = "RANK",
@@ -341,9 +343,7 @@ private fun MyMatchBlueprintCard(
                     val roomId = registration.roomId.orEmpty()
                     val password = registration.roomPassword.orEmpty()
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         RoomCredBox(
@@ -375,9 +375,7 @@ private fun MyMatchBlueprintCard(
 
                 else -> {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -396,7 +394,6 @@ private fun MyMatchBlueprintCard(
                                     ?: tournament.scheduleText,
                                 style = MaterialTheme.typography.titleSmall.copy(
                                     fontWeight = FontWeight.Black,
-                                    fontStyle = FontStyle.Italic,
                                     fontFeatureSettings = "tnum"
                                 ),
                                 color = MaterialTheme.colorScheme.onSurface,
@@ -407,10 +404,10 @@ private fun MyMatchBlueprintCard(
 
                         Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(CircleShape)
                                 .background(HyperTheme.colors.elevatedSurface)
-                                .border(1.dp, HyperTheme.colors.subtleDivider, RoundedCornerShape(8.dp))
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                .border(1.dp, HyperTheme.colors.subtleDivider, CircleShape)
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
@@ -468,7 +465,6 @@ private fun MatchResultCell(
             text = value,
             style = MaterialTheme.typography.titleSmall.copy(
                 fontWeight = FontWeight.Black,
-                fontStyle = FontStyle.Italic,
                 fontFeatureSettings = "tnum",
                 fontSize = 13.5.sp
             ),
@@ -490,46 +486,36 @@ private fun RoomCredBox(
     Row(
         modifier = modifier
             .height(48.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(HyperTheme.colors.cardSurface)
-            .border(1.dp, HyperTheme.colors.subtleDivider, RoundedCornerShape(8.dp))
+            .clip(CircleShape)
+            .background(HyperTheme.colors.elevatedSurface)
+            .border(1.dp, HyperTheme.colors.subtleDivider, CircleShape)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Icon(
             imageVector = leadingIcon,
-            contentDescription = null,
+            contentDescription = label,
             tint = HyperTheme.colors.mutedText,
-            modifier = Modifier.size(14.dp)
+            modifier = Modifier.size(16.dp)
         )
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 8.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.8.sp
-                ),
-                color = HyperTheme.colors.mutedText
-            )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = FontWeight.Black,
-                    fontFeatureSettings = "tnum"
-                ),
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+        Text(
+            text = value,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontWeight = FontWeight.Black,
+                fontFeatureSettings = "tnum"
+            ),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
         Icon(
             imageVector = Icons.Outlined.ContentCopy,
             contentDescription = "Copy $label",
             tint = HyperTheme.colors.supportingText,
-            modifier = Modifier.size(14.dp)
+            modifier = Modifier.size(15.dp)
         )
     }
 }

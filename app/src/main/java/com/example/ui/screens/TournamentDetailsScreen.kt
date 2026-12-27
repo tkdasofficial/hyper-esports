@@ -64,7 +64,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -215,9 +214,7 @@ fun TournamentDetailsScreen(
                     modifier = Modifier.padding(16.dp)
                 )
             } else {
-                val previewPainter = if (LocalInspectionMode.current) {
-                    painterResource(tournament.imageRes)
-                } else null
+                val previewPainter = painterResource(tournament.imageRes)
 
                 val formatLabel = remember(tournament) {
                     when (tournament.gameMode) {
@@ -280,15 +277,17 @@ fun TournamentDetailsScreen(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .aspectRatio(1f)
-                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .clip(RoundedCornerShape(13.dp))
                                                     .background(HyperTheme.colors.deepSurface)
-                                                    .border(1.dp, HyperTheme.colors.subtleDivider, RoundedCornerShape(10.dp))
+                                                    .border(1.dp, HyperTheme.colors.subtleDivider, RoundedCornerShape(13.dp))
                                             ) {
+                                                val logoModel: Any = tournament.gameLogoUrl?.takeIf { it.isNotBlank() } ?: tournament.imageRes
                                                 AsyncImage(
-                                                    model = tournament.imageRes,
-                                                    contentDescription = tournament.title,
+                                                    model = logoModel,
+                                                    contentDescription = "${tournament.gameName} — ${tournament.title}",
                                                     placeholder = previewPainter,
                                                     error = previewPainter,
+                                                    fallback = previewPainter,
                                                     contentScale = ContentScale.Crop,
                                                     modifier = Modifier.fillMaxSize()
                                                 )
@@ -309,10 +308,10 @@ fun TournamentDetailsScreen(
                                             Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .clip(RoundedCornerShape(6.dp))
-                                                    .background(HyperTheme.colors.deepSurface)
-                                                    .border(1.dp, HyperTheme.colors.subtleDivider, RoundedCornerShape(6.dp))
-                                                    .padding(horizontal = 5.dp, vertical = 4.dp),
+                                                    .clip(CircleShape)
+                                                    .background(HyperTheme.colors.elevatedSurface)
+                                                    .border(1.dp, HyperTheme.colors.subtleDivider, CircleShape)
+                                                    .padding(horizontal = 8.dp, vertical = 4.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(3.dp)
                                             ) {
@@ -354,7 +353,6 @@ fun TournamentDetailsScreen(
                                                     text = headline,
                                                     style = MaterialTheme.typography.titleLarge.copy(
                                                         fontWeight = FontWeight.Black,
-                                                        fontStyle = FontStyle.Italic,
                                                         fontSize = 20.sp
                                                     ),
                                                     color = MaterialTheme.colorScheme.onSurface,
@@ -402,7 +400,6 @@ fun TournamentDetailsScreen(
                                                             text = formatInr(tournament.prizePool),
                                                             style = MaterialTheme.typography.titleMedium.copy(
                                                                 fontWeight = FontWeight.Black,
-                                                                fontStyle = FontStyle.Italic,
                                                                 fontFeatureSettings = "tnum"
                                                             ),
                                                             color = MaterialTheme.colorScheme.onSurface
@@ -440,7 +437,6 @@ fun TournamentDetailsScreen(
                                                             text = if (tournament.entryFee == 0) "FREE" else formatInr(tournament.entryFee),
                                                             style = MaterialTheme.typography.titleMedium.copy(
                                                                 fontWeight = FontWeight.Black,
-                                                                fontStyle = FontStyle.Italic,
                                                                 fontFeatureSettings = "tnum"
                                                             ),
                                                             color = MaterialTheme.colorScheme.onSurface
@@ -474,7 +470,6 @@ fun TournamentDetailsScreen(
                                             text = "$effectiveFilledSlots/${tournament.totalSlots}",
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontWeight = FontWeight.Black,
-                                                fontStyle = FontStyle.Italic,
                                                 fontFeatureSettings = "tnum"
                                             ),
                                             color = MaterialTheme.colorScheme.onSurface
@@ -602,7 +597,6 @@ fun TournamentDetailsScreen(
                                         text = if (tournament.entryFee == 0) "FREE" else formatInr(tournament.entryFee),
                                         style = MaterialTheme.typography.titleLarge.copy(
                                             fontWeight = FontWeight.Black,
-                                            fontStyle = FontStyle.Italic,
                                             fontFeatureSettings = "tnum"
                                         ),
                                         color = MaterialTheme.colorScheme.onSurface
@@ -670,7 +664,7 @@ fun TournamentDetailsScreen(
         val isSuccess = res is RegistrationResult.Success
         AlertDialog(
             onDismissRequest = { resultDialog = null },
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(21.dp),
             containerColor = HyperTheme.colors.cardSurface,
             icon = {
                 Icon(
@@ -684,8 +678,7 @@ fun TournamentDetailsScreen(
                 Text(
                     text = if (isSuccess) "REGISTRATION CONFIRMED" else "REGISTRATION FAILED",
                     style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Black,
-                        fontStyle = FontStyle.Italic
+                        fontWeight = FontWeight.Black
                     ),
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -709,7 +702,7 @@ fun TournamentDetailsScreen(
                 )
             },
             confirmButton = {
-                TextButton(onClick = { resultDialog = null }, shape = RoundedCornerShape(8.dp)) {
+                TextButton(onClick = { resultDialog = null }, shape = CircleShape) {
                     Text(
                         "OK",
                         color = MaterialTheme.colorScheme.onSurface,
@@ -728,7 +721,7 @@ private fun DetailsSegmentedTabBar(
     onSelectTab: (TournamentDetailsTab) -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = CircleShape,
         color = HyperTheme.colors.cardSurface,
         border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
         modifier = Modifier.fillMaxWidth()
@@ -746,7 +739,7 @@ private fun DetailsSegmentedTabBar(
                     modifier = Modifier
                         .weight(1f)
                         .height(40.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(CircleShape)
                         .background(if (selected) MaterialTheme.colorScheme.primary else HyperTheme.colors.cardSurface)
                         .clickable(role = Role.Tab) { onSelectTab(tab) }
                         .testTag("details_tab_${tab.name.lowercase()}"),

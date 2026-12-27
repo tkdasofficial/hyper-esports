@@ -39,15 +39,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.HyperTheme
-import com.example.ui.theme.rememberChamferedCardShape
-import com.example.ui.theme.rememberParallelogramShape
 import com.example.util.LocalPerformanceProfile
 import java.text.NumberFormat
 import java.util.Locale
@@ -58,81 +55,48 @@ fun formatInr(amount: Int): String {
 }
 
 /**
- * Beveled chamfered card container matching `.match-card-frame` from the web blueprint:
- * outer 1.dp beveled border frame + inner card surface + subtle corner glow accents.
+ * Rounded Obsidian Monochrome card container replacing legacy chamfered frames.
+ * Signature parameters are preserved for drop-in compatibility across all screens.
  */
 @Composable
 fun ChamferedFrameSurface(
     modifier: Modifier = Modifier,
-    cutSize: Dp = 14.dp,
+    @Suppress("UNUSED_PARAMETER") cutSize: Dp = 19.dp,
     borderColor: Color = HyperTheme.colors.subtleDivider,
     borderWidth: Dp = 1.dp,
     containerColor: Color = HyperTheme.colors.cardSurface,
-    showBottomRightGlow: Boolean = true,
+    @Suppress("UNUSED_PARAMETER") showBottomRightGlow: Boolean = false,
     onClick: (() -> Unit)? = null,
     testTag: String? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val outerShape = rememberChamferedCardShape(cutSize = cutSize)
-    val innerShape = rememberChamferedCardShape(cutSize = (cutSize - borderWidth).coerceAtLeast(2.dp))
-    val glowColor = MaterialTheme.colorScheme.onSurface
-    val glowAlphaTop = if (HyperTheme.colors.isDark) 0.09f else 0.04f
-    val glowAlphaBottom = if (HyperTheme.colors.isDark) 0.06f else 0.03f
-
-    Box(
+    val cardShape = RoundedCornerShape(19.dp)
+    Surface(
+        shape = cardShape,
+        color = containerColor,
+        border = BorderStroke(borderWidth, borderColor),
         modifier = modifier
             .fillMaxWidth()
-            .clip(outerShape)
-            .background(borderColor)
-            .let { base ->
-                if (onClick != null) base.clickable(role = Role.Button, onClick = onClick) else base
-            }
             .let { base ->
                 if (testTag != null) base.testTag(testTag) else base
             }
-            .padding(borderWidth)
+            .let { base ->
+                if (onClick != null) {
+                    base
+                        .clip(cardShape)
+                        .clickable(role = Role.Button, onClick = onClick)
+                } else base
+            }
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(innerShape)
-                .background(containerColor)
-        ) {
-            val enableGlows = LocalPerformanceProfile.current.enableGlowsAndShadows
-            // Subtle top-left technical highlight glow (skipped on low-end devices to cut overdraw)
-            if (enableGlows) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .size(width = 128.dp, height = 64.dp)
-                        .background(
-                            Brush.linearGradient(
-                                colors = listOf(glowColor.copy(alpha = glowAlphaTop), Color.Transparent)
-                            )
-                        )
-                )
-            }
-            // Optional bottom-right subtle highlight glow
-            if (showBottomRightGlow && enableGlows) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .size(width = 112.dp, height = 56.dp)
-                        .background(
-                            Brush.linearGradient(
-                                colors = listOf(Color.Transparent, glowColor.copy(alpha = glowAlphaBottom))
-                            )
-                        )
-                )
-            }
+        Box(modifier = Modifier.fillMaxWidth()) {
             content()
         }
     }
 }
 
 /**
- * Signature slanted parallelogram CTA matching `.match-card-cta` from the web blueprint.
- * Houses the slanted visual inside a >= 48.dp touch target when needed.
+ * Clean capsule pill CTA button replacing legacy slanted parallelogram buttons.
+ * Houses the pill visual inside a >= 48.dp accessible touch target.
  */
 @Composable
 fun ParallelogramButton(
@@ -144,11 +108,10 @@ fun ParallelogramButton(
     contentColor: Color = MaterialTheme.colorScheme.onPrimary,
     disabledContainerColor: Color = HyperTheme.colors.elevatedSurface,
     disabledContentColor: Color = HyperTheme.colors.mutedText,
-    visualHeight: Dp = 36.dp,
-    slant: Dp = 10.dp,
+    visualHeight: Dp = 40.dp,
+    @Suppress("UNUSED_PARAMETER") slant: Dp = 0.dp,
     testTag: String? = null
 ) {
-    val shape = rememberParallelogramShape(slant = slant)
     val bg = if (enabled) containerColor else disabledContainerColor
     val fg = if (enabled) contentColor else disabledContentColor
 
@@ -156,6 +119,7 @@ fun ParallelogramButton(
         modifier = modifier
             .height(48.dp)
             .let { if (testTag != null) it.testTag(testTag) else it }
+            .clip(CircleShape)
             .clickable(
                 enabled = enabled,
                 role = Role.Button,
@@ -166,17 +130,16 @@ fun ParallelogramButton(
         Box(
             modifier = Modifier
                 .height(visualHeight)
-                .clip(shape)
+                .clip(CircleShape)
                 .background(bg)
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = 24.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = text.uppercase(),
                 style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = FontWeight.Black,
-                    fontStyle = FontStyle.Italic,
-                    letterSpacing = 0.8.sp
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.6.sp
                 ),
                 color = fg,
                 maxLines = 1,
@@ -264,7 +227,7 @@ fun HyperGroupedCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(19.dp),
         color = HyperTheme.colors.cardSurface,
         border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
         modifier = modifier.fillMaxWidth()
@@ -374,7 +337,7 @@ fun HyperSwitch(
 }
 
 /**
- * Micro rounded badge chip used on beveled cards (e.g., `BR`, `SQUAD`, `BERMUDA`).
+ * Micro capsule pill badge used across cards, rosters, and headers.
  */
 @Composable
 fun MicroTagBadge(
@@ -386,20 +349,20 @@ fun MicroTagBadge(
 ) {
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(4.dp))
+            .clip(CircleShape)
             .background(bgColor)
             .let {
-                if (!inverted) it.border(1.dp, HyperTheme.colors.subtleDivider, RoundedCornerShape(4.dp)) else it
+                if (!inverted) it.border(1.dp, HyperTheme.colors.subtleDivider, CircleShape) else it
             }
-            .padding(horizontal = 6.dp, vertical = 2.dp),
+            .padding(horizontal = 9.dp, vertical = 3.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = text.uppercase(),
             style = MaterialTheme.typography.labelSmall.copy(
-                fontWeight = if (inverted) FontWeight.Black else FontWeight.Bold,
-                fontSize = 9.sp,
-                letterSpacing = 0.6.sp
+                fontWeight = FontWeight.Bold,
+                fontSize = 9.5.sp,
+                letterSpacing = 0.4.sp
             ),
             color = textColor,
             maxLines = 1
@@ -428,13 +391,14 @@ fun MonogramAvatarTile(
         .uppercase()
         .ifEmpty { "HY" }
 
+    val tileShape = if (cornerRadius >= 12.dp) CircleShape else RoundedCornerShape(cornerRadius)
     Box(
         modifier = modifier
             .size(size)
-            .clip(RoundedCornerShape(cornerRadius))
+            .clip(tileShape)
             .background(if (inverted) MaterialTheme.colorScheme.primary else HyperTheme.colors.deepSurface)
             .let {
-                if (!inverted) it.border(1.dp, HyperTheme.colors.subtleDivider, RoundedCornerShape(cornerRadius)) else it
+                if (!inverted) it.border(1.dp, HyperTheme.colors.subtleDivider, tileShape) else it
             },
         contentAlignment = Alignment.Center
     ) {
@@ -442,7 +406,6 @@ fun MonogramAvatarTile(
             text = initials,
             style = MaterialTheme.typography.titleMedium.copy(
                 fontWeight = FontWeight.Black,
-                fontStyle = FontStyle.Italic,
                 letterSpacing = 0.5.sp
             ),
             color = if (inverted) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface

@@ -32,6 +32,8 @@ object SupabaseDateFormatter {
         return null
     }
 
+    fun parseIsoToMillis(raw: String?): Long? = parseIso(raw)?.time
+
     fun formatDateTime(raw: String?, fallback: String = "TBA"): String {
         val date = parseIso(raw) ?: return fallback
         return SimpleDateFormat("dd MMM, h:mm a", Locale.getDefault()).format(date)

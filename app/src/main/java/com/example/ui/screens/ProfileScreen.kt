@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
@@ -49,7 +50,6 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -147,7 +147,6 @@ fun ProfileScreen(
                                                 text = displayIgn,
                                                 style = MaterialTheme.typography.titleLarge.copy(
                                                     fontWeight = FontWeight.Black,
-                                                    fontStyle = FontStyle.Italic,
                                                     fontSize = 20.sp
                                                 ),
                                                 color = MaterialTheme.colorScheme.onSurface,
@@ -184,9 +183,9 @@ fun ProfileScreen(
                                             if (profile.gameUid.isNotBlank()) {
                                                 Row(
                                                     modifier = Modifier
-                                                        .clip(RoundedCornerShape(4.dp))
-                                                        .background(HyperTheme.colors.deepSurface)
-                                                        .border(1.dp, HyperTheme.colors.subtleDivider, RoundedCornerShape(4.dp))
+                                                        .clip(CircleShape)
+                                                        .background(HyperTheme.colors.elevatedSurface)
+                                                        .border(1.dp, HyperTheme.colors.subtleDivider, CircleShape)
                                                         .clickable(role = Role.Button) {
                                                             clipboard.setText(AnnotatedString(profile.gameUid))
                                                             scope.launch {
@@ -194,7 +193,7 @@ fun ProfileScreen(
                                                                 snackbarHostState.showSnackbar("UID copied: ${profile.gameUid}")
                                                             }
                                                         }
-                                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                                        .padding(horizontal = 8.dp, vertical = 2.dp),
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                                 ) {
@@ -371,7 +370,6 @@ private fun ProfileStatCell(
             text = value,
             style = MaterialTheme.typography.titleSmall.copy(
                 fontWeight = FontWeight.Black,
-                fontStyle = FontStyle.Italic,
                 fontFeatureSettings = "tnum"
             ),
             color = MaterialTheme.colorScheme.onSurface,
@@ -402,10 +400,10 @@ private fun ProfileToolRow(
     ) {
         Box(
             modifier = Modifier
-                .size(36.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .size(38.dp)
+                .clip(CircleShape)
                 .background(HyperTheme.colors.deepSurface)
-                .border(1.dp, HyperTheme.colors.subtleDivider, RoundedCornerShape(8.dp)),
+                .border(1.dp, HyperTheme.colors.subtleDivider, CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -439,7 +437,6 @@ private fun ProfileToolRow(
                 text = meta,
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontWeight = FontWeight.Black,
-                    fontStyle = FontStyle.Italic,
                     fontFeatureSettings = "tnum"
                 ),
                 color = MaterialTheme.colorScheme.onSurface,

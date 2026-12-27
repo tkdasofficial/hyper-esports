@@ -37,7 +37,6 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -184,9 +183,9 @@ private fun DetailsStatBox(
 ) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(if (highlight) HyperTheme.colors.elevatedSurface else HyperTheme.colors.deepSurface)
-            .border(1.dp, if (highlight) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f) else HyperTheme.colors.subtleDivider, RoundedCornerShape(10.dp))
+            .border(1.dp, if (highlight) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f) else HyperTheme.colors.subtleDivider, RoundedCornerShape(14.dp))
             .padding(vertical = 10.dp, horizontal = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -203,7 +202,6 @@ private fun DetailsStatBox(
             text = value,
             style = MaterialTheme.typography.titleMedium.copy(
                 fontWeight = FontWeight.Black,
-                fontStyle = FontStyle.Italic,
                 fontFeatureSettings = "tnum"
             ),
             color = if (highlight) MaterialTheme.colorScheme.onSurface else HyperTheme.colors.supportingText
@@ -222,48 +220,38 @@ private fun DetailsRoomCredBox(
 ) {
     Row(
         modifier = modifier
-            .height(50.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(HyperTheme.colors.deepSurface)
-            .border(1.dp, if (copyEnabled) HyperTheme.colors.supportingText.copy(alpha = 0.5f) else HyperTheme.colors.subtleDivider, RoundedCornerShape(10.dp))
+            .height(48.dp)
+            .clip(CircleShape)
+            .background(HyperTheme.colors.elevatedSurface)
+            .border(1.dp, if (copyEnabled) HyperTheme.colors.supportingText.copy(alpha = 0.5f) else HyperTheme.colors.subtleDivider, CircleShape)
             .clickable(enabled = copyEnabled, role = Role.Button, onClick = onCopy)
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Icon(
             imageVector = icon,
-            contentDescription = null,
+            contentDescription = label,
             tint = if (copyEnabled) MaterialTheme.colorScheme.onSurface else HyperTheme.colors.mutedText,
             modifier = Modifier.size(16.dp)
         )
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 8.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.8.sp
-                ),
-                color = HyperTheme.colors.mutedText
-            )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = FontWeight.Black,
-                    fontFeatureSettings = "tnum"
-                ),
-                color = if (copyEnabled) MaterialTheme.colorScheme.onSurface else HyperTheme.colors.mutedText,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+        Text(
+            text = value,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontWeight = FontWeight.Black,
+                fontFeatureSettings = "tnum"
+            ),
+            color = if (copyEnabled) MaterialTheme.colorScheme.onSurface else HyperTheme.colors.mutedText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
         if (copyEnabled) {
             Icon(
                 imageVector = Icons.Outlined.ContentCopy,
                 contentDescription = "Copy $label",
                 tint = HyperTheme.colors.supportingText,
-                modifier = Modifier.size(14.dp)
+                modifier = Modifier.size(15.dp)
             )
         }
     }
@@ -335,7 +323,6 @@ internal fun PrizeDistributionTabCard(tournament: Tournament) {
                 text = formatInr(tournament.prizePool),
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontWeight = FontWeight.Black,
-                    fontStyle = FontStyle.Italic,
                     fontFeatureSettings = "tnum"
                 ),
                 color = MaterialTheme.colorScheme.onSurface
@@ -358,9 +345,9 @@ internal fun PrizeDistributionTabCard(tournament: Tournament) {
                 Box(
                     modifier = Modifier
                         .size(30.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(CircleShape)
                         .background(if (isFirst) MaterialTheme.colorScheme.primary else HyperTheme.colors.deepSurface)
-                        .border(1.dp, if (isFirst) MaterialTheme.colorScheme.primary else HyperTheme.colors.subtleDivider, RoundedCornerShape(8.dp)),
+                        .border(1.dp, if (isFirst) MaterialTheme.colorScheme.primary else HyperTheme.colors.subtleDivider, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -412,7 +399,6 @@ internal fun PrizeDistributionTabCard(tournament: Tournament) {
                     text = formatInr(slot.reward),
                     style = MaterialTheme.typography.titleSmall.copy(
                         fontWeight = FontWeight.Black,
-                        fontStyle = FontStyle.Italic,
                         fontFeatureSettings = "tnum"
                     ),
                     color = if (isFirst) MaterialTheme.colorScheme.onSurface else HyperTheme.colors.supportingText
@@ -434,7 +420,7 @@ internal fun PlayerSlotRowCard(
     val hasCurrentUser = slot.members.any { it.isCurrentUser }
 
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(19.dp),
         color = HyperTheme.colors.cardSurface,
         border = BorderStroke(1.dp, if (hasCurrentUser) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f) else HyperTheme.colors.subtleDivider),
         modifier = Modifier.fillMaxWidth()
@@ -450,16 +436,15 @@ internal fun PlayerSlotRowCard(
             ) {
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(CircleShape)
                         .background(if (hasCurrentUser) MaterialTheme.colorScheme.primary else HyperTheme.colors.elevatedSurface)
-                        .padding(horizontal = 7.dp, vertical = 3.dp),
+                        .padding(horizontal = 9.dp, vertical = 3.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = slotNum,
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.Black,
-                            fontStyle = FontStyle.Italic,
                             fontFeatureSettings = "tnum"
                         ),
                         color = if (hasCurrentUser) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
@@ -501,9 +486,9 @@ internal fun PlayerSlotRowCard(
                         Box(
                             modifier = Modifier
                                 .size(30.dp)
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(CircleShape)
                                 .background(if (member.isCurrentUser) MaterialTheme.colorScheme.primary else HyperTheme.colors.deepSurface)
-                                .border(1.dp, if (member.isCurrentUser) MaterialTheme.colorScheme.primary else HyperTheme.colors.subtleDivider, RoundedCornerShape(8.dp)),
+                                .border(1.dp, if (member.isCurrentUser) MaterialTheme.colorScheme.primary else HyperTheme.colors.subtleDivider, CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -597,9 +582,9 @@ internal fun RulesTabCard(tournament: Tournament) {
                         Box(
                             modifier = Modifier
                                 .size(24.dp)
-                                .clip(RoundedCornerShape(6.dp))
+                                .clip(CircleShape)
                                 .background(HyperTheme.colors.deepSurface)
-                                .border(1.dp, HyperTheme.colors.subtleDivider, RoundedCornerShape(6.dp)),
+                                .border(1.dp, HyperTheme.colors.subtleDivider, CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(

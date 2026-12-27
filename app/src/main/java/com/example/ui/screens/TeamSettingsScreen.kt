@@ -404,7 +404,7 @@ fun TeamSettingsScreen(
                                         )
                                         OutlinedButton(
                                             onClick = { showDisbandDialog = true },
-                                            shape = RoundedCornerShape(10.dp),
+                                            shape = androidx.compose.foundation.shape.CircleShape,
                                             border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
                                             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
                                             modifier = Modifier
@@ -427,7 +427,7 @@ fun TeamSettingsScreen(
                                         )
                                         OutlinedButton(
                                             onClick = { showLeaveDialog = true },
-                                            shape = RoundedCornerShape(10.dp),
+                                            shape = androidx.compose.foundation.shape.CircleShape,
                                             border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
                                             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
                                             modifier = Modifier
@@ -502,12 +502,12 @@ fun TeamSettingsScreen(
                                 )
                                 transferableMembers.forEach { member ->
                                     Surface(
-                                        shape = RoundedCornerShape(10.dp),
+                                        shape = RoundedCornerShape(16.dp),
                                         color = HyperTheme.colors.deepSurface,
                                         border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clip(RoundedCornerShape(10.dp))
+                                            .clip(RoundedCornerShape(16.dp))
                                             .clickable(role = Role.Button) {
                                                 showTransferPicker = false
                                                 pendingTransferTarget = member
@@ -638,7 +638,7 @@ private fun TeamSettingsRow(
         Box(
             modifier = Modifier
                 .size(34.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(androidx.compose.foundation.shape.CircleShape)
                 .background(HyperTheme.colors.deepSurface),
             contentAlignment = Alignment.Center
         ) {

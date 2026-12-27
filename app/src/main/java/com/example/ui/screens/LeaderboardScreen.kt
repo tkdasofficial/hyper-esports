@@ -38,7 +38,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -178,7 +177,7 @@ fun LeaderboardScreen(
                     currentUserEntry?.let { me ->
                         item {
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(19.dp),
                                 color = HyperTheme.colors.elevatedSurface,
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)),
                                 modifier = Modifier
@@ -206,7 +205,6 @@ fun LeaderboardScreen(
                                             text = "#${me.rank}",
                                             style = MaterialTheme.typography.titleMedium.copy(
                                                 fontWeight = FontWeight.Black,
-                                                fontStyle = FontStyle.Italic,
                                                 fontFeatureSettings = "tnum"
                                             ),
                                             color = MaterialTheme.colorScheme.onSurface
@@ -252,7 +250,6 @@ fun LeaderboardScreen(
                                             text = formatInr(me.earnings),
                                             style = MaterialTheme.typography.titleSmall.copy(
                                                 fontWeight = FontWeight.Black,
-                                                fontStyle = FontStyle.Italic,
                                                 fontFeatureSettings = "tnum"
                                             ),
                                             color = MaterialTheme.colorScheme.onSurface
@@ -329,109 +326,101 @@ private fun PodiumCard(
     modifier: Modifier = Modifier
 ) {
     val initials = entry.playerName.trim().take(2).uppercase().ifEmpty { "P$place" }
-    ChamferedFrameSurface(
-        modifier = modifier,
-        cutSize = 12.dp,
-        borderColor = borderColor,
-        containerColor = if (elevated) HyperTheme.colors.elevatedSurface else HyperTheme.colors.cardSurface,
-        showBottomRightGlow = elevated
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(19.dp))
+            .background(if (elevated) HyperTheme.colors.elevatedSurface else HyperTheme.colors.cardSurface)
+            .border(
+                width = if (elevated) 1.5.dp else 1.dp,
+                color = borderColor,
+                shape = RoundedCornerShape(19.dp)
+            )
+            .padding(horizontal = 8.dp, vertical = if (elevated) 16.dp else 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = if (elevated) 16.dp else 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            if (elevated) {
-                Row(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary)
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.EmojiEvents,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(10.dp)
-                    )
-                    Text(
-                        text = "#1",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Black,
-                            fontSize = 9.sp
-                        ),
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
-                }
-            } else {
-                Text(
-                    text = "#$place",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.Black,
-                        fontStyle = FontStyle.Italic,
-                        fontFeatureSettings = "tnum"
-                    ),
-                    color = borderColor
-                )
-            }
+        if (elevated) {
+            Icon(
+                imageVector = Icons.Filled.EmojiEvents,
+                contentDescription = "First place",
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(16.dp)
+            )
+        } else {
+            Spacer(modifier = Modifier.height(6.dp))
+        }
 
+        Box(contentAlignment = Alignment.BottomCenter) {
             Box(
                 modifier = Modifier
-                    .size(if (elevated) 48.dp else 40.dp)
+                    .padding(bottom = 8.dp)
+                    .size(if (elevated) 54.dp else 44.dp)
                     .clip(CircleShape)
                     .background(if (elevated) MaterialTheme.colorScheme.primary else HyperTheme.colors.deepSurface)
-                    .border(1.dp, borderColor, CircleShape),
+                    .border(1.5.dp, borderColor, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = initials,
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontWeight = FontWeight.Black,
-                        fontStyle = FontStyle.Italic
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = FontWeight.Black
                     ),
                     color = if (elevated) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
                 )
             }
-
-            Text(
-                text = entry.playerName,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.5.sp
-                ),
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center
-            )
-
-            Text(
-                text = formatInr(entry.earnings),
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontWeight = FontWeight.Black,
-                    fontStyle = FontStyle.Italic,
-                    fontFeatureSettings = "tnum",
-                    fontSize = if (elevated) 14.sp else 12.5.sp
-                ),
-                color = if (elevated) MaterialTheme.colorScheme.onSurface else HyperTheme.colors.supportingText,
-                maxLines = 1
-            )
-
-            Text(
-                text = "${entry.points} PTS • ${entry.wins}W",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 8.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    fontFeatureSettings = "tnum"
-                ),
-                color = HyperTheme.colors.mutedText,
-                maxLines = 1
-            )
+            Box(
+                modifier = Modifier
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .background(if (elevated) MaterialTheme.colorScheme.primary else HyperTheme.colors.elevatedSurface)
+                    .border(1.dp, borderColor, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "$place",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Black,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = if (elevated) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                )
+            }
         }
+
+        Text(
+            text = entry.playerName,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = FontWeight.Bold,
+                fontSize = 11.5.sp
+            ),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
+
+        Text(
+            text = formatInr(entry.earnings),
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontWeight = FontWeight.Black,
+                fontFeatureSettings = "tnum",
+                fontSize = if (elevated) 14.sp else 12.5.sp
+            ),
+            color = if (elevated) MaterialTheme.colorScheme.onSurface else HyperTheme.colors.supportingText,
+            maxLines = 1
+        )
+
+        Text(
+            text = "${entry.points} PTS · ${entry.wins}W",
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 9.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontFeatureSettings = "tnum"
+            ),
+            color = HyperTheme.colors.mutedText,
+            maxLines = 1
+        )
     }
 }
 
@@ -464,7 +453,6 @@ private fun StandingsRow(entry: LeaderboardEntry) {
                 text = "#${entry.rank}",
                 style = MaterialTheme.typography.labelLarge.copy(
                     fontWeight = FontWeight.Black,
-                    fontStyle = FontStyle.Italic,
                     fontFeatureSettings = "tnum"
                 ),
                 color = when (entry.rank) {
@@ -549,7 +537,6 @@ private fun StandingsRow(entry: LeaderboardEntry) {
                 text = formatInr(entry.earnings),
                 style = MaterialTheme.typography.labelLarge.copy(
                     fontWeight = FontWeight.Black,
-                    fontStyle = FontStyle.Italic,
                     fontFeatureSettings = "tnum",
                     fontSize = 13.sp
                 ),

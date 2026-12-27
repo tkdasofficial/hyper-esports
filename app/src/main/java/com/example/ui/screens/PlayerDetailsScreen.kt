@@ -38,7 +38,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -134,8 +133,7 @@ fun PlayerDetailsScreen(
                                 Text(
                                     text = profile.ign.ifBlank { "Player" },
                                     style = MaterialTheme.typography.titleLarge.copy(
-                                        fontWeight = FontWeight.Black,
-                                        fontStyle = FontStyle.Italic
+                                        fontWeight = FontWeight.Black
                                     ),
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
@@ -238,8 +236,7 @@ fun PlayerDetailsScreen(
                 Text(
                     text = "EDIT PLAYER DETAILS",
                     style = MaterialTheme.typography.titleLarge.copy(
-                        fontWeight = FontWeight.Black,
-                        fontStyle = FontStyle.Italic
+                        fontWeight = FontWeight.Black
                     ),
                     color = MaterialTheme.colorScheme.onSurface
                 )

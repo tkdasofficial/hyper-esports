@@ -33,7 +33,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -91,8 +90,7 @@ fun JoinByCodeSheet(
             Text(
                 text = "JOIN BY TEAM CODE",
                 style = MaterialTheme.typography.titleLarge.copy(
-                    fontWeight = FontWeight.Black,
-                    fontStyle = FontStyle.Italic
+                    fontWeight = FontWeight.Black
                 ),
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -153,7 +151,7 @@ fun JoinByCodeSheet(
                 }
 
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(19.dp),
                     color = HyperTheme.colors.deepSurface,
                     border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
                     modifier = Modifier.fillMaxWidth()
@@ -171,8 +169,7 @@ fun JoinByCodeSheet(
                                 Text(
                                     text = team.name,
                                     style = MaterialTheme.typography.titleMedium.copy(
-                                        fontWeight = FontWeight.Black,
-                                        fontStyle = FontStyle.Italic
+                                        fontWeight = FontWeight.Black
                                     ),
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
@@ -275,8 +272,7 @@ fun InviteMembersSheet(
                     Text(
                         text = "INVITE MEMBERS",
                         style = MaterialTheme.typography.titleLarge.copy(
-                            fontWeight = FontWeight.Black,
-                            fontStyle = FontStyle.Italic
+                            fontWeight = FontWeight.Black
                         ),
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -331,7 +327,7 @@ fun InviteMembersSheet(
                         (entry.currentTeamId != null && entry.currentTeamId != team.id)
 
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(16.dp),
                         color = HyperTheme.colors.deepSurface,
                         border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
                         modifier = Modifier.fillMaxWidth()
@@ -421,8 +417,7 @@ fun PendingInvitationsSheet(
             Text(
                 text = "PENDING INVITATIONS",
                 style = MaterialTheme.typography.titleLarge.copy(
-                    fontWeight = FontWeight.Black,
-                    fontStyle = FontStyle.Italic
+                    fontWeight = FontWeight.Black
                 ),
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -444,7 +439,7 @@ fun PendingInvitationsSheet(
                 }
                 invitations.forEach { inv ->
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(16.dp),
                         color = HyperTheme.colors.deepSurface,
                         border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
                         modifier = Modifier.fillMaxWidth()
@@ -462,8 +457,7 @@ fun PendingInvitationsSheet(
                                     Text(
                                         text = inv.teamName,
                                         style = MaterialTheme.typography.titleMedium.copy(
-                                            fontWeight = FontWeight.Black,
-                                            fontStyle = FontStyle.Italic
+                                            fontWeight = FontWeight.Black
                                         ),
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
@@ -552,8 +546,7 @@ fun JoinRequestsSheet(
                 Text(
                     text = "JOIN REQUESTS",
                     style = MaterialTheme.typography.titleLarge.copy(
-                        fontWeight = FontWeight.Black,
-                        fontStyle = FontStyle.Italic
+                        fontWeight = FontWeight.Black
                     ),
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -577,7 +570,7 @@ fun JoinRequestsSheet(
                 }
                 requests.forEachIndexed { idx, req ->
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(16.dp),
                         color = HyperTheme.colors.deepSurface,
                         border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
                         modifier = Modifier.fillMaxWidth()
