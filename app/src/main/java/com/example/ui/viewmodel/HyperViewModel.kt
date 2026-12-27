@@ -86,9 +86,11 @@ import com.example.data.model.MAX_TEAM_LOGO_BYTES
 import com.example.data.supabase.SupabaseResult
 import com.example.reminders.HyperAutoRemindersEngine
 import org.heaven.messaging.HNCM
+import org.heaven.messaging.HNCMLogger
 import org.heaven.messaging.HNCMNotificationPreferences
 import org.heaven.messaging.HNCMSyncTrigger
 import java.io.ByteArrayOutputStream
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -387,15 +389,21 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 val current = _uiState.value
                 if (current.isAuthenticated) {
-                    remindersEngine.syncTournamentReminders(
-                        tournaments = tours,
-                        registrations = regs,
-                        matchRemindersEnabled = current.notificationPrefs.matchReminders
-                    )
-                    remindersEngine.syncTransactionReminders(
-                        transactions = txs,
-                        walletAlertsEnabled = current.notificationPrefs.walletAlerts
-                    )
+                    try {
+                        remindersEngine.syncTournamentReminders(
+                            tournaments = tours,
+                            registrations = regs,
+                            matchRemindersEnabled = current.notificationPrefs.matchReminders
+                        )
+                        remindersEngine.syncTransactionReminders(
+                            transactions = txs,
+                            walletAlertsEnabled = current.notificationPrefs.walletAlerts
+                        )
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (t: Throwable) {
+                        HNCMLogger.error("reminder_sync_failed", throwable = t)
+                    }
                 }
             }
         }

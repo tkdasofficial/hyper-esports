@@ -1,6 +1,8 @@
 package org.heaven.messaging
 
 import android.content.Context
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -25,7 +27,10 @@ import kotlinx.coroutines.launch
 object HNCM {
 
     private val lock = Any()
-    private val sdkScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val exceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        HNCMLogger.error("sdk_coroutine_uncaught", throwable = throwable)
+    }
+    private val sdkScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + exceptionHandler)
 
     @Volatile
     private var runtime: HNCMRuntime? = null
@@ -113,7 +118,9 @@ object HNCM {
                         debounceJob?.cancel()
                         debounceJob = sdkScope.launch {
                             delay(350L)
-                            syncManager.syncMessages(trigger = HNCMSyncTrigger.REALTIME_SIGNAL)
+                            runSdkSafely("realtime_signal_sync") {
+                                syncManager.syncMessages(trigger = HNCMSyncTrigger.REALTIME_SIGNAL)
+                            }
                         }
                     }
                 }
@@ -128,7 +135,9 @@ object HNCM {
                     replaceExisting = true
                 )
                 sdkScope.launch {
-                    syncManager.syncMessages(trigger = HNCMSyncTrigger.NETWORK_RESTORED)
+                    runSdkSafely("network_restored_sync") {
+                        syncManager.syncMessages(trigger = HNCMSyncTrigger.NETWORK_RESTORED)
+                    }
                 }
             }
             connectivityManager.start()
@@ -169,10 +178,12 @@ object HNCM {
     fun triggerSyncAsync(trigger: HNCMSyncTrigger) {
         val rt = runtime ?: return
         sdkScope.launch {
-            rt.authProvider.getUserId()?.takeIf { it.isNotBlank() }?.let { uid ->
-                rt.inboxManager.loadForUser(uid)
+            runSdkSafely("trigger_sync_${trigger.wireValue}") {
+                rt.authProvider.getUserId()?.takeIf { it.isNotBlank() }?.let { uid ->
+                    rt.inboxManager.loadForUser(uid)
+                }
+                rt.syncManager.syncMessages(trigger = trigger)
             }
-            rt.syncManager.syncMessages(trigger = trigger)
         }
     }
 
@@ -187,17 +198,29 @@ object HNCM {
             rt.realtimeManager?.connect()
         }
         sdkScope.launch {
-            val uid = rt.authProvider.getUserId()?.takeIf { it.isNotBlank() } ?: return@launch
-            val previousOwner = rt.deviceManager.getRegisteredOwnerUserId()
-            val effectiveTrigger = if (previousOwner != null && previousOwner != uid) {
-                HNCMSyncTrigger.ACCOUNT_SWITCHED
-            } else if (previousOwner == null) {
-                HNCMSyncTrigger.FIRST_LAUNCH
-            } else {
-                trigger
+            runSdkSafely("auth_session_ready_${trigger.wireValue}") {
+                val uid = rt.authProvider.getUserId()?.takeIf { it.isNotBlank() } ?: return@runSdkSafely
+                val previousOwner = rt.deviceManager.getRegisteredOwnerUserId()
+                val effectiveTrigger = if (previousOwner != null && previousOwner != uid) {
+                    HNCMSyncTrigger.ACCOUNT_SWITCHED
+                } else if (previousOwner == null) {
+                    HNCMSyncTrigger.FIRST_LAUNCH
+                } else {
+                    trigger
+                }
+                rt.inboxManager.loadForUser(uid)
+                rt.syncManager.syncMessages(trigger = effectiveTrigger)
             }
-            rt.inboxManager.loadForUser(uid)
-            rt.syncManager.syncMessages(trigger = effectiveTrigger)
+        }
+    }
+
+    private suspend inline fun runSdkSafely(event: String, block: () -> Unit) {
+        try {
+            block()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            HNCMLogger.error("${event}_failed", throwable = t)
         }
     }
 

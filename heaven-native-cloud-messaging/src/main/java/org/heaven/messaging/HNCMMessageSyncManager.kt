@@ -156,9 +156,10 @@ class HNCMMessageSyncManager internal constructor(
                         }
                     }
                 }
-                if (seenAnyFailure && primaryError?.isUnauthorized == true) {
+                val err = primaryError
+                if (seenAnyFailure && err?.isUnauthorized == true) {
                     return@withContext HNCMSyncResult.Failure(
-                        message = primaryError!!.message,
+                        message = err.message,
                         isUnauthorized = true,
                         correlationId = cid
                     )

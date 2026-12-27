@@ -45,12 +45,17 @@ class HNCMRetryRecoveryManager(
             .addTag(TAG_HNCM_SYNC)
             .build()
 
-        wm.enqueueUniquePeriodicWork(
-            UNIQUE_PERIODIC_SYNC,
-            ExistingPeriodicWorkPolicy.KEEP,
-            request
-        )
-        HNCMLogger.info("workmanager_periodic_scheduled", details = "intervalMin=$interval flexMin=$flex")
+        runCatching {
+            wm.enqueueUniquePeriodicWork(
+                UNIQUE_PERIODIC_SYNC,
+                ExistingPeriodicWorkPolicy.KEEP,
+                request
+            )
+        }.onSuccess {
+            HNCMLogger.info("workmanager_periodic_scheduled", details = "intervalMin=$interval flexMin=$flex")
+        }.onFailure {
+            HNCMLogger.warn("workmanager_periodic_schedule_failed", details = it::class.java.simpleName)
+        }
     }
 
     fun enqueueImmediateSync(
@@ -76,18 +81,28 @@ class HNCMRetryRecoveryManager(
             .build()
 
         val policy = if (replaceExisting) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP
-        wm.enqueueUniqueWork(UNIQUE_IMMEDIATE_SYNC, policy, request)
-        HNCMLogger.info(
-            "workmanager_onetime_enqueued",
-            details = "trigger=${trigger.wireValue} delaySec=$initialDelaySeconds replace=$replaceExisting"
-        )
+        runCatching {
+            wm.enqueueUniqueWork(UNIQUE_IMMEDIATE_SYNC, policy, request)
+        }.onSuccess {
+            HNCMLogger.info(
+                "workmanager_onetime_enqueued",
+                details = "trigger=${trigger.wireValue} delaySec=$initialDelaySeconds replace=$replaceExisting"
+            )
+        }.onFailure {
+            HNCMLogger.warn("workmanager_onetime_enqueue_failed", details = it::class.java.simpleName)
+        }
     }
 
     fun cancelAll() {
         val wm = workManager ?: return
-        wm.cancelUniqueWork(UNIQUE_PERIODIC_SYNC)
-        wm.cancelUniqueWork(UNIQUE_IMMEDIATE_SYNC)
-        HNCMLogger.info("workmanager_cancelled_all")
+        runCatching {
+            wm.cancelUniqueWork(UNIQUE_PERIODIC_SYNC)
+            wm.cancelUniqueWork(UNIQUE_IMMEDIATE_SYNC)
+        }.onSuccess {
+            HNCMLogger.info("workmanager_cancelled_all")
+        }.onFailure {
+            HNCMLogger.warn("workmanager_cancel_failed", details = it::class.java.simpleName)
+        }
     }
 
     companion object {

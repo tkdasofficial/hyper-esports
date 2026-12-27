@@ -3,11 +3,13 @@ package com.example.reminders
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import org.heaven.messaging.HNCM
+import org.heaven.messaging.HNCMLogger
 import org.heaven.messaging.HNCMSyncTrigger
 
 /**
@@ -38,6 +40,10 @@ class HyperBootAndPackageReceiver : BroadcastReceiver() {
                         replaceExisting = true
                     )
                 }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                HNCMLogger.error("boot_recovery_failed", throwable = t)
             } finally {
                 pendingResult.finish()
             }

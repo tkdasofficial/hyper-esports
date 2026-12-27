@@ -17,6 +17,33 @@ internal class HNCMDatabaseHelper(
 ) : SQLiteOpenHelper(context.applicationContext, dbName, null, DB_VERSION) {
 
     override fun onCreate(db: SQLiteDatabase) {
+        createTables(db)
+        createIndexes(db)
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        // Create any brand-new tables first without touching indexes that depend on migrated columns.
+        createTables(db)
+        if (oldVersion < 2) {
+            addColumnIfMissing(db, TABLE_MESSAGES, "created_at_iso", "TEXT")
+            addColumnIfMissing(db, TABLE_MESSAGES, "processing_state", "TEXT NOT NULL DEFAULT 'PENDING'")
+            addColumnIfMissing(db, TABLE_MESSAGES, "displayed_at", "INTEGER")
+            addColumnIfMissing(db, TABLE_MESSAGES, "display_attempts", "INTEGER NOT NULL DEFAULT 0")
+            addColumnIfMissing(db, TABLE_MESSAGES, "last_error", "TEXT")
+            addColumnIfMissing(db, TABLE_MESSAGES, "source", "TEXT NOT NULL DEFAULT 'hncm'")
+
+            // Backfill existing v1 rendered rows so upgrading never re-posts already-shown alerts.
+            db.execSQL(
+                "UPDATE $TABLE_MESSAGES SET processing_state = 'DISPLAYED', displayed_at = coalesce(synced_at, created_at) WHERE is_rendered = 1"
+            )
+            db.execSQL(
+                "UPDATE $TABLE_MESSAGES SET processing_state = 'EXPIRED' WHERE state = 'expired' AND is_rendered = 0"
+            )
+        }
+        createIndexes(db)
+    }
+
+    private fun createTables(db: SQLiteDatabase) {
         db.execSQL(
             """
             CREATE TABLE IF NOT EXISTS $TABLE_MESSAGES (
@@ -45,15 +72,6 @@ internal class HNCMDatabaseHelper(
                 PRIMARY KEY (user_id, message_id)
             )
             """.trimIndent()
-        )
-        db.execSQL(
-            "CREATE INDEX IF NOT EXISTS idx_hncm_msg_user_created ON $TABLE_MESSAGES (user_id, created_at DESC)"
-        )
-        db.execSQL(
-            "CREATE INDEX IF NOT EXISTS idx_hncm_msg_user_content ON $TABLE_MESSAGES (user_id, content_key)"
-        )
-        db.execSQL(
-            "CREATE INDEX IF NOT EXISTS idx_hncm_msg_user_proc ON $TABLE_MESSAGES (user_id, processing_state)"
         )
         db.execSQL(
             """
@@ -93,27 +111,16 @@ internal class HNCMDatabaseHelper(
         )
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        onCreate(db)
-        if (oldVersion < 2) {
-            addColumnIfMissing(db, TABLE_MESSAGES, "created_at_iso", "TEXT")
-            addColumnIfMissing(db, TABLE_MESSAGES, "processing_state", "TEXT NOT NULL DEFAULT 'PENDING'")
-            addColumnIfMissing(db, TABLE_MESSAGES, "displayed_at", "INTEGER")
-            addColumnIfMissing(db, TABLE_MESSAGES, "display_attempts", "INTEGER NOT NULL DEFAULT 0")
-            addColumnIfMissing(db, TABLE_MESSAGES, "last_error", "TEXT")
-            addColumnIfMissing(db, TABLE_MESSAGES, "source", "TEXT NOT NULL DEFAULT 'hncm'")
-
-            // Backfill existing v1 rendered rows so upgrading never re-posts already-shown alerts.
-            db.execSQL(
-                "UPDATE $TABLE_MESSAGES SET processing_state = 'DISPLAYED', displayed_at = coalesce(synced_at, created_at) WHERE is_rendered = 1"
-            )
-            db.execSQL(
-                "UPDATE $TABLE_MESSAGES SET processing_state = 'EXPIRED' WHERE state = 'expired' AND is_rendered = 0"
-            )
-            db.execSQL(
-                "CREATE INDEX IF NOT EXISTS idx_hncm_msg_user_proc ON $TABLE_MESSAGES (user_id, processing_state)"
-            )
-        }
+    private fun createIndexes(db: SQLiteDatabase) {
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_hncm_msg_user_created ON $TABLE_MESSAGES (user_id, created_at DESC)"
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_hncm_msg_user_content ON $TABLE_MESSAGES (user_id, content_key)"
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_hncm_msg_user_proc ON $TABLE_MESSAGES (user_id, processing_state)"
+        )
     }
 
     private fun addColumnIfMissing(

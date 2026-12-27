@@ -422,6 +422,122 @@ class HNCMUnitAndRobolectricTest {
         assertFalse(prefs.copy(cloudNotificationsEnabled = false).allows(HNCMCategory.ANNOUNCEMENT))
     }
 
+    @Test
+    fun databaseUpgrade_v1ToV2_migratesColumnsBackfillsDisplayedAndCreatesIndex() = runTest {
+        val dbName = "upgrade_test_hncm.db"
+        context.deleteDatabase(dbName)
+
+        // Create an exact v1 database (without v2 columns, without idx_hncm_msg_user_proc, without hncm_sync_cursors).
+        val v1Db = context.openOrCreateDatabase(dbName, Context.MODE_PRIVATE, null)
+        v1Db.execSQL(
+            """
+            CREATE TABLE hncm_messages (
+                message_id TEXT NOT NULL,
+                user_id TEXT NOT NULL,
+                content_key TEXT NOT NULL,
+                title TEXT NOT NULL,
+                description TEXT NOT NULL,
+                category TEXT NOT NULL,
+                audience_type TEXT NOT NULL,
+                state TEXT NOT NULL,
+                deep_link TEXT,
+                reference_type TEXT,
+                reference_id TEXT,
+                created_at INTEGER NOT NULL,
+                expires_at INTEGER,
+                synced_at INTEGER,
+                read_at INTEGER,
+                is_rendered INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (user_id, message_id)
+            )
+            """.trimIndent()
+        )
+        v1Db.execSQL("CREATE INDEX idx_hncm_msg_user_created ON hncm_messages (user_id, created_at DESC)")
+        v1Db.execSQL("CREATE INDEX idx_hncm_msg_user_content ON hncm_messages (user_id, content_key)")
+        v1Db.execSQL(
+            """
+            CREATE TABLE hncm_pending_acks (
+                ack_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id TEXT NOT NULL,
+                device_id TEXT NOT NULL,
+                message_id TEXT NOT NULL,
+                ack_type TEXT NOT NULL,
+                attempts INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL,
+                UNIQUE(user_id, device_id, message_id, ack_type)
+            )
+            """.trimIndent()
+        )
+        v1Db.execSQL(
+            """
+            CREATE TABLE hncm_read_keys (
+                user_id TEXT NOT NULL,
+                content_key TEXT NOT NULL,
+                read_at INTEGER NOT NULL,
+                PRIMARY KEY (user_id, content_key)
+            )
+            """.trimIndent()
+        )
+        v1Db.execSQL(
+            """
+            INSERT INTO hncm_messages (
+                message_id, user_id, content_key, title, description, category,
+                audience_type, state, created_at, synced_at, is_rendered
+            ) VALUES (
+                'v1-shown', 'user-1', 'key-1', 'Old Shown', 'Already alerted', 'announcement',
+                'all_users', 'synced', 1700000000000, 1700000005000, 1
+            )
+            """.trimIndent()
+        )
+        v1Db.execSQL(
+            """
+            INSERT INTO hncm_messages (
+                message_id, user_id, content_key, title, description, category,
+                audience_type, state, created_at, synced_at, is_rendered
+            ) VALUES (
+                'v1-pending', 'user-1', 'key-2', 'Old Pending', 'Not alerted yet', 'announcement',
+                'all_users', 'synced', 1700000010000, NULL, 0
+            )
+            """.trimIndent()
+        )
+        v1Db.version = 1
+        v1Db.close()
+
+        val upgradedHelper = HNCMDatabaseHelper(context, dbName)
+        try {
+            val upgradedInbox = HNCMMessageInboxManager(upgradedHelper, maxItems = 100)
+            val loaded = upgradedInbox.loadForUser("user-1")
+            assertEquals(2, loaded.size)
+
+            val shown = loaded.first { it.id == "v1-shown" }
+            assertEquals(HNCMProcessingState.DISPLAYED, shown.processingState)
+            assertEquals(1700000005000L, shown.displayedAtEpochMillis)
+            assertTrue(shown.isRendered)
+
+            val pending = loaded.first { it.id == "v1-pending" }
+            assertEquals(HNCMProcessingState.PENDING, pending.processingState)
+            assertNull(pending.displayedAtEpochMillis)
+            assertFalse(pending.isRendered)
+
+            val pendingList = upgradedInbox.getPendingDisplayMessages("user-1", nowEpochMillis = 1700000020000L)
+            assertEquals(listOf("v1-pending"), pendingList.map { it.id })
+
+            upgradedInbox.setSyncCursor("user-1", HNCMMessage.SOURCE_HNCM, "2026-12-27T00:00:00Z", "v1-pending")
+            val cursor = upgradedInbox.getSyncCursor("user-1", HNCMMessage.SOURCE_HNCM)
+            assertEquals("2026-12-27T00:00:00Z", cursor?.lastCreatedAtIso)
+            assertEquals("v1-pending", cursor?.lastMessageId)
+
+            val hasProcIndex = upgradedHelper.readableDatabase.rawQuery(
+                "SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_hncm_msg_user_proc'",
+                null
+            ).use { it.moveToFirst() }
+            assertTrue(hasProcIndex)
+        } finally {
+            upgradedHelper.close()
+            context.deleteDatabase(dbName)
+        }
+    }
+
     private class FakeAuthProvider(
         var userId: String?,
         var accessToken: String?
