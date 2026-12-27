@@ -33,6 +33,7 @@ data class HNCMChannelSpec(
 )
 
 object HNCMNotificationImportance {
+    const val NONE = 0
     const val LOW = 2
     const val DEFAULT = 3
     const val HIGH = 4
@@ -41,6 +42,13 @@ object HNCMNotificationImportance {
 /**
  * Configuration passed to [HNCM.initialize].
  * Contains only public Supabase project identifiers and client app metadata.
+ *
+ * Scalability defaults:
+ * - [enableRealtimeSignal] defaults to `false` so 10,000+ active installs never hold open
+ *   10,000+ permanent Supabase Realtime WebSocket connections.
+ * - [enableLegacyNotificationsFallback] defaults to `true` so announcements stored in
+ *   `public.notifications` (existing Inbox table) are also processed and rendered as native
+ *   Android system notifications with cross-source deduplication.
  */
 data class HNCMConfiguration(
     val supabaseUrl: String,
@@ -53,7 +61,10 @@ data class HNCMConfiguration(
     val deepLinkIntentFactory: HNCMDeepLinkIntentFactory? = null,
     val periodicSyncIntervalMinutes: Long = 30L,
     val maxSyncRetries: Int = 3,
-    val maxInboxItems: Int = 200
+    val maxInboxItems: Int = 200,
+    val maxPagesPerSync: Int = 5,
+    val enableRealtimeSignal: Boolean = false,
+    val enableLegacyNotificationsFallback: Boolean = true
 ) {
     init {
         require(supabaseUrl.startsWith("https://")) {
@@ -71,7 +82,7 @@ data class HNCMConfiguration(
     }
 
     companion object {
-        const val HNCM_SDK_VERSION = "1.0.0"
+        const val HNCM_SDK_VERSION = "1.1.0"
 
         const val CHANNEL_TOURNAMENT_REMINDERS = "tournament_reminders"
         const val CHANNEL_ACCOUNT_WALLET_UPDATES = "account_wallet_updates"
@@ -94,7 +105,7 @@ data class HNCMConfiguration(
                 id = CHANNEL_CLOUD_ANNOUNCEMENTS,
                 name = "Cloud Announcements",
                 description = "Official announcements from Hyper eSports.",
-                importance = HNCMNotificationImportance.DEFAULT
+                importance = HNCMNotificationImportance.HIGH
             )
         )
     }

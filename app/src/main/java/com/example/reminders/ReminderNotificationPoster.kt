@@ -73,7 +73,16 @@ object ReminderNotificationPoster {
         if (!canPost(appContext)) return false
         ensureChannels(appContext)
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = appContext.getSystemService(NotificationManager::class.java)
+            val ch = nm.getNotificationChannel(channelId)
+            if (ch != null && ch.importance == NotificationManager.IMPORTANCE_NONE) {
+                return false
+            }
+        }
+
         val notificationId = stableNotificationId(reminderId)
+        val tag = notificationTag(reminderId)
         val launchIntent = Intent(appContext, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             if (!deepLinkUri.isNullOrBlank()) {
@@ -95,7 +104,7 @@ object ReminderNotificationPoster {
         }
 
         val notification = NotificationCompat.Builder(appContext, channelId)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_launcher_monochrome)
             .setContentTitle(title)
             .setContentText(description)
             .setStyle(NotificationCompat.BigTextStyle().bigText(description))
@@ -114,7 +123,7 @@ object ReminderNotificationPoster {
             .build()
 
         return try {
-            NotificationManagerCompat.from(appContext).notify(notificationId, notification)
+            NotificationManagerCompat.from(appContext).notify(tag, notificationId, notification)
             true
         } catch (_: SecurityException) {
             false
@@ -123,8 +132,10 @@ object ReminderNotificationPoster {
 
     fun cancelNotification(context: Context, reminderId: String) {
         val nm = context.applicationContext.getSystemService(NotificationManager::class.java)
-        nm.cancel(stableNotificationId(reminderId))
+        nm.cancel(notificationTag(reminderId), stableNotificationId(reminderId))
     }
+
+    fun notificationTag(reminderId: String): String = "hyper_rem_$reminderId"
 
     fun stableNotificationId(reminderId: String): Int {
         val hash = reminderId.hashCode()

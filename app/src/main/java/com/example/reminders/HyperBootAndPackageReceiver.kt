@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import org.heaven.messaging.HNCM
+import org.heaven.messaging.HNCMSyncTrigger
 
 /**
  * Restores scheduled local reminders after device reboot or app update, and requests
@@ -30,7 +31,12 @@ class HyperBootAndPackageReceiver : BroadcastReceiver() {
                 val engine = HyperAutoRemindersEngine(appContext)
                 engine.recoverAfterBoot()
                 if (HNCM.isInitialized()) {
-                    HNCM.enqueueBackgroundSync(delaySeconds = 15L)
+                    HNCM.scheduleRecoveryWork()
+                    HNCM.enqueueBackgroundSync(
+                        delaySeconds = 15L,
+                        trigger = HNCMSyncTrigger.BOOT_RECOVERY,
+                        replaceExisting = true
+                    )
                 }
             } finally {
                 pendingResult.finish()

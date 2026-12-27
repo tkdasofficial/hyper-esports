@@ -1,6 +1,7 @@
 package org.heaven.messaging
 
 import android.content.ContentValues
+import android.database.sqlite.SQLiteDatabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -10,8 +11,12 @@ import java.security.MessageDigest
 import java.util.Locale
 
 /**
- * Manages the user-scoped local HNCM message inbox with strict deduplication,
- * expiration pruning, and permanent monotonic read state (once read, never reverts to unread).
+ * Manages the user-scoped local HNCM message inbox with:
+ * - Cross-source deduplication (message ID + normalized SHA-256 content key)
+ * - Explicit system-notification processing lifecycle kept separate from Inbox read state
+ * - Recoverable retry state (`FAILED_RETRY_PENDING` / `PENDING` / `RETRIEVED` are retried on next sync!)
+ * - Permanent monotonic read state (once read, never reverts to unread)
+ * - User-scoped incremental sync cursors (`hncm_sync_cursors`)
  */
 class HNCMMessageInboxManager internal constructor(
     private val dbHelper: HNCMDatabaseHelper,
@@ -26,10 +31,16 @@ class HNCMMessageInboxManager internal constructor(
     @Volatile
     private var activeUserId: String? = null
 
+    data class SyncCursor(
+        val lastCreatedAtIso: String?,
+        val lastMessageId: String?
+    )
+
     data class UpsertOutcome(
         val stored: HNCMMessage,
         val isNewMessage: Boolean,
-        val shouldRenderNotification: Boolean
+        val shouldRenderNotification: Boolean,
+        val skipReason: String? = null
     )
 
     suspend fun loadForUser(userId: String): List<HNCMMessage> = withContext(Dispatchers.IO) {
@@ -37,6 +48,41 @@ class HNCMMessageInboxManager internal constructor(
         val list = queryUserMessages(userId)
         publish(list)
         list
+    }
+
+    suspend fun getSyncCursor(userId: String, source: String): SyncCursor? = withContext(Dispatchers.IO) {
+        dbHelper.readableDatabase.rawQuery(
+            "SELECT last_created_at_iso, last_message_id FROM ${HNCMDatabaseHelper.TABLE_SYNC_CURSORS} WHERE user_id = ? AND source = ? LIMIT 1",
+            arrayOf(userId, source)
+        ).use { c ->
+            if (!c.moveToFirst()) return@withContext null
+            SyncCursor(
+                lastCreatedAtIso = if (c.isNull(0)) null else c.getString(0),
+                lastMessageId = if (c.isNull(1)) null else c.getString(1)
+            )
+        }
+    }
+
+    suspend fun setSyncCursor(
+        userId: String,
+        source: String,
+        lastCreatedAtIso: String,
+        lastMessageId: String?,
+        nowEpochMillis: Long = System.currentTimeMillis()
+    ) = withContext(Dispatchers.IO) {
+        val values = ContentValues().apply {
+            put("user_id", userId)
+            put("source", source)
+            put("last_created_at_iso", lastCreatedAtIso)
+            if (lastMessageId != null) put("last_message_id", lastMessageId) else putNull("last_message_id")
+            put("updated_at", nowEpochMillis)
+        }
+        dbHelper.writableDatabase.insertWithOnConflict(
+            HNCMDatabaseHelper.TABLE_SYNC_CURSORS,
+            null,
+            values,
+            SQLiteDatabase.CONFLICT_REPLACE
+        )
     }
 
     suspend fun upsertMessages(
@@ -52,24 +98,47 @@ class HNCMMessageInboxManager internal constructor(
         try {
             for (msg in incoming) {
                 val contentKey = computeContentKey(msg)
-                val existingState = findExistingState(db, userId, msg.id)
+                val existing = findExistingRow(db, userId, msg.id)
                 val alreadyReadByKey = isContentKeyRead(db, userId, contentKey)
+                val alreadyDisplayedByOtherId = hasDisplayedMatchingContentKey(db, userId, contentKey, msg.id)
                 val isExpired = msg.isExpired(nowEpochMillis)
 
                 val effectiveReadAt = when {
-                    existingState?.readAt != null -> existingState.readAt
+                    existing?.readAt != null -> existing.readAt
                     msg.readAtEpochMillis != null -> msg.readAtEpochMillis
                     alreadyReadByKey -> nowEpochMillis
                     else -> null
                 }
                 val effectiveState = when {
-                    effectiveReadAt != null || existingState?.state == HNCMMessageState.READ || msg.state == HNCMMessageState.READ ->
-                        HNCMMessageState.READ
+                    effectiveReadAt != null ||
+                        existing?.state == HNCMMessageState.READ ||
+                        msg.state == HNCMMessageState.READ -> HNCMMessageState.READ
                     isExpired -> HNCMMessageState.EXPIRED
                     else -> HNCMMessageState.SYNCED
                 }
-                val wasRendered = existingState?.isRendered == true || msg.isRendered
-                val effectiveSyncedAt = existingState?.syncedAt ?: msg.syncedAtEpochMillis ?: nowEpochMillis
+
+                // Preserve existing displayed status independently of read status
+                val wasDisplayed = existing?.isRendered == true ||
+                    existing?.processingState == HNCMProcessingState.DISPLAYED ||
+                    existing?.displayedAt != null ||
+                    msg.isRendered ||
+                    alreadyDisplayedByOtherId
+
+                val effectiveDisplayedAt = existing?.displayedAt
+                    ?: msg.displayedAtEpochMillis
+                    ?: if (alreadyDisplayedByOtherId) nowEpochMillis else null
+
+                val effectiveProcessingState = when {
+                    wasDisplayed -> HNCMProcessingState.DISPLAYED
+                    isExpired -> HNCMProcessingState.EXPIRED
+                    existing?.processingState == HNCMProcessingState.FAILED_RETRY_PENDING ->
+                        HNCMProcessingState.FAILED_RETRY_PENDING
+                    else -> HNCMProcessingState.RETRIEVED
+                }
+
+                val effectiveSyncedAt = existing?.syncedAt ?: msg.syncedAtEpochMillis ?: nowEpochMillis
+                val effectiveAttempts = existing?.displayAttempts ?: 0
+                val effectiveLastError = if (wasDisplayed) null else existing?.lastError
 
                 val values = ContentValues().apply {
                     put("message_id", msg.id)
@@ -84,38 +153,54 @@ class HNCMMessageInboxManager internal constructor(
                     if (msg.referenceType != null) put("reference_type", msg.referenceType) else putNull("reference_type")
                     if (msg.referenceId != null) put("reference_id", msg.referenceId) else putNull("reference_id")
                     put("created_at", msg.createdAtEpochMillis)
+                    if (msg.createdAtIso != null) put("created_at_iso", msg.createdAtIso) else putNull("created_at_iso")
                     if (msg.expiresAtEpochMillis != null) put("expires_at", msg.expiresAtEpochMillis) else putNull("expires_at")
                     put("synced_at", effectiveSyncedAt)
                     if (effectiveReadAt != null) put("read_at", effectiveReadAt) else putNull("read_at")
-                    put("is_rendered", if (wasRendered) 1 else 0)
+                    put("is_rendered", if (wasDisplayed) 1 else 0)
+                    put("processing_state", effectiveProcessingState.wireValue)
+                    if (effectiveDisplayedAt != null) put("displayed_at", effectiveDisplayedAt) else putNull("displayed_at")
+                    put("display_attempts", effectiveAttempts)
+                    if (effectiveLastError != null) put("last_error", effectiveLastError) else putNull("last_error")
+                    put("source", existing?.source ?: msg.source)
                 }
 
                 db.insertWithOnConflict(
                     HNCMDatabaseHelper.TABLE_MESSAGES,
                     null,
                     values,
-                    android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE
+                    SQLiteDatabase.CONFLICT_REPLACE
                 )
 
                 if (effectiveState == HNCMMessageState.READ) {
                     recordReadKey(db, userId, contentKey, effectiveReadAt ?: nowEpochMillis)
                 }
 
-                val isNew = existingState == null
-                val shouldRender = isNew &&
-                    !wasRendered &&
-                    !isExpired &&
-                    effectiveState != HNCMMessageState.READ
+                val isNew = existing == null
+                val skipReason = when {
+                    wasDisplayed -> if (alreadyDisplayedByOtherId) "duplicate_content_displayed" else "already_displayed"
+                    isExpired -> "expired"
+                    effectiveState == HNCMMessageState.READ -> "already_read"
+                    else -> null
+                }
+                // KEY FIX: Retry any undisplayed, unread, unexpired message even if it was already retrieved before!
+                val shouldRender = skipReason == null
 
                 outcomes += UpsertOutcome(
                     stored = msg.copy(
                         state = effectiveState,
                         syncedAtEpochMillis = effectiveSyncedAt,
                         readAtEpochMillis = effectiveReadAt,
-                        isRendered = wasRendered
+                        displayedAtEpochMillis = effectiveDisplayedAt,
+                        isRendered = wasDisplayed,
+                        processingState = effectiveProcessingState,
+                        displayAttempts = effectiveAttempts,
+                        lastError = effectiveLastError,
+                        source = existing?.source ?: msg.source
                     ),
                     isNewMessage = isNew,
-                    shouldRenderNotification = shouldRender
+                    shouldRenderNotification = shouldRender,
+                    skipReason = skipReason
                 )
             }
             pruneOverflow(db, userId)
@@ -131,14 +216,77 @@ class HNCMMessageInboxManager internal constructor(
         outcomes
     }
 
-    suspend fun markRendered(userId: String, messageId: String) = withContext(Dispatchers.IO) {
+    /**
+     * Returns all locally stored messages that are still eligible to be displayed as system
+     * notifications (e.g. previously blocked by permission/channel or interrupted before posting).
+     */
+    suspend fun getPendingDisplayMessages(
+        userId: String,
+        nowEpochMillis: Long = System.currentTimeMillis()
+    ): List<HNCMMessage> = withContext(Dispatchers.IO) {
+        queryUserMessages(userId).filter { msg ->
+            !msg.isDisplayed &&
+                !msg.isRead &&
+                !msg.isExpired(nowEpochMillis) &&
+                msg.processingState != HNCMProcessingState.EXPIRED
+        }
+    }
+
+    suspend fun markProcessing(userId: String, messageId: String) = withContext(Dispatchers.IO) {
+        val values = ContentValues().apply {
+            put("processing_state", HNCMProcessingState.PROCESSING.wireValue)
+        }
+        dbHelper.writableDatabase.update(
+            HNCMDatabaseHelper.TABLE_MESSAGES,
+            values,
+            "user_id = ? AND message_id = ? AND processing_state != ?",
+            arrayOf(userId, messageId, HNCMProcessingState.DISPLAYED.wireValue)
+        )
+    }
+
+    suspend fun markRendered(
+        userId: String,
+        messageId: String,
+        displayedAtEpochMillis: Long = System.currentTimeMillis()
+    ) = withContext(Dispatchers.IO) {
         val db = dbHelper.writableDatabase
-        val values = ContentValues().apply { put("is_rendered", 1) }
+        val values = ContentValues().apply {
+            put("is_rendered", 1)
+            put("processing_state", HNCMProcessingState.DISPLAYED.wireValue)
+            put("displayed_at", displayedAtEpochMillis)
+            putNull("last_error")
+        }
         db.update(
             HNCMDatabaseHelper.TABLE_MESSAGES,
             values,
             "user_id = ? AND message_id = ?",
             arrayOf(userId, messageId)
+        )
+        if (activeUserId == userId) {
+            publish(queryUserMessages(userId))
+        }
+    }
+
+    suspend fun markRenderRetryPending(
+        userId: String,
+        messageId: String,
+        reason: String
+    ) = withContext(Dispatchers.IO) {
+        val db = dbHelper.writableDatabase
+        db.execSQL(
+            """
+            UPDATE ${HNCMDatabaseHelper.TABLE_MESSAGES}
+            SET processing_state = ?,
+                display_attempts = display_attempts + 1,
+                last_error = ?
+            WHERE user_id = ? AND message_id = ? AND is_rendered = 0
+            """.trimIndent(),
+            arrayOf(
+                HNCMProcessingState.FAILED_RETRY_PENDING.wireValue,
+                reason.take(200),
+                userId,
+                messageId
+            )
         )
         if (activeUserId == userId) {
             publish(queryUserMessages(userId))
@@ -206,6 +354,7 @@ class HNCMMessageInboxManager internal constructor(
         val db = dbHelper.writableDatabase
         val values = ContentValues().apply {
             put("state", HNCMMessageState.EXPIRED.wireValue)
+            put("processing_state", HNCMProcessingState.EXPIRED.wireValue)
         }
         val count = db.update(
             HNCMDatabaseHelper.TABLE_MESSAGES,
@@ -233,6 +382,7 @@ class HNCMMessageInboxManager internal constructor(
         val db = dbHelper.writableDatabase
         db.delete(HNCMDatabaseHelper.TABLE_MESSAGES, "user_id = ?", arrayOf(userId))
         db.delete(HNCMDatabaseHelper.TABLE_PENDING_ACKS, "user_id = ?", arrayOf(userId))
+        db.delete(HNCMDatabaseHelper.TABLE_SYNC_CURSORS, "user_id = ?", arrayOf(userId))
         if (activeUserId == userId) {
             activeUserId = null
             publish(emptyList())
@@ -245,8 +395,9 @@ class HNCMMessageInboxManager internal constructor(
         db.rawQuery(
             """
             SELECT message_id, title, description, category, audience_type, state,
-                   deep_link, reference_type, reference_id, created_at, expires_at,
-                   synced_at, read_at, is_rendered
+                   deep_link, reference_type, reference_id, created_at, created_at_iso,
+                   expires_at, synced_at, read_at, displayed_at, is_rendered,
+                   processing_state, display_attempts, last_error, source
             FROM ${HNCMDatabaseHelper.TABLE_MESSAGES}
             WHERE user_id = ?
             ORDER BY created_at DESC
@@ -266,10 +417,16 @@ class HNCMMessageInboxManager internal constructor(
                     referenceType = if (c.isNull(7)) null else c.getString(7),
                     referenceId = if (c.isNull(8)) null else c.getString(8),
                     createdAtEpochMillis = c.getLong(9),
-                    expiresAtEpochMillis = if (c.isNull(10)) null else c.getLong(10),
-                    syncedAtEpochMillis = if (c.isNull(11)) null else c.getLong(11),
-                    readAtEpochMillis = if (c.isNull(12)) null else c.getLong(12),
-                    isRendered = c.getInt(13) == 1
+                    createdAtIso = if (c.isNull(10)) null else c.getString(10),
+                    expiresAtEpochMillis = if (c.isNull(11)) null else c.getLong(11),
+                    syncedAtEpochMillis = if (c.isNull(12)) null else c.getLong(12),
+                    readAtEpochMillis = if (c.isNull(13)) null else c.getLong(13),
+                    displayedAtEpochMillis = if (c.isNull(14)) null else c.getLong(14),
+                    isRendered = c.getInt(15) == 1,
+                    processingState = HNCMProcessingState.fromWire(c.getString(16)),
+                    displayAttempts = c.getInt(17),
+                    lastError = if (c.isNull(18)) null else c.getString(18),
+                    source = if (c.isNull(19)) HNCMMessage.SOURCE_HNCM else c.getString(19)
                 )
             }
         }
@@ -280,16 +437,26 @@ class HNCMMessageInboxManager internal constructor(
         val state: HNCMMessageState,
         val syncedAt: Long?,
         val readAt: Long?,
-        val isRendered: Boolean
+        val displayedAt: Long?,
+        val isRendered: Boolean,
+        val processingState: HNCMProcessingState,
+        val displayAttempts: Int,
+        val lastError: String?,
+        val source: String
     )
 
-    private fun findExistingState(
-        db: android.database.sqlite.SQLiteDatabase,
+    private fun findExistingRow(
+        db: SQLiteDatabase,
         userId: String,
         messageId: String
     ): ExistingRow? {
         db.rawQuery(
-            "SELECT state, synced_at, read_at, is_rendered FROM ${HNCMDatabaseHelper.TABLE_MESSAGES} WHERE user_id = ? AND message_id = ?",
+            """
+            SELECT state, synced_at, read_at, displayed_at, is_rendered,
+                   processing_state, display_attempts, last_error, source
+            FROM ${HNCMDatabaseHelper.TABLE_MESSAGES}
+            WHERE user_id = ? AND message_id = ?
+            """.trimIndent(),
             arrayOf(userId, messageId)
         ).use { c ->
             if (!c.moveToFirst()) return null
@@ -297,13 +464,37 @@ class HNCMMessageInboxManager internal constructor(
                 state = HNCMMessageState.fromWire(c.getString(0)),
                 syncedAt = if (c.isNull(1)) null else c.getLong(1),
                 readAt = if (c.isNull(2)) null else c.getLong(2),
-                isRendered = c.getInt(3) == 1
+                displayedAt = if (c.isNull(3)) null else c.getLong(3),
+                isRendered = c.getInt(4) == 1,
+                processingState = HNCMProcessingState.fromWire(c.getString(5)),
+                displayAttempts = c.getInt(6),
+                lastError = if (c.isNull(7)) null else c.getString(7),
+                source = if (c.isNull(8)) HNCMMessage.SOURCE_HNCM else c.getString(8)
             )
         }
     }
 
+    private fun hasDisplayedMatchingContentKey(
+        db: SQLiteDatabase,
+        userId: String,
+        contentKey: String,
+        excludeMessageId: String
+    ): Boolean {
+        db.rawQuery(
+            """
+            SELECT 1 FROM ${HNCMDatabaseHelper.TABLE_MESSAGES}
+            WHERE user_id = ? AND content_key = ? AND message_id != ?
+              AND (is_rendered = 1 OR processing_state = ?)
+            LIMIT 1
+            """.trimIndent(),
+            arrayOf(userId, contentKey, excludeMessageId, HNCMProcessingState.DISPLAYED.wireValue)
+        ).use { c ->
+            return c.moveToFirst()
+        }
+    }
+
     private fun isContentKeyRead(
-        db: android.database.sqlite.SQLiteDatabase,
+        db: SQLiteDatabase,
         userId: String,
         contentKey: String
     ): Boolean {
@@ -316,7 +507,7 @@ class HNCMMessageInboxManager internal constructor(
     }
 
     private fun recordReadKey(
-        db: android.database.sqlite.SQLiteDatabase,
+        db: SQLiteDatabase,
         userId: String,
         contentKey: String,
         readAtEpochMillis: Long
@@ -330,11 +521,11 @@ class HNCMMessageInboxManager internal constructor(
             HNCMDatabaseHelper.TABLE_READ_KEYS,
             null,
             values,
-            android.database.sqlite.SQLiteDatabase.CONFLICT_IGNORE
+            SQLiteDatabase.CONFLICT_IGNORE
         )
     }
 
-    private fun pruneOverflow(db: android.database.sqlite.SQLiteDatabase, userId: String) {
+    private fun pruneOverflow(db: SQLiteDatabase, userId: String) {
         db.execSQL(
             """
             DELETE FROM ${HNCMDatabaseHelper.TABLE_MESSAGES}

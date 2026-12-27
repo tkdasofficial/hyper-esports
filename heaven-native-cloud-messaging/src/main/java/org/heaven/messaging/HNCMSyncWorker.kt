@@ -14,16 +14,37 @@ class HNCMSyncWorker(
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
-        if (!HNCM.isInitialized()) return Result.success()
+        if (!HNCM.isInitialized()) {
+            HNCMLogger.warn("workmanager_skipped_uninitialized")
+            return Result.success()
+        }
+        val rawTrigger = inputData.getString(HNCMRetryRecoveryManager.KEY_TRIGGER)
+        val trigger = HNCMSyncTrigger.entries.firstOrNull { it.wireValue == rawTrigger }
+            ?: HNCMSyncTrigger.WORK_MANAGER
         val maxRetries = HNCM.maxSyncRetriesOrDefault()
-        return when (val syncResult = HNCM.syncMessages()) {
-            is HNCMSyncResult.Success -> Result.success()
+
+        HNCMLogger.info("workmanager_started", details = "trigger=${trigger.wireValue} attempt=$runAttemptCount")
+        return when (val syncResult = HNCM.syncMessages(trigger = trigger)) {
+            is HNCMSyncResult.Success -> {
+                HNCMLogger.info(
+                    "workmanager_finished",
+                    correlationId = syncResult.correlationId,
+                    details = "result=success displayed=${syncResult.newlyRenderedCount} failedRender=${syncResult.failedRenderCount}"
+                )
+                Result.success()
+            }
             is HNCMSyncResult.Failure -> {
-                when {
+                val workerResult = when {
                     syncResult.isUnauthorized -> Result.success() // Wait for user sign-in.
                     syncResult.isTransientNetworkError && runAttemptCount < maxRetries -> Result.retry()
                     else -> Result.failure()
                 }
+                HNCMLogger.warn(
+                    "workmanager_finished",
+                    correlationId = syncResult.correlationId,
+                    details = "result=${workerResult::class.java.simpleName} unauthorized=${syncResult.isUnauthorized} transient=${syncResult.isTransientNetworkError}"
+                )
+                workerResult
             }
         }
     }

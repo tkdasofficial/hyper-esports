@@ -87,6 +87,7 @@ import com.example.data.supabase.SupabaseResult
 import com.example.reminders.HyperAutoRemindersEngine
 import org.heaven.messaging.HNCM
 import org.heaven.messaging.HNCMNotificationPreferences
+import org.heaven.messaging.HNCMSyncTrigger
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -275,6 +276,9 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
                             )
                         }
                         refreshAllData()
+                        if (HNCM.isInitialized()) {
+                            HNCM.onAuthSessionReady(HNCMSyncTrigger.AUTH_RESTORED)
+                        }
                         if (isAppInForeground) startLiveSync()
                     } else {
                         _uiState.update {
@@ -500,6 +504,9 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
             }
             if ("notifications" in tables) {
                 notificationRepo.refresh()
+                if (HNCM.isInitialized()) {
+                    HNCM.triggerSyncAsync(HNCMSyncTrigger.REALTIME_SIGNAL)
+                }
                 shouldBumpRevision = true
             }
             if (tables.any { it in setOf("teams", "team_members", "team_invitations", "team_join_requests") }) {
@@ -628,7 +635,12 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
         bumpSyncedRevision()
     }
     fun refreshProfileStats() = viewModelScope.launch { refreshMyStats() }
-    fun refreshNotifications() = viewModelScope.launch { notificationRepo.refresh() }
+    fun refreshNotifications() = viewModelScope.launch {
+        notificationRepo.refresh()
+        if (HNCM.isInitialized()) {
+            HNCM.triggerSyncAsync(HNCMSyncTrigger.INBOX_REFRESH)
+        }
+    }
     fun refreshSupport() = viewModelScope.launch { supportRepo.refresh() }
     fun refreshTeams() = viewModelScope.launch { teamRepo.refresh(); teamRepo.refreshUserDirectory() }
     fun refreshDirectory(query: String = "") = viewModelScope.launch { teamRepo.refreshUserDirectory(query) }
@@ -993,6 +1005,9 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         refreshAllData()
+        if (HNCM.isInitialized()) {
+            HNCM.onAuthSessionReady(HNCMSyncTrigger.FIRST_LAUNCH)
+        }
         if (isAppInForeground) startLiveSync()
         onAuthenticated(needsOnboarding)
     }

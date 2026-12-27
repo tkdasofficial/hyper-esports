@@ -1,13 +1,19 @@
 package org.heaven.messaging
 
+import android.app.Application
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
+import android.os.Build
 import androidx.test.core.app.ApplicationProvider
+import androidx.work.testing.WorkManagerTestInitHelper
 import kotlinx.coroutines.test.runTest
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -15,13 +21,16 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class HNCMUnitAndRobolectricTest {
 
+    private lateinit var app: Application
     private lateinit var context: Context
+    private lateinit var nm: NotificationManager
     private lateinit var dbHelper: HNCMDatabaseHelper
     private lateinit var fakeTransport: FakeHNCMTransport
     private lateinit var authProvider: FakeAuthProvider
@@ -36,10 +45,16 @@ class HNCMUnitAndRobolectricTest {
     @Before
     fun setUp() {
         HNCM.resetForTesting()
-        context = ApplicationProvider.getApplicationContext()
-        context.deleteDatabase("hncm_local.db")
+        HNCMLogger.customSink = null
+        app = ApplicationProvider.getApplicationContext()
+        context = app
+        WorkManagerTestInitHelper.initializeTestWorkManager(context)
+        context.deleteDatabase(HNCMDatabaseHelper.DEFAULT_DB_NAME)
         context.getSharedPreferences("heaven_hncm_device_prefs", Context.MODE_PRIVATE).edit().clear().commit()
         context.getSharedPreferences("heaven_hncm_preferences", Context.MODE_PRIVATE).edit().clear().commit()
+
+        nm = context.getSystemService(NotificationManager::class.java)
+        nm.cancelAll()
 
         dbHelper = HNCMDatabaseHelper(context)
         fakeTransport = FakeHNCMTransport()
@@ -49,13 +64,16 @@ class HNCMUnitAndRobolectricTest {
             supabasePublishableKey = "sb_publishable_test_key",
             applicationId = "com.heaven.hyperesports",
             appVersion = "1.0.0-alpha",
-            smallIconRes = android.R.drawable.ic_dialog_info
+            smallIconRes = android.R.drawable.ic_dialog_info,
+            enableRealtimeSignal = false,
+            enableLegacyNotificationsFallback = true
         )
         deviceManager = HNCMDeviceRegistrationManager(context, config, fakeTransport, authProvider)
-        inboxManager = HNCMMessageInboxManager(dbHelper, maxItems = 50)
+        inboxManager = HNCMMessageInboxManager(dbHelper, maxItems = 100)
         ackManager = HNCMAcknowledgementManager(dbHelper, fakeTransport, deviceManager, authProvider)
         prefsManager = HNCMPreferencesManager(context, fakeTransport, deviceManager, authProvider)
         renderer = HNCMNotificationRenderer(context, config)
+        renderer.ensureChannelsCreated()
         syncManager = HNCMMessageSyncManager(
             transport = fakeTransport,
             authProvider = authProvider,
@@ -64,97 +82,237 @@ class HNCMUnitAndRobolectricTest {
             ackManager = ackManager,
             preferencesManager = prefsManager,
             notificationRenderer = renderer,
-            renderNotifications = false
+            renderNotifications = true,
+            maxPagesPerSync = 5,
+            enableLegacyNotificationsFallback = true
         )
     }
 
     @After
     fun tearDown() {
+        HNCMLogger.customSink = null
         HNCM.resetForTesting()
         dbHelper.close()
     }
 
+    private fun grantPostNotifications() {
+        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    private fun denyPostNotifications() {
+        shadowOf(app).denyPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+    }
+
     @Test
-    fun initialize_registersSdkOnce() {
+    fun initialize_usesNoPersistentRealtimeByDefault_andCreatesChannels() {
+        assertFalse(config.enableRealtimeSignal)
         assertFalse(HNCM.isInitialized())
         HNCM.initialize(context, config, authProvider)
         assertTrue(HNCM.isInitialized())
-        // Re-initializing should be a safe no-op
+        // Re-init is a safe no-op
         HNCM.initialize(context, config, authProvider)
         assertTrue(HNCM.isInitialized())
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            assertNotNull(nm.getNotificationChannel(HNCMConfiguration.CHANNEL_CLOUD_ANNOUNCEMENTS))
+            assertNotNull(nm.getNotificationChannel(HNCMConfiguration.CHANNEL_TOURNAMENT_REMINDERS))
+            assertNotNull(nm.getNotificationChannel(HNCMConfiguration.CHANNEL_ACCOUNT_WALLET_UPDATES))
+        }
     }
 
     @Test
-    fun deviceRegistration_persistsDeviceIdForUserAndReusesInstallationId() = runTest {
-        fakeTransport.registerResponse = JSONObject()
-            .put("id", "dev-100")
-            .put("user_id", "user-1")
-            .put("app_id", config.applicationId)
-            .put("installation_id", "install-abc")
-            .put("platform", "android")
-            .put("sdk_version", config.sdkVersion)
-            .put("app_version", config.appVersion)
-            .put("notifications_enabled", true)
-            .put("is_active", true)
+    fun deviceRegistration_keepsStableUuid_andRefreshesOnAccountSwitch() = runTest {
+        val installId1 = deviceManager.getOrCreateInstallationId()
+        val installId2 = deviceManager.getOrCreateInstallationId()
+        assertEquals(installId1, installId2)
+        assertNotEquals("user-1", installId1)
 
-        val installIdBefore = deviceManager.getOrCreateInstallationId()
-        val result = deviceManager.registerDevice(true)
-
-        assertTrue(result is HNCMTransportResult.Success)
-        assertEquals("dev-100", deviceManager.getRegisteredDeviceId("user-1"))
+        fakeTransport.registerDeviceId = "dev-u1"
+        assertTrue(deviceManager.registerDevice(true) is HNCMTransportResult.Success)
+        assertEquals("dev-u1", deviceManager.getRegisteredDeviceId("user-1"))
         assertNull(deviceManager.getRegisteredDeviceId("user-2"))
-        assertEquals(installIdBefore, deviceManager.getOrCreateInstallationId())
+
+        // Switch account -> clears stale owner mapping and registers under user-2 with same installation UUID
+        authProvider.userId = "user-2"
+        fakeTransport.registerDeviceId = "dev-u2"
+        assertTrue(deviceManager.registerDevice(true) is HNCMTransportResult.Success)
+        assertEquals("dev-u2", deviceManager.getRegisteredDeviceId("user-2"))
+        assertEquals(installId1, deviceManager.getOrCreateInstallationId())
     }
 
     @Test
-    fun inbox_deduplicatesByIdAndContentKey_andPreservesMonotonicReadState() = runTest {
+    fun permissionDeniedThenGranted_recoversAndAcksOnlyAfterDisplay() = runTest {
         val now = 1_700_000_000_000L
-        val msg1 = HNCMMessage(
-            id = "m-1",
-            title = "Match Update",
-            description = "Room ID is ready",
-            category = HNCMCategory.MATCHES,
-            createdAtEpochMillis = now
-        )
+        fakeTransport.syncArray = JSONArray().apply {
+            put(
+                JSONObject()
+                    .put("id", "m-recover")
+                    .put("title", "Server Announcement")
+                    .put("description", "Grand finals start tonight")
+                    .put("category", "announcement")
+                    .put("created_at", "2023-11-14T22:00:00Z")
+            )
+        }
 
-        val firstInsert = inboxManager.upsertMessages("user-1", listOf(msg1), now)
-        assertTrue(firstInsert.single().isNewMessage)
-        assertTrue(firstInsert.single().shouldRenderNotification)
-        assertEquals(1, inboxManager.unreadCount.value)
+        // 1. Permission DENIED -> message saved locally as FAILED_RETRY_PENDING, NOT posted, NOT ACKed!
+        denyPostNotifications()
+        val deniedRes = syncManager.syncMessages(nowEpochMillis = now, trigger = HNCMSyncTrigger.FIRST_LAUNCH)
+        assertTrue(deniedRes is HNCMSyncResult.Success)
+        deniedRes as HNCMSyncResult.Success
+        assertEquals(0, deniedRes.newlyRenderedCount)
+        assertEquals(1, deniedRes.blockedBySystemCount)
+        assertEquals(0, shadowOf(nm).size())
+        assertTrue(fakeTransport.ackedDeliveredIds.isEmpty())
 
-        // Same message ID again -> not new, should not re-render
-        val dupInsert = inboxManager.upsertMessages("user-1", listOf(msg1), now + 1000L)
-        assertFalse(dupInsert.single().isNewMessage)
-        assertFalse(dupInsert.single().shouldRenderNotification)
+        val storedAfterDeny = inboxManager.messages.value.single { it.id == "m-recover" }
+        assertEquals(HNCMProcessingState.FAILED_RETRY_PENDING, storedAfterDeny.processingState)
+        assertEquals("POST_NOTIFICATIONS_DENIED", storedAfterDeny.lastError)
 
-        // Mark as read permanently
-        val matched = inboxManager.markAsRead("user-1", "m-1", now + 2000L)
-        assertEquals(listOf("m-1"), matched)
-        assertEquals(0, inboxManager.unreadCount.value)
+        // 2. Permission GRANTED -> subsequent sync RECOVERS the previously downloaded message, posts it, and ACKs!
+        grantPostNotifications()
+        fakeTransport.syncArray = JSONArray() // Even if server returns empty page on retry!
+        val retryRes = syncManager.syncMessages(nowEpochMillis = now + 5000L, trigger = HNCMSyncTrigger.FOREGROUND)
+        assertTrue(retryRes is HNCMSyncResult.Success)
+        retryRes as HNCMSyncResult.Success
+        assertEquals(1, retryRes.newlyRenderedCount)
+        assertEquals(1, shadowOf(nm).size())
+        assertEquals(listOf("m-recover"), fakeTransport.ackedDeliveredIds)
 
-        // Backend re-delivers same message as AVAILABLE / unread -> MUST remain READ
-        val redelivered = msg1.copy(state = HNCMMessageState.AVAILABLE, readAtEpochMillis = null)
-        val afterRedeliver = inboxManager.upsertMessages("user-1", listOf(redelivered), now + 3000L)
-        assertEquals(HNCMMessageState.READ, afterRedeliver.single().stored.state)
-        assertFalse(afterRedeliver.single().shouldRenderNotification)
+        val storedAfterGrant = inboxManager.messages.value.single { it.id == "m-recover" }
+        assertEquals(HNCMProcessingState.DISPLAYED, storedAfterGrant.processingState)
+        assertTrue(storedAfterGrant.isDisplayed)
+        assertFalse(storedAfterGrant.isRead) // Displayed != Read!
 
-        // New message ID with identical content -> treated as already read via content key
-        val duplicateContent = msg1.copy(id = "m-2", state = HNCMMessageState.AVAILABLE, readAtEpochMillis = null)
-        val afterContentDup = inboxManager.upsertMessages("user-1", listOf(duplicateContent), now + 4000L)
-        assertEquals(HNCMMessageState.READ, afterContentDup.single().stored.state)
-        assertFalse(afterContentDup.single().shouldRenderNotification)
+        // 3. Repeated launch sync must NEVER re-post the already displayed notification
+        val repeatRes = syncManager.syncMessages(nowEpochMillis = now + 10_000L, trigger = HNCMSyncTrigger.APP_LAUNCH)
+        assertTrue(repeatRes is HNCMSyncResult.Success)
+        assertEquals(0, (repeatRes as HNCMSyncResult.Success).newlyRenderedCount)
+        assertEquals(1, shadowOf(nm).size())
     }
 
     @Test
-    fun sync_prunesExpiredMessages_andSkipsAckForExpired() = runTest {
+    fun legacyNotificationsFallback_postsSystemNotificationWhenHncmRpcMissing() = runTest {
+        grantPostNotifications()
+        fakeTransport.missingFunctions = setOf("hncm_register_device", "hncm_sync_messages")
+        fakeTransport.legacyNotificationsArray = JSONArray().apply {
+            put(
+                JSONObject()
+                    .put("id", "notif-legacy-1")
+                    .put("category", "system")
+                    .put("title", "Admin Broadcast")
+                    .put("description", "Maintenance completed")
+                    .put("is_read", false)
+                    .put("created_at", "2023-11-14T22:10:00Z")
+            )
+        }
+
+        val res = syncManager.syncMessages(trigger = HNCMSyncTrigger.APP_LAUNCH)
+        assertTrue(res is HNCMSyncResult.Success)
+        res as HNCMSyncResult.Success
+        assertEquals(1, res.newlyRenderedCount)
+        assertEquals(1, shadowOf(nm).size())
+        // Does NOT call hncm_ack_delivery for legacy notifications
+        assertTrue(fakeTransport.ackedDeliveredIds.isEmpty())
+    }
+
+    @Test
+    fun crossSourceDeduplication_preventsDuplicateNotificationFromHncmAndNotifications() = runTest {
+        grantPostNotifications()
+        val title = "Season Finals Live"
+        val desc = "Join lobby before 7 PM"
+
+        fakeTransport.syncArray = JSONArray().apply {
+            put(
+                JSONObject()
+                    .put("id", "hncm-1")
+                    .put("title", title)
+                    .put("description", desc)
+                    .put("category", "announcement")
+                    .put("created_at", "2023-11-14T22:10:00Z")
+            )
+        }
+        fakeTransport.legacyNotificationsArray = JSONArray().apply {
+            put(
+                JSONObject()
+                    .put("id", "notif-mirror-1")
+                    .put("title", title)
+                    .put("description", desc)
+                    .put("category", "announcement")
+                    .put("is_read", false)
+                    .put("created_at", "2023-11-14T22:10:00Z")
+            )
+        }
+
+        val res = syncManager.syncMessages(trigger = HNCMSyncTrigger.FOREGROUND)
+        assertTrue(res is HNCMSyncResult.Success)
+        assertEquals(1, (res as HNCMSyncResult.Success).newlyRenderedCount)
+        assertEquals(1, shadowOf(nm).size())
+    }
+
+    @Test
+    fun channelDisabled_blocksRenderAndMarksRetryPendingWithoutAck() = runTest {
+        grantPostNotifications()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val disabled = NotificationChannel(
+                HNCMConfiguration.CHANNEL_CLOUD_ANNOUNCEMENTS,
+                "Cloud Announcements",
+                NotificationManager.IMPORTANCE_NONE
+            )
+            nm.createNotificationChannel(disabled)
+        }
+
+        fakeTransport.syncArray = JSONArray().apply {
+            put(
+                JSONObject()
+                    .put("id", "m-ch-off")
+                    .put("title", "Blocked Channel Test")
+                    .put("description", "Should stay pending")
+                    .put("category", "announcement")
+                    .put("created_at", "2023-11-14T22:12:00Z")
+            )
+        }
+
+        val res = syncManager.syncMessages(trigger = HNCMSyncTrigger.FOREGROUND)
+        assertTrue(res is HNCMSyncResult.Success)
+        res as HNCMSyncResult.Success
+        assertEquals(0, res.newlyRenderedCount)
+        assertEquals(1, res.blockedBySystemCount)
+        assertEquals(0, shadowOf(nm).size())
+        assertTrue(fakeTransport.ackedDeliveredIds.isEmpty())
+    }
+
+    @Test
+    fun multiplePendingMessages_allPostWithUniqueTags() = runTest {
+        grantPostNotifications()
+        fakeTransport.syncArray = JSONArray().apply {
+            repeat(5) { idx ->
+                put(
+                    JSONObject()
+                        .put("id", "m-multi-$idx")
+                        .put("title", "Notice #$idx")
+                        .put("description", "Body #$idx")
+                        .put("category", "announcement")
+                        .put("created_at", "2023-11-14T22:0$idx:00Z")
+                )
+            }
+        }
+
+        val res = syncManager.syncMessages(trigger = HNCMSyncTrigger.FIRST_LAUNCH)
+        assertTrue(res is HNCMSyncResult.Success)
+        assertEquals(5, (res as HNCMSyncResult.Success).newlyRenderedCount)
+        assertEquals(5, shadowOf(nm).size())
+        assertEquals(5, fakeTransport.ackedDeliveredIds.size)
+    }
+
+    @Test
+    fun expiredMessages_areSkippedWithoutPostingOrAcking() = runTest {
+        grantPostNotifications()
         val now = 1_700_000_000_000L
-        fakeTransport.registerDeviceId = "dev-1"
         fakeTransport.syncArray = JSONArray().apply {
             put(
                 JSONObject()
                     .put("id", "m-expired")
                     .put("title", "Old Alert")
-                    .put("description", "Already expired")
+                    .put("description", "Expired body")
                     .put("category", "announcement")
                     .put("created_at", "2023-11-14T22:00:00Z")
                     .put("expires_at", "2023-11-14T22:10:00Z")
@@ -162,22 +320,62 @@ class HNCMUnitAndRobolectricTest {
             put(
                 JSONObject()
                     .put("id", "m-active")
-                    .put("title", "New Alert")
-                    .put("description", "Still valid")
+                    .put("title", "Fresh Alert")
+                    .put("description", "Valid body")
                     .put("category", "announcement")
                     .put("created_at", "2023-11-14T22:12:00Z")
             )
         }
 
-        val res = syncManager.syncMessages(nowEpochMillis = now)
+        val res = syncManager.syncMessages(nowEpochMillis = now, trigger = HNCMSyncTrigger.APP_LAUNCH)
         assertTrue(res is HNCMSyncResult.Success)
-        assertEquals(2, (res as HNCMSyncResult.Success).fetchedCount)
+        assertEquals(1, (res as HNCMSyncResult.Success).newlyRenderedCount)
+        assertEquals(1, shadowOf(nm).size())
+        assertEquals(listOf("m-active"), fakeTransport.ackedDeliveredIds)
+    }
 
-        val stored = inboxManager.messages.value.associateBy { it.id }
-        assertEquals(HNCMMessageState.EXPIRED, stored["m-expired"]?.state)
-        assertEquals(HNCMMessageState.SYNCED, stored["m-active"]?.state)
-        assertTrue(fakeTransport.ackedDeliveredIds.contains("m-active"))
-        assertFalse(fakeTransport.ackedDeliveredIds.contains("m-expired"))
+    @Test
+    fun networkFailure_surfacesTransientRetryableFailure() = runTest {
+        fakeTransport.failNextRpc = HNCMTransportResult.Failure(
+            message = "Offline",
+            isTransientNetworkError = true
+        )
+        val res = syncManager.syncMessages(trigger = HNCMSyncTrigger.NETWORK_RESTORED)
+        assertTrue(res is HNCMSyncResult.Failure)
+        assertTrue((res as HNCMSyncResult.Failure).isTransientNetworkError)
+    }
+
+    @Test
+    fun structuredLogger_redactsTokensAndSecrets() {
+        val captured = mutableListOf<String>()
+        HNCMLogger.customSink = { _, _, _, details -> captured += details }
+
+        HNCMLogger.info("test_event", correlationId = "abc12345", details = "Authorization Bearer eyJ123.abc apikey=secret123")
+        assertTrue(captured.single().contains("[REDACTED]"))
+        assertFalse(captured.single().contains("eyJ123.abc"))
+        assertFalse(captured.single().contains("secret123"))
+    }
+
+    @Test
+    fun readState_isMonotonicAndIndependentOfDisplayedState() = runTest {
+        val now = 1_700_000_000_000L
+        val msg = HNCMMessage(
+            id = "m-read",
+            title = "Match Ready",
+            description = "Room credentials posted",
+            category = HNCMCategory.MATCHES,
+            createdAtEpochMillis = now
+        )
+        inboxManager.upsertMessages("user-1", listOf(msg), now)
+        inboxManager.markRendered("user-1", "m-read", now + 1000L)
+        inboxManager.markAsRead("user-1", "m-read", now + 2000L)
+
+        // Redelivered as unread -> stays READ and stays DISPLAYED
+        inboxManager.upsertMessages("user-1", listOf(msg.copy(state = HNCMMessageState.AVAILABLE, readAtEpochMillis = null)), now + 3000L)
+        val stored = inboxManager.messages.value.single { it.id == "m-read" }
+        assertTrue(stored.isRead)
+        assertTrue(stored.isDisplayed)
+        assertEquals(HNCMProcessingState.DISPLAYED, stored.processingState)
     }
 
     @Test
@@ -185,7 +383,6 @@ class HNCMUnitAndRobolectricTest {
         fakeTransport.registerDeviceId = "dev-1"
         deviceManager.registerDevice(true)
 
-        // Simulate offline failure
         fakeTransport.failNextRpc = HNCMTransportResult.Failure(
             message = "Offline",
             isTransientNetworkError = true
@@ -194,11 +391,18 @@ class HNCMUnitAndRobolectricTest {
         assertEquals(0, ackManager.flushPendingAcks())
         assertEquals(1, ackManager.pendingCount("user-1"))
 
-        // Reconnect succeeds -> queue drains completely
         fakeTransport.failNextRpc = null
         assertEquals(1, ackManager.flushPendingAcks())
         assertEquals(0, ackManager.pendingCount("user-1"))
         assertTrue(fakeTransport.ackedDeliveredIds.contains("m-offline"))
+    }
+
+    @Test
+    fun sync_returnsUnauthorizedWhenUserMissing() = runTest {
+        authProvider.userId = null
+        val res = syncManager.syncMessages(trigger = HNCMSyncTrigger.APP_LAUNCH)
+        assertTrue(res is HNCMSyncResult.Failure)
+        assertTrue((res as HNCMSyncResult.Failure).isUnauthorized)
     }
 
     @Test
@@ -215,31 +419,7 @@ class HNCMUnitAndRobolectricTest {
         assertFalse(prefs.allows(HNCMCategory.TEAM))
         assertTrue(prefs.allows(HNCMCategory.WALLET))
         assertTrue(prefs.allows(HNCMCategory.ANNOUNCEMENT))
-
-        val disabledAll = prefs.copy(cloudNotificationsEnabled = false)
-        assertFalse(disabledAll.allows(HNCMCategory.WALLET))
-        assertFalse(disabledAll.allows(HNCMCategory.ANNOUNCEMENT))
-    }
-
-    @Test
-    fun sync_returnsUnauthorizedWhenUserMissing() = runTest {
-        authProvider.userId = null
-        val res = syncManager.syncMessages()
-        assertTrue(res is HNCMSyncResult.Failure)
-        assertTrue((res as HNCMSyncResult.Failure).isUnauthorized)
-    }
-
-    @Test
-    fun notificationRenderer_returnsFalseGracefullyWhenPermissionNotGranted() {
-        val msg = HNCMMessage(
-            id = "m-perm",
-            title = "Test",
-            description = "Should fail safely without permission",
-            category = HNCMCategory.ANNOUNCEMENT
-        )
-        // Without runtime permission shadow granted on API 36, renderer must not throw
-        val rendered = renderer.render(msg)
-        assertNotNull(rendered)
+        assertFalse(prefs.copy(cloudNotificationsEnabled = false).allows(HNCMCategory.ANNOUNCEMENT))
     }
 
     private class FakeAuthProvider(
@@ -252,14 +432,18 @@ class HNCMUnitAndRobolectricTest {
 
     private class FakeHNCMTransport : HNCMTransport {
         var registerDeviceId: String = "dev-1"
-        var registerResponse: JSONObject? = null
         var syncArray: JSONArray = JSONArray()
+        var legacyNotificationsArray: JSONArray = JSONArray()
+        var missingFunctions: Set<String> = emptySet()
         var failNextRpc: HNCMTransportResult.Failure? = null
         val ackedDeliveredIds = mutableListOf<String>()
         val ackedReadIds = mutableListOf<String>()
 
         override suspend fun rpc(functionName: String, params: JSONObject): HNCMTransportResult<String> {
             failNextRpc?.let { return it }
+            if (functionName in missingFunctions) {
+                return HNCMTransportResult.Failure("Missing function", httpStatusCode = 404, isNotFoundOrMissingFunction = true)
+            }
             return when (functionName) {
                 "hncm_ack_delivery" -> {
                     ackedDeliveredIds += params.optString("p_message_id")
@@ -275,9 +459,12 @@ class HNCMUnitAndRobolectricTest {
 
         override suspend fun rpcObject(functionName: String, params: JSONObject): HNCMTransportResult<JSONObject?> {
             failNextRpc?.let { return it }
+            if (functionName in missingFunctions) {
+                return HNCMTransportResult.Failure("Missing function", httpStatusCode = 404, isNotFoundOrMissingFunction = true)
+            }
             return when (functionName) {
                 "hncm_register_device" -> HNCMTransportResult.Success(
-                    registerResponse ?: JSONObject()
+                    JSONObject()
                         .put("id", registerDeviceId)
                         .put("user_id", "user-1")
                         .put("app_id", params.optString("p_app_id"))
@@ -289,9 +476,21 @@ class HNCMUnitAndRobolectricTest {
 
         override suspend fun rpcArray(functionName: String, params: JSONObject): HNCMTransportResult<JSONArray> {
             failNextRpc?.let { return it }
+            if (functionName in missingFunctions) {
+                return HNCMTransportResult.Failure("Missing function", httpStatusCode = 404, isNotFoundOrMissingFunction = true)
+            }
             return when (functionName) {
                 "hncm_sync_messages" -> HNCMTransportResult.Success(syncArray)
                 else -> HNCMTransportResult.Success(JSONArray())
+            }
+        }
+
+        override suspend fun getArray(pathWithQuery: String): HNCMTransportResult<JSONArray> {
+            failNextRpc?.let { return it }
+            return if (pathWithQuery.startsWith("notifications")) {
+                HNCMTransportResult.Success(legacyNotificationsArray)
+            } else {
+                HNCMTransportResult.Success(JSONArray())
             }
         }
     }

@@ -19,6 +19,7 @@ import org.heaven.messaging.HNCM
 import org.heaven.messaging.HNCMAuthProvider
 import org.heaven.messaging.HNCMConfiguration
 import org.heaven.messaging.HNCMDeepLinkIntentFactory
+import org.heaven.messaging.HNCMLogger
 
 /**
  * Custom Application configuring a memory-bounded Coil ImageLoader
@@ -33,8 +34,10 @@ class HyperApplication : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         performanceProfile = PerformanceProfile.detect(this)
-        ReminderNotificationPoster.ensureChannels(this)
-        initializeHNCM()
+        runCatching { ReminderNotificationPoster.ensureChannels(this) }
+            .onFailure { HNCMLogger.error("reminder_channels_init_failed", throwable = it) }
+        runCatching { initializeHNCM() }
+            .onFailure { HNCMLogger.error("hncm_init_failed", throwable = it) }
     }
 
     private fun initializeHNCM() {
@@ -69,7 +72,9 @@ class HyperApplication : Application(), ImageLoaderFactory {
             supabasePublishableKey = SupabaseConfig.SUPABASE_PUBLISHABLE_KEY,
             applicationId = BuildConfig.APPLICATION_ID,
             appVersion = BuildConfig.VERSION_NAME,
-            smallIconRes = R.mipmap.ic_launcher,
+            smallIconRes = R.drawable.ic_launcher_monochrome,
+            enableRealtimeSignal = false,
+            enableLegacyNotificationsFallback = true,
             deepLinkIntentFactory = HNCMDeepLinkIntentFactory { ctx, message ->
                 val link = message.deepLink
                     ?.takeIf { it.startsWith("com.heaven.hyperesports://") }
@@ -89,6 +94,9 @@ class HyperApplication : Application(), ImageLoaderFactory {
             configuration = config,
             authProvider = authProvider
         )
+        if (sessionStore.load() != null) {
+            HNCM.scheduleRecoveryWork()
+        }
     }
 
     override fun newImageLoader(): ImageLoader {

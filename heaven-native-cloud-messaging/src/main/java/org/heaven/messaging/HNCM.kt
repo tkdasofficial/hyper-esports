@@ -14,13 +14,13 @@ import kotlinx.coroutines.launch
 /**
  * HEAVEN Native Cloud Messaging SDK (HNCM SDK) public entry point.
  *
- * Designed as a reusable, HEAVEN-owned native messaging SDK backed by Supabase
- * (PostgREST + RLS + Realtime + WorkManager) — zero FCM, Firebase, or third-party push SDKs.
- *
- * Delivery semantics (important Android constraint):
- * - Foreground: authenticated Supabase Realtime signal + immediate incremental RPC sync.
- * - Background: best-effort WorkManager sync with network constraints & exponential backoff.
- * - Force-stopped apps: Android blocks execution until the user reopens the app.
+ * Scalable architecture for 10,000+ active installations:
+ * - Zero FCM, Firebase, OneSignal, or third-party push SDKs.
+ * - Does NOT maintain permanent per-device Supabase Realtime WebSockets by default.
+ * - Runs incremental cursor-based synchronization on launch, auth restore, foreground resume,
+ *   account switch, validated network restoration, WorkManager background windows, reboot recovery,
+ *   and manual/inbox refresh.
+ * - Force-stopped apps are blocked by Android until the user reopens the app.
  */
 object HNCM {
 
@@ -42,7 +42,14 @@ object HNCM {
         authProvider: HNCMAuthProvider
     ) {
         synchronized(lock) {
-            if (runtime != null) return
+            if (runtime != null) {
+                HNCMLogger.info("hncm_init_skipped_already_initialized")
+                return
+            }
+            HNCMLogger.info(
+                "hncm_init_started",
+                details = "sdk=${configuration.sdkVersion} app=${configuration.applicationId} realtime=${configuration.enableRealtimeSignal}"
+            )
             val appContext = context.applicationContext
             val dbHelper = HNCMDatabaseHelper(appContext)
             val transport = HNCMSupabaseTransport(
@@ -56,6 +63,9 @@ object HNCM {
                 transport = transport,
                 authProvider = authProvider
             )
+            // Guarantee installation UUID exists immediately at initialization.
+            deviceManager.getOrCreateInstallationId()
+
             val inboxManager = HNCMMessageInboxManager(
                 dbHelper = dbHelper,
                 maxItems = configuration.maxInboxItems
@@ -83,30 +93,44 @@ object HNCM {
                 inboxManager = inboxManager,
                 ackManager = ackManager,
                 preferencesManager = preferencesManager,
-                notificationRenderer = notificationRenderer
+                notificationRenderer = notificationRenderer,
+                maxPagesPerSync = configuration.maxPagesPerSync,
+                enableLegacyNotificationsFallback = configuration.enableLegacyNotificationsFallback
             )
-            val realtimeManager = HNCMRealtimeConnectionManager(
-                configuration = configuration,
-                authProvider = authProvider
-            )
-            var signalJob: Job? = null
-            val connectivityManager = HNCMNetworkConnectivityManager(appContext) {
-                realtimeManager.onNetworkRestored()
-                retryManager.enqueueImmediateSync()
-                sdkScope.launch { syncManager.syncMessages() }
+            val realtimeManager = if (configuration.enableRealtimeSignal) {
+                HNCMRealtimeConnectionManager(
+                    configuration = configuration,
+                    authProvider = authProvider
+                )
+            } else {
+                null
             }
 
-            signalJob = sdkScope.launch {
-                var debounceJob: Job? = null
-                realtimeManager.syncSignals.collect {
-                    debounceJob?.cancel()
-                    debounceJob = sdkScope.launch {
-                        delay(350L)
-                        syncManager.syncMessages()
+            val signalJob: Job? = realtimeManager?.let { rt ->
+                sdkScope.launch {
+                    var debounceJob: Job? = null
+                    rt.syncSignals.collect {
+                        debounceJob?.cancel()
+                        debounceJob = sdkScope.launch {
+                            delay(350L)
+                            syncManager.syncMessages(trigger = HNCMSyncTrigger.REALTIME_SIGNAL)
+                        }
                     }
                 }
             }
 
+            val connectivityManager = HNCMNetworkConnectivityManager(appContext) {
+                HNCMLogger.info("network_validated_restored")
+                realtimeManager?.onNetworkRestored()
+                retryManager.enqueueImmediateSync(
+                    initialDelaySeconds = 0L,
+                    trigger = HNCMSyncTrigger.NETWORK_RESTORED,
+                    replaceExisting = true
+                )
+                sdkScope.launch {
+                    syncManager.syncMessages(trigger = HNCMSyncTrigger.NETWORK_RESTORED)
+                }
+            }
             connectivityManager.start()
 
             runtime = HNCMRuntime(
@@ -123,6 +147,7 @@ object HNCM {
                 connectivityManager = connectivityManager,
                 signalJob = signalJob
             )
+            HNCMLogger.info("hncm_init_completed", details = "channelsReady=true")
         }
     }
 
@@ -136,9 +161,48 @@ object HNCM {
         return rt.deviceManager.registerDevice(rt.preferencesManager.getCurrent().cloudNotificationsEnabled)
     }
 
-    suspend fun syncMessages(): HNCMSyncResult {
+    suspend fun syncMessages(trigger: HNCMSyncTrigger = HNCMSyncTrigger.MANUAL_RETRY): HNCMSyncResult {
         val rt = runtime ?: return HNCMSyncResult.Failure("HNCM SDK is not initialized.")
-        return rt.syncManager.syncMessages()
+        return rt.syncManager.syncMessages(trigger = trigger)
+    }
+
+    fun triggerSyncAsync(trigger: HNCMSyncTrigger) {
+        val rt = runtime ?: return
+        sdkScope.launch {
+            rt.authProvider.getUserId()?.takeIf { it.isNotBlank() }?.let { uid ->
+                rt.inboxManager.loadForUser(uid)
+            }
+            rt.syncManager.syncMessages(trigger = trigger)
+        }
+    }
+
+    /**
+     * Called when auth session is restored, user signs in, or account switches.
+     * Refreshes device association and runs an immediate incremental sync plus schedules WorkManager recovery.
+     */
+    fun onAuthSessionReady(trigger: HNCMSyncTrigger = HNCMSyncTrigger.AUTH_RESTORED) {
+        val rt = runtime ?: return
+        rt.retryManager.schedulePeriodicSync()
+        if (rt.configuration.enableRealtimeSignal) {
+            rt.realtimeManager?.connect()
+        }
+        sdkScope.launch {
+            val uid = rt.authProvider.getUserId()?.takeIf { it.isNotBlank() } ?: return@launch
+            val previousOwner = rt.deviceManager.getRegisteredOwnerUserId()
+            val effectiveTrigger = if (previousOwner != null && previousOwner != uid) {
+                HNCMSyncTrigger.ACCOUNT_SWITCHED
+            } else if (previousOwner == null) {
+                HNCMSyncTrigger.FIRST_LAUNCH
+            } else {
+                trigger
+            }
+            rt.inboxManager.loadForUser(uid)
+            rt.syncManager.syncMessages(trigger = effectiveTrigger)
+        }
+    }
+
+    fun scheduleRecoveryWork() {
+        runtime?.retryManager?.schedulePeriodicSync()
     }
 
     suspend fun updateNotificationPreferences(
@@ -162,31 +226,34 @@ object HNCM {
 
     fun startForegroundSession() {
         val rt = runtime ?: return
-        rt.realtimeManager.connect()
-        rt.retryManager.schedulePeriodicSync()
-        sdkScope.launch {
-            rt.authProvider.getUserId()?.takeIf { it.isNotBlank() }?.let { uid ->
-                rt.inboxManager.loadForUser(uid)
-            }
-            rt.registerAndSyncQuietly()
+        if (rt.configuration.enableRealtimeSignal) {
+            rt.realtimeManager?.connect()
         }
+        rt.retryManager.schedulePeriodicSync()
+        triggerSyncAsync(HNCMSyncTrigger.FOREGROUND)
     }
 
     fun stopForegroundSession() {
         val rt = runtime ?: return
-        rt.realtimeManager.disconnect()
+        rt.realtimeManager?.disconnect()
     }
 
-    fun enqueueBackgroundSync(delaySeconds: Long = 0L) {
-        runtime?.retryManager?.enqueueImmediateSync(delaySeconds)
+    fun enqueueBackgroundSync(
+        delaySeconds: Long = 0L,
+        trigger: HNCMSyncTrigger = HNCMSyncTrigger.WORK_MANAGER,
+        replaceExisting: Boolean = false
+    ) {
+        runtime?.retryManager?.enqueueImmediateSync(delaySeconds, trigger, replaceExisting)
     }
 
     suspend fun onUserSignedOut() {
         val rt = runtime ?: return
-        rt.realtimeManager.disconnect()
+        HNCMLogger.info("hncm_sign_out_started")
+        rt.realtimeManager?.disconnect()
         rt.retryManager.cancelAll()
         runCatching { rt.deviceManager.deactivateDeviceRemote() }
         rt.inboxManager.clearInMemory()
+        HNCMLogger.info("hncm_sign_out_completed")
     }
 
     fun canPostNotifications(): Boolean = runtime?.notificationRenderer?.canPostNotifications() ?: false
@@ -209,7 +276,7 @@ object HNCM {
             runtime?.let { rt ->
                 rt.signalJob?.cancel()
                 rt.connectivityManager.stop()
-                rt.realtimeManager.disconnect()
+                rt.realtimeManager?.disconnect()
             }
             runtime = null
         }
@@ -225,14 +292,8 @@ object HNCM {
         val notificationRenderer: HNCMNotificationRenderer,
         val retryManager: HNCMRetryRecoveryManager,
         val syncManager: HNCMMessageSyncManager,
-        val realtimeManager: HNCMRealtimeConnectionManager,
+        val realtimeManager: HNCMRealtimeConnectionManager?,
         val connectivityManager: HNCMNetworkConnectivityManager,
         val signalJob: Job?
-    ) {
-        suspend fun registerAndSyncQuietly() {
-            if (authProvider.getUserId().isNullOrBlank()) return
-            deviceManager.registerDevice(preferencesManager.getCurrent().cloudNotificationsEnabled)
-            syncManager.syncMessages()
-        }
-    }
+    )
 }

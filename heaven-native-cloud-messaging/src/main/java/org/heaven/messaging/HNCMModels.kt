@@ -40,6 +40,54 @@ enum class HNCMMessageState(val wireValue: String) {
     }
 }
 
+/**
+ * Explicit local system-notification delivery lifecycle (kept strictly separate from Inbox read state).
+ */
+enum class HNCMProcessingState(val wireValue: String) {
+    PENDING("PENDING"),
+    RETRIEVED("RETRIEVED"),
+    PROCESSING("PROCESSING"),
+    DISPLAYED("DISPLAYED"),
+    EXPIRED("EXPIRED"),
+    FAILED_RETRY_PENDING("FAILED_RETRY_PENDING");
+
+    companion object {
+        fun fromWire(value: String?): HNCMProcessingState =
+            entries.firstOrNull { it.wireValue.equals(value?.trim(), ignoreCase = true) } ?: PENDING
+    }
+}
+
+/**
+ * Explicit trigger sources recorded on every HNCM sync correlation ID.
+ */
+enum class HNCMSyncTrigger(val wireValue: String) {
+    FIRST_LAUNCH("first_launch"),
+    APP_LAUNCH("app_launch"),
+    FOREGROUND("foreground"),
+    AUTH_RESTORED("auth_restored"),
+    ACCOUNT_SWITCHED("account_switched"),
+    NETWORK_RESTORED("network_restored"),
+    WORK_MANAGER("work_manager"),
+    BOOT_RECOVERY("boot_recovery"),
+    MANUAL_RETRY("manual_retry"),
+    INBOX_REFRESH("inbox_refresh"),
+    REALTIME_SIGNAL("realtime_signal")
+}
+
+/**
+ * Structured outcome of attempting to post an Android System Notification.
+ */
+sealed interface HNCMRenderOutcome {
+    data object Displayed : HNCMRenderOutcome
+    data object BlockedPermissionDenied : HNCMRenderOutcome
+    data object BlockedAppNotificationsDisabled : HNCMRenderOutcome
+    data class BlockedChannelDisabled(val channelId: String) : HNCMRenderOutcome
+    data object SkippedExpired : HNCMRenderOutcome
+    data object SkippedRead : HNCMRenderOutcome
+    data object SkippedPreferenceDisabled : HNCMRenderOutcome
+    data class Failed(val reason: String, val throwable: Throwable? = null) : HNCMRenderOutcome
+}
+
 enum class HNCMConnectionState {
     DISCONNECTED,
     CONNECTING,
@@ -59,16 +107,31 @@ data class HNCMMessage(
     val referenceType: String? = null,
     val referenceId: String? = null,
     val createdAtEpochMillis: Long = System.currentTimeMillis(),
+    val createdAtIso: String? = null,
     val expiresAtEpochMillis: Long? = null,
     val syncedAtEpochMillis: Long? = null,
     val readAtEpochMillis: Long? = null,
-    val isRendered: Boolean = false
+    val displayedAtEpochMillis: Long? = null,
+    val isRendered: Boolean = false,
+    val processingState: HNCMProcessingState = if (isRendered) HNCMProcessingState.DISPLAYED else HNCMProcessingState.PENDING,
+    val displayAttempts: Int = 0,
+    val lastError: String? = null,
+    val source: String = SOURCE_HNCM
 ) {
     val isRead: Boolean get() = state == HNCMMessageState.READ || readAtEpochMillis != null
 
+    val isDisplayed: Boolean
+        get() = isRendered || processingState == HNCMProcessingState.DISPLAYED || displayedAtEpochMillis != null
+
     fun isExpired(nowEpochMillis: Long = System.currentTimeMillis()): Boolean =
         state == HNCMMessageState.EXPIRED ||
+            processingState == HNCMProcessingState.EXPIRED ||
             (expiresAtEpochMillis != null && expiresAtEpochMillis <= nowEpochMillis)
+
+    companion object {
+        const val SOURCE_HNCM = "hncm"
+        const val SOURCE_NOTIFICATIONS = "notifications"
+    }
 }
 
 data class HNCMDeviceRegistration(
@@ -109,12 +172,18 @@ sealed interface HNCMSyncResult {
         val fetchedCount: Int,
         val newlyRenderedCount: Int,
         val flushedAckCount: Int,
-        val expiredCount: Int
+        val expiredCount: Int,
+        val correlationId: String = "",
+        val failedRenderCount: Int = 0,
+        val blockedBySystemCount: Int = 0,
+        val alreadyDisplayedCount: Int = 0,
+        val filteredByPreferenceCount: Int = 0
     ) : HNCMSyncResult
 
     data class Failure(
         val message: String,
         val isUnauthorized: Boolean = false,
-        val isTransientNetworkError: Boolean = false
+        val isTransientNetworkError: Boolean = false,
+        val correlationId: String = ""
     ) : HNCMSyncResult
 }

@@ -9,7 +9,12 @@ import java.util.UUID
 
 /**
  * Registers and maintains the current app installation's device record in Supabase (`hncm_devices`).
- * Uses a randomly generated installation UUID — never collects IMEI, MAC, phone number, or ANDROID_ID.
+ *
+ * Security & identity rules:
+ * - Generates a random installation UUID once per install; never regenerated on normal launches.
+ * - Never collects IMEI, MAC, phone number, or ANDROID_ID.
+ * - Never uses userId as a device ID.
+ * - Tracks `registered_user_id` separately so switching accounts immediately refreshes ownership.
  */
 class HNCMDeviceRegistrationManager(
     context: Context,
@@ -20,11 +25,13 @@ class HNCMDeviceRegistrationManager(
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    @Synchronized
     fun getOrCreateInstallationId(): String {
         val existing = prefs.getString(KEY_INSTALLATION_ID, null)?.takeIf { it.isNotBlank() }
         if (existing != null) return existing
         val generated = UUID.randomUUID().toString()
         prefs.edit().putString(KEY_INSTALLATION_ID, generated).apply()
+        HNCMLogger.info("device_installation_id_created", details = "installPrefix=${generated.take(8)}")
         return generated
     }
 
@@ -34,19 +41,48 @@ class HNCMDeviceRegistrationManager(
         return if (owner == userId) prefs.getString(KEY_DEVICE_ID, null)?.takeIf { it.isNotBlank() } else null
     }
 
-    fun getLastSyncIso(): String? = prefs.getString(KEY_LAST_SYNC_ISO, null)?.takeIf { it.isNotBlank() }
+    fun getRegisteredOwnerUserId(): String? =
+        prefs.getString(KEY_DEVICE_OWNER_USER_ID, null)?.takeIf { it.isNotBlank() }
 
-    fun setLastSyncIso(iso: String?) {
+    fun getLastSyncIso(userId: String? = null): String? {
+        if (!userId.isNullOrBlank()) {
+            return prefs.getString(userSyncKey(userId), null)?.takeIf { it.isNotBlank() }
+        }
+        return prefs.getString(KEY_LAST_SYNC_ISO, null)?.takeIf { it.isNotBlank() }
+    }
+
+    fun setLastSyncIso(iso: String?, userId: String? = null) {
         if (iso.isNullOrBlank()) return
-        prefs.edit().putString(KEY_LAST_SYNC_ISO, iso).apply()
+        val editor = prefs.edit()
+        if (!userId.isNullOrBlank()) {
+            editor.putString(userSyncKey(userId), iso)
+        } else {
+            editor.putString(KEY_LAST_SYNC_ISO, iso)
+        }
+        editor.apply()
     }
 
     suspend fun registerDevice(
-        notificationsEnabled: Boolean = true
+        notificationsEnabled: Boolean = true,
+        correlationId: String? = null
     ): HNCMTransportResult<HNCMDeviceRegistration> = withContext(Dispatchers.IO) {
         val userId = authProvider.getUserId()?.takeIf { it.isNotBlank() }
-            ?: return@withContext HNCMTransportResult.Failure("Authentication required.", isUnauthorized = true)
+            ?: return@withContext HNCMTransportResult.Failure(
+                message = "Authentication required.",
+                isUnauthorized = true,
+                httpStatusCode = 401
+            )
         val installationId = getOrCreateInstallationId()
+        val previousOwner = getRegisteredOwnerUserId()
+        if (previousOwner != null && previousOwner != userId) {
+            HNCMLogger.info(
+                event = "device_account_switch_detected",
+                correlationId = correlationId,
+                details = "clearing stale device owner mapping"
+            )
+            clearRegistrationLocally()
+        }
+
         val params = JSONObject()
             .put("p_app_id", configuration.applicationId)
             .put("p_installation_id", installationId)
@@ -56,7 +92,14 @@ class HNCMDeviceRegistrationManager(
             .put("p_notifications_enabled", notificationsEnabled)
 
         when (val res = transport.rpcObject("hncm_register_device", params)) {
-            is HNCMTransportResult.Failure -> res
+            is HNCMTransportResult.Failure -> {
+                HNCMLogger.warn(
+                    event = "device_register_failed",
+                    correlationId = correlationId,
+                    details = "http=${res.httpStatusCode} missingFn=${res.isNotFoundOrMissingFunction} transient=${res.isTransientNetworkError}"
+                )
+                res
+            }
             is HNCMTransportResult.Success -> {
                 val obj = res.data
                     ?: return@withContext HNCMTransportResult.Failure("Device registration returned empty response.")
@@ -67,6 +110,12 @@ class HNCMDeviceRegistrationManager(
                     .putString(KEY_DEVICE_ID, deviceId)
                     .putString(KEY_DEVICE_OWNER_USER_ID, userId)
                     .apply()
+
+                HNCMLogger.info(
+                    event = "device_registered",
+                    correlationId = correlationId,
+                    details = "devicePrefix=${deviceId.take(8)} installPrefix=${installationId.take(8)}"
+                )
 
                 HNCMTransportResult.Success(
                     HNCMDeviceRegistration(
@@ -115,5 +164,7 @@ class HNCMDeviceRegistrationManager(
         private const val KEY_DEVICE_ID = "registered_device_id"
         private const val KEY_DEVICE_OWNER_USER_ID = "registered_user_id"
         private const val KEY_LAST_SYNC_ISO = "last_sync_iso"
+
+        private fun userSyncKey(userId: String): String = "last_sync_iso_$userId"
     }
 }
