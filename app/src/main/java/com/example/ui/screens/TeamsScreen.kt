@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -30,7 +31,6 @@ import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.MailOutline
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -58,12 +58,14 @@ import com.example.data.model.ManagedTeam
 import com.example.data.model.TeamOperationResult
 import com.example.ui.components.ChamferedFrameSurface
 import com.example.ui.components.HyperEmptyState
+import com.example.ui.components.HyperMotion
 import com.example.ui.components.HyperSectionLabel
 import com.example.ui.components.HyperTextField
 import com.example.ui.components.HyperTopBar
 import com.example.ui.components.MicroTagBadge
 import com.example.ui.components.TeamLogoAvatar
 import com.example.ui.components.TeamMemberCountPill
+import com.example.ui.components.TeamsListSkeleton
 import com.example.ui.theme.HyperTheme
 import com.example.ui.viewmodel.HyperUiState
 import kotlinx.coroutines.launch
@@ -284,27 +286,29 @@ fun TeamsScreen(
                     }
 
                     when {
-                        !state.isInitialized -> {
-                            item {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(32.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary, strokeWidth = 2.dp)
-                                }
+                        filteredPublicTeams.isEmpty() && (!state.isCoreLoaded || state.isTeamsLoading) -> {
+                            item(key = "teams_skeleton") {
+                                TeamsListSkeleton(
+                                    modifier = Modifier.animateItem(
+                                        fadeInSpec = tween(HyperMotion.CONTENT_SWAP_MS),
+                                        fadeOutSpec = tween(140)
+                                    )
+                                )
                             }
                         }
 
                         filteredPublicTeams.isEmpty() -> {
-                            item {
+                            item(key = "teams_empty") {
                                 HyperEmptyState(
                                     icon = Icons.Filled.Groups,
                                     title = "No matching teams",
                                     description = "Try another team name or code, or create your own squad.",
                                     actionLabel = if (state.currentTeam == null) "Create Team" else null,
-                                    onActionClick = if (state.currentTeam == null) onOpenCreateTeam else null
+                                    onActionClick = if (state.currentTeam == null) onOpenCreateTeam else null,
+                                    modifier = Modifier.animateItem(
+                                        fadeInSpec = tween(HyperMotion.CONTENT_SWAP_MS),
+                                        fadeOutSpec = tween(140)
+                                    )
                                 )
                             }
                         }
@@ -312,7 +316,13 @@ fun TeamsScreen(
                         else -> {
                             items(filteredPublicTeams, key = { it.id }) { team ->
                                 val isPending = hasPendingRequest(team.id)
-                                BlueprintPublicTeamCard(
+                                Box(
+                                    modifier = Modifier.animateItem(
+                                        fadeInSpec = tween(HyperMotion.CONTENT_SWAP_MS),
+                                        fadeOutSpec = tween(140)
+                                    )
+                                ) {
+                                    BlueprintPublicTeamCard(
                                     team = team,
                                     isPendingRequest = isPending,
                                     userHasTeam = state.currentTeam != null,
@@ -332,8 +342,9 @@ fun TeamsScreen(
                                                 }
                                             }
                                         }
-                                    }
-                                )
+                                        }
+                                    )
+                                }
                             }
                         }
                     }

@@ -1,6 +1,14 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -48,6 +56,7 @@ import com.example.data.validation.Validators
 import com.example.ui.components.ChamferedFrameSurface
 import com.example.ui.components.DobVisualTransformation
 import com.example.ui.components.HyperPrimaryButton
+import com.example.ui.components.HyperMotion
 import com.example.ui.components.HyperTextField
 import com.example.ui.components.HyperTopBar
 import com.example.ui.components.MicroTagBadge
@@ -130,12 +139,17 @@ fun OnboardingScreen(
                                 .clip(RoundedCornerShape(2.dp))
                                 .background(MaterialTheme.colorScheme.primary)
                         )
+                        val stepTwoColor by animateColorAsState(
+                            targetValue = if (isStepTwo) MaterialTheme.colorScheme.primary else HyperTheme.colors.subtleDivider,
+                            animationSpec = tween(HyperMotion.TAB_DURATION_MS, easing = HyperMotion.EaseOutExpo),
+                            label = "onboard_step2_bar"
+                        )
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(4.dp)
                                 .clip(RoundedCornerShape(2.dp))
-                                .background(if (isStepTwo) MaterialTheme.colorScheme.primary else HyperTheme.colors.subtleDivider)
+                                .background(stepTwoColor)
                         )
                     }
 
@@ -151,7 +165,19 @@ fun OnboardingScreen(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
 
-                    if (!isStepTwo) {
+                    AnimatedContent(
+                        targetState = isStepTwo,
+                        transitionSpec = {
+                            val dir = if (targetState) 1 else -1
+                            (slideInHorizontally(tween(HyperMotion.PAGE_ENTER_MS, easing = HyperMotion.EaseOutExpo)) { (it * 0.18f).toInt() * dir } +
+                                fadeIn(tween(HyperMotion.CONTENT_SWAP_MS))) togetherWith
+                                (slideOutHorizontally(tween(180)) { -(it * 0.10f).toInt() * dir } +
+                                    fadeOut(tween(140)))
+                        },
+                        label = "onboarding_step_content"
+                    ) { stepTwo ->
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                    if (!stepTwo) {
                         Text(
                             text = "COMPLETE PROFILE",
                             style = MaterialTheme.typography.headlineSmall.copy(
@@ -345,6 +371,8 @@ fun OnboardingScreen(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                         }
+                    }
+                    }
                     }
                 }
             }

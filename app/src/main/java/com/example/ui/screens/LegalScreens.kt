@@ -1,5 +1,10 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -22,7 +27,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -46,7 +50,9 @@ import com.example.data.supabase.SupabaseLegalRepository
 import com.example.data.supabase.SupabaseRestClient
 import com.example.data.supabase.SupabaseResult
 import com.example.ui.components.HyperGroupedCard
+import com.example.ui.components.HyperMotion
 import com.example.ui.components.HyperTopBar
+import com.example.ui.components.LegalDocumentSkeleton
 import com.example.ui.theme.HyperTheme
 
 private sealed interface LegalUiState {
@@ -120,19 +126,20 @@ private fun LegalDocumentScreen(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                when (val state = uiState) {
+                AnimatedContent(
+                    targetState = uiState,
+                    transitionSpec = {
+                        fadeIn(tween(HyperMotion.CONTENT_SWAP_MS, easing = HyperMotion.EaseOutExpo)) togetherWith
+                            fadeOut(tween(140))
+                    },
+                    contentKey = { it::class },
+                    label = "legal_state_transition"
+                ) { state ->
+                when (state) {
                     LegalUiState.Loading -> {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 48.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CircularProgressIndicator(
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.testTag("legal_loading_indicator")
-                            )
-                        }
+                        LegalDocumentSkeleton(
+                            modifier = Modifier.testTag("legal_loading_indicator")
+                        )
                     }
 
                     LegalUiState.PendingPublication -> {
@@ -194,6 +201,7 @@ private fun LegalDocumentScreen(
                         val page = state.page
                         val sections = remember(page.content) { parseLegalSections(page.content) }
 
+                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         Surface(
                             shape = RoundedCornerShape(19.dp),
                             color = HyperTheme.colors.elevatedSurface,
@@ -258,7 +266,9 @@ private fun LegalDocumentScreen(
                                 }
                             }
                         }
+                        }
                     }
+                }
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))

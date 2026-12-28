@@ -2,11 +2,13 @@ package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material3.ripple
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -71,10 +73,16 @@ fun ChamferedFrameSurface(
     content: @Composable BoxScope.() -> Unit
 ) {
     val cardShape = RoundedCornerShape(19.dp)
+    val interactionSource = remember { MutableInteractionSource() }
+    val animBorderColor by animateColorAsState(
+        targetValue = borderColor,
+        animationSpec = tween(HyperMotion.CHIP_COLOR_MS),
+        label = "frame_border"
+    )
     Surface(
         shape = cardShape,
         color = containerColor,
-        border = BorderStroke(borderWidth, borderColor),
+        border = BorderStroke(borderWidth, animBorderColor),
         modifier = modifier
             .fillMaxWidth()
             .let { base ->
@@ -83,8 +91,14 @@ fun ChamferedFrameSurface(
             .let { base ->
                 if (onClick != null) {
                     base
+                        .hyperPressScale(interactionSource = interactionSource, pressedScale = 0.985f)
                         .clip(cardShape)
-                        .clickable(role = Role.Button, onClick = onClick)
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = ripple(bounded = true),
+                            role = Role.Button,
+                            onClick = onClick
+                        )
                 } else base
             }
     ) {
@@ -112,15 +126,27 @@ fun ParallelogramButton(
     @Suppress("UNUSED_PARAMETER") slant: Dp = 0.dp,
     testTag: String? = null
 ) {
-    val bg = if (enabled) containerColor else disabledContainerColor
-    val fg = if (enabled) contentColor else disabledContentColor
+    val interactionSource = remember { MutableInteractionSource() }
+    val bg by animateColorAsState(
+        targetValue = if (enabled) containerColor else disabledContainerColor,
+        animationSpec = tween(HyperMotion.CHIP_COLOR_MS),
+        label = "para_bg"
+    )
+    val fg by animateColorAsState(
+        targetValue = if (enabled) contentColor else disabledContentColor,
+        animationSpec = tween(HyperMotion.CHIP_COLOR_MS),
+        label = "para_fg"
+    )
 
     Box(
         modifier = modifier
             .height(48.dp)
+            .hyperPressScale(interactionSource = interactionSource, pressedScale = 0.95f, enabled = enabled)
             .let { if (testTag != null) it.testTag(testTag) else it }
             .clip(CircleShape)
             .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(bounded = true),
                 enabled = enabled,
                 role = Role.Button,
                 onClick = onClick
@@ -285,29 +311,34 @@ fun HyperSwitch(
     enabled: Boolean = true,
     testTag: String? = null
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     val trackColor by animateColorAsState(
         targetValue = if (checked) MaterialTheme.colorScheme.primary else HyperTheme.colors.elevatedSurface,
+        animationSpec = tween(HyperMotion.CHIP_COLOR_MS, easing = HyperMotion.EaseOutExpo),
         label = "switch_track"
     )
     val thumbColor by animateColorAsState(
         targetValue = if (checked) MaterialTheme.colorScheme.onPrimary else HyperTheme.colors.supportingText,
+        animationSpec = tween(HyperMotion.CHIP_COLOR_MS, easing = HyperMotion.EaseOutExpo),
         label = "switch_thumb"
     )
     val thumbOffset by animateDpAsState(
         targetValue = if (checked) 20.dp else 2.dp,
+        animationSpec = HyperMotion.switchSpringDp(),
         label = "switch_offset"
     )
 
     Box(
         modifier = modifier
             .size(width = 48.dp, height = 48.dp)
+            .hyperPressScale(interactionSource = interactionSource, pressedScale = 0.92f, enabled = enabled)
             .let { if (testTag != null) it.testTag(testTag) else it }
             .semantics { contentDescription = label }
             .clickable(
                 enabled = enabled,
                 role = Role.Switch,
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
+                interactionSource = interactionSource,
+                indication = ripple(bounded = false, radius = 24.dp),
                 onClick = { onCheckedChange(!checked) }
             ),
         contentAlignment = Alignment.Center

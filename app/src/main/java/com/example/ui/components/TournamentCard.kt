@@ -1,9 +1,17 @@
 package com.example.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material3.ripple
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -31,15 +40,19 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -50,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.data.model.GameMode
 import com.example.data.model.MatchType
 import com.example.data.model.RegistrationResult
@@ -105,8 +119,6 @@ fun TournamentCard(
     showFeaturedBadge: Boolean = false,
     customFooter: (@Composable () -> Unit)? = null
 ) {
-    val previewPainter = painterResource(tournament.imageRes)
-
     val fillRatio = remember(tournament.filledSlots, tournament.totalSlots) {
         val raw = tournament.filledSlots.toFloat() / tournament.totalSlots.coerceAtLeast(1)
         if (tournament.filledSlots > 0) raw.coerceIn(0.08f, 1f) else 0f
@@ -179,14 +191,28 @@ fun TournamentCard(
     }
 
     val cardShape = RoundedCornerShape(19.dp)
+    val cardInteractionSource = remember { MutableInteractionSource() }
+    val ctaInteractionSource = remember { MutableInteractionSource() }
+    val animatedBorderColor by animateColorAsState(
+        targetValue = borderColor,
+        animationSpec = tween(HyperMotion.CHIP_COLOR_MS),
+        label = "card_border"
+    )
+    val animatedFillRatio by animateFloatAsState(
+        targetValue = fillRatio,
+        animationSpec = HyperMotion.contentProgressSpec(),
+        label = "card_fill_ratio"
+    )
 
     Surface(
         onClick = { onViewDetails(tournament.id) },
+        interactionSource = cardInteractionSource,
         shape = cardShape,
         color = HyperTheme.colors.cardSurface,
-        border = BorderStroke(1.dp, borderColor),
+        border = BorderStroke(1.dp, animatedBorderColor),
         modifier = modifier
             .fillMaxWidth()
+            .hyperPressScale(interactionSource = cardInteractionSource, pressedScale = 0.985f)
             .testTag("tournament_card_${tournament.id}")
     ) {
         if (customFooter != null) {
@@ -205,7 +231,6 @@ fun TournamentCard(
                     ) {
                         TournamentThumbnailBox(
                             tournament = tournament,
-                            previewPainter = previewPainter,
                             showFeaturedBadge = showFeaturedBadge
                         )
                         Spacer(modifier = Modifier.height(8.dp))
@@ -248,7 +273,6 @@ fun TournamentCard(
                 content = {
                     TournamentThumbnailBox(
                         tournament = tournament,
-                        previewPainter = previewPainter,
                         showFeaturedBadge = showFeaturedBadge
                     )
                     TournamentSchedulePill(
@@ -276,10 +300,10 @@ fun TournamentCard(
                                 .clip(CircleShape)
                                 .background(HyperTheme.colors.subtleDivider.copy(alpha = 1f))
                         ) {
-                            if (fillRatio > 0f) {
+                            if (animatedFillRatio > 0f) {
                                 Box(
                                     modifier = Modifier
-                                        .fillMaxWidth(fillRatio)
+                                        .fillMaxWidth(animatedFillRatio)
                                         .height(5.dp)
                                         .clip(CircleShape)
                                         .background(
@@ -306,7 +330,12 @@ fun TournamentCard(
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .widthIn(min = 116.dp)
-                            .clickable(role = Role.Button) {
+                            .hyperPressScale(interactionSource = ctaInteractionSource, pressedScale = 0.93f)
+                            .clickable(
+                                interactionSource = ctaInteractionSource,
+                                indication = ripple(bounded = false),
+                                role = Role.Button
+                            ) {
                                 if (canJoin && onJoinClick != null) {
                                     onJoinClick(tournament.id)
                                 } else {
@@ -438,7 +467,6 @@ fun TournamentCard(
 @Composable
 private fun TournamentThumbnailBox(
     tournament: Tournament,
-    previewPainter: androidx.compose.ui.graphics.painter.Painter?,
     showFeaturedBadge: Boolean
 ) {
     Box(
@@ -450,18 +478,39 @@ private fun TournamentThumbnailBox(
                 1.dp,
                 HyperTheme.colors.subtleDivider.copy(alpha = 0.55f),
                 RoundedCornerShape(12.dp)
-            )
+            ),
+        contentAlignment = Alignment.Center
     ) {
-        val logoModel: Any = tournament.gameLogoUrl?.takeIf { it.isNotBlank() } ?: tournament.imageRes
-        AsyncImage(
-            model = logoModel,
-            contentDescription = "${tournament.gameName} — ${tournament.title}",
-            placeholder = previewPainter,
-            error = previewPainter,
-            fallback = previewPainter,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
-        )
+        val logoUrl = tournament.gameLogoUrl?.takeIf { it.isNotBlank() }
+        if (logoUrl != null) {
+            var loadFailed by remember(logoUrl) { mutableStateOf(false) }
+            if (loadFailed) {
+                Icon(
+                    imageVector = Icons.Outlined.SportsEsports,
+                    contentDescription = tournament.gameName,
+                    tint = HyperTheme.colors.mutedText,
+                    modifier = Modifier.size(28.dp)
+                )
+            } else {
+                AsyncImage(
+                    model = ImageRequest.Builder(LocalContext.current)
+                        .data(logoUrl)
+                        .crossfade(false)
+                        .build(),
+                    contentDescription = "${tournament.gameName} — ${tournament.title}",
+                    contentScale = ContentScale.Crop,
+                    onError = { loadFailed = true },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        } else {
+            Icon(
+                imageVector = Icons.Outlined.SportsEsports,
+                contentDescription = tournament.gameName,
+                tint = HyperTheme.colors.mutedText,
+                modifier = Modifier.size(28.dp)
+            )
+        }
         if (tournament.status == TournamentStatus.LIVE || showFeaturedBadge) {
             Box(
                 modifier = Modifier
@@ -641,6 +690,13 @@ fun RegistrationResultDialog(
     onDismiss: () -> Unit
 ) {
     val isSuccess = result is RegistrationResult.Success
+    val iconScale = remember { Animatable(0.6f) }
+    LaunchedEffect(result) {
+        iconScale.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium)
+        )
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(21.dp),
@@ -650,7 +706,12 @@ fun RegistrationResultDialog(
                 imageVector = if (isSuccess) Icons.Filled.CheckCircle else Icons.Filled.ErrorOutline,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(28.dp)
+                modifier = Modifier
+                    .size(28.dp)
+                    .graphicsLayer {
+                        scaleX = iconScale.value
+                        scaleY = iconScale.value
+                    }
             )
         },
         title = {

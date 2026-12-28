@@ -1,5 +1,10 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,9 +39,11 @@ import com.example.data.model.RegistrationResult
 import com.example.data.model.TournamentStatus
 import com.example.ui.components.HyperCapsuleChip
 import com.example.ui.components.HyperEmptyState
+import com.example.ui.components.HyperMotion
 import com.example.ui.components.HyperPrimaryTopBar
 import com.example.ui.components.RegistrationResultDialog
 import com.example.ui.components.TournamentCard
+import com.example.ui.components.TournamentFeedSkeleton
 import com.example.ui.viewmodel.HyperUiState
 import kotlinx.coroutines.launch
 
@@ -129,38 +136,55 @@ fun HomeScreen(
                         }
                     }
 
-                    if (availableTournaments.isEmpty()) {
+                    val showSkeleton = availableTournaments.isEmpty() &&
+                        (!state.isCoreLoaded || state.isTournamentsLoading) &&
+                        state.dataError == null
+
+                    if (showSkeleton) {
+                        item(key = "home_skeleton") {
+                            TournamentFeedSkeleton(
+                                isTwoColumn = isTwoColumn,
+                                showFooter = false,
+                                count = 4,
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = tween(HyperMotion.CONTENT_SWAP_MS),
+                                    fadeOutSpec = tween(140)
+                                )
+                            )
+                        }
+                    } else if (availableTournaments.isEmpty()) {
                         item(key = "home_empty") {
                             HyperEmptyState(
                                 icon = Icons.Outlined.SportsEsports,
                                 title = when {
-                                    state.isDataLoading -> "Loading Matches..."
                                     state.dataError != null -> "Unable to Load Matches"
                                     state.selectedHomeFilter == HomeQuickFilter.ALL -> "No Open Matches"
                                     else -> "No ${state.selectedHomeFilter.label} Matches"
                                 },
                                 description = when {
-                                    state.isDataLoading -> "Fetching live tournaments from the server."
                                     state.dataError != null -> state.dataError
                                     state.selectedHomeFilter == HomeQuickFilter.ALL ->
                                         "No published upcoming tournaments are available right now."
                                     else -> "Try another mode or show all available upcoming matches."
                                 },
                                 actionLabel = when {
-                                    state.isDataLoading -> null
                                     state.dataError != null -> "Retry"
                                     state.selectedHomeFilter != HomeQuickFilter.ALL -> "Show All"
                                     else -> null
                                 },
                                 onActionClick = when {
-                                    state.isDataLoading -> null
                                     state.dataError != null -> onRetry
                                     state.selectedHomeFilter != HomeQuickFilter.ALL -> {
                                         { onSelectHomeFilter(HomeQuickFilter.ALL) }
                                     }
                                     else -> null
                                 },
-                                modifier = Modifier.padding(horizontal = 12.dp)
+                                modifier = Modifier
+                                    .padding(horizontal = 12.dp)
+                                    .animateItem(
+                                        fadeInSpec = tween(HyperMotion.CONTENT_SWAP_MS, easing = HyperMotion.EaseOutExpo),
+                                        fadeOutSpec = tween(140)
+                                    )
                             )
                         }
                     } else {
@@ -169,9 +193,13 @@ fun HomeScreen(
                             key = { row -> row.joinToString("_") { it.id } },
                             contentType = { if (isTwoColumn) "tournament_row_2col" else "tournament_card" }
                         ) { rowItems ->
+                            val itemAnimMod = Modifier.animateItem(
+                                fadeInSpec = tween(HyperMotion.CONTENT_SWAP_MS, easing = HyperMotion.EaseOutExpo),
+                                fadeOutSpec = tween(140)
+                            )
                             if (isTwoColumn) {
                                 Row(
-                                    modifier = Modifier
+                                    modifier = itemAnimMod
                                         .fillMaxWidth()
                                         .padding(horizontal = 16.dp),
                                     horizontalArrangement = Arrangement.spacedBy(14.dp)
@@ -225,7 +253,7 @@ fun HomeScreen(
                                         }
                                     },
                                     showFeaturedBadge = rowItems.first().isFeatured,
-                                    modifier = Modifier.padding(horizontal = 12.dp)
+                                    modifier = itemAnimMod.padding(horizontal = 12.dp)
                                 )
                             }
                         }

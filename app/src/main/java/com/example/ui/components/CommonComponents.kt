@@ -1,9 +1,24 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,11 +66,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -106,11 +124,28 @@ fun HyperCircleIconButton(
     showBadgeDot: Boolean = false,
     testTag: String? = null
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val animContainerColor by animateColorAsState(
+        targetValue = containerColor,
+        animationSpec = tween(HyperMotion.CHIP_COLOR_MS),
+        label = "circle_btn_bg"
+    )
+    val animTint by animateColorAsState(
+        targetValue = iconTint,
+        animationSpec = tween(HyperMotion.CHIP_COLOR_MS),
+        label = "circle_btn_tint"
+    )
     Box(
         modifier = modifier
             .size(48.dp)
+            .hyperPressScale(interactionSource = interactionSource, pressedScale = 0.88f)
             .clip(CircleShape)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(bounded = true),
+                role = Role.Button,
+                onClick = onClick
+            )
             .let { if (testTag != null) it.testTag(testTag) else it },
         contentAlignment = Alignment.Center
     ) {
@@ -122,22 +157,27 @@ fun HyperCircleIconButton(
                 modifier = Modifier
                     .size(circleSize)
                     .clip(CircleShape)
-                    .background(containerColor)
+                    .background(animContainerColor)
                     .border(1.dp, borderColor, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = contentDescription,
-                    tint = iconTint,
+                    tint = animTint,
                     modifier = Modifier.size(iconSize)
                 )
             }
-            if (showBadgeDot) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = showBadgeDot,
+                enter = scaleIn(animationSpec = spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium)) + fadeIn(tween(150)),
+                exit = scaleOut(animationSpec = tween(140)) + fadeOut(tween(120)),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = (-1).dp, y = 1.dp)
+            ) {
                 Box(
                     modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .offset(x = (-1).dp, y = 1.dp)
                         .size(9.dp)
                         .background(MaterialTheme.colorScheme.primary, CircleShape)
                         .border(1.5.dp, MaterialTheme.colorScheme.background, CircleShape)
@@ -325,6 +365,22 @@ fun HyperBottomBar(
         ) {
             BottomNavTab.entries.forEach { tab ->
                 val selected = currentRoute == tab.route
+                val interactionSource = remember { MutableInteractionSource() }
+                val activeBg by animateColorAsState(
+                    targetValue = if (selected) HyperTheme.colors.navActiveItem else Color.Transparent,
+                    animationSpec = tween(durationMillis = HyperMotion.TAB_DURATION_MS, easing = HyperMotion.EaseOutExpo),
+                    label = "nav_bg_${tab.name}"
+                )
+                val iconTint by animateColorAsState(
+                    targetValue = if (selected) HyperTheme.colors.navActiveIcon else HyperTheme.colors.navInactiveIcon,
+                    animationSpec = tween(durationMillis = HyperMotion.TAB_DURATION_MS, easing = HyperMotion.EaseOutExpo),
+                    label = "nav_tint_${tab.name}"
+                )
+                val pillScale by animateFloatAsState(
+                    targetValue = if (selected) 1f else 0.82f,
+                    animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium),
+                    label = "nav_pill_scale_${tab.name}"
+                )
                 Box(
                     modifier = Modifier.weight(1f),
                     contentAlignment = Alignment.Center
@@ -332,8 +388,11 @@ fun HyperBottomBar(
                     Box(
                         modifier = Modifier
                             .size(48.dp)
+                            .hyperPressScale(interactionSource = interactionSource, pressedScale = 0.86f)
                             .clip(CircleShape)
                             .clickable(
+                                interactionSource = interactionSource,
+                                indication = androidx.compose.material3.ripple(bounded = true),
                                 role = Role.Tab,
                                 onClick = { onTabSelected(tab) }
                             )
@@ -343,6 +402,10 @@ fun HyperBottomBar(
                         Box(
                             modifier = Modifier
                                 .size(40.dp)
+                                .graphicsLayer {
+                                    scaleX = pillScale
+                                    scaleY = pillScale
+                                }
                                 .let {
                                     if (selected && HyperTheme.colors.isDark && LocalPerformanceProfile.current.enableGlowsAndShadows) {
                                         it.shadow(
@@ -354,16 +417,13 @@ fun HyperBottomBar(
                                     } else it
                                 }
                                 .clip(CircleShape)
-                                .background(
-                                    if (selected) HyperTheme.colors.navActiveItem else Color.Transparent
-                                ),
+                                .background(activeBg),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = tab.icon,
                                 contentDescription = tab.contentDescription,
-                                tint = if (selected) HyperTheme.colors.navActiveIcon
-                                else HyperTheme.colors.navInactiveIcon,
+                                tint = iconTint,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -415,9 +475,11 @@ fun HyperPrimaryButton(
     leadingIcon: ImageVector? = null,
     testTag: String? = null
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     Button(
         onClick = onClick,
         enabled = enabled && !isLoading,
+        interactionSource = interactionSource,
         shape = CircleShape,
         colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.primary,
@@ -428,32 +490,47 @@ fun HyperPrimaryButton(
         contentPadding = PaddingValues(horizontal = 20.dp),
         modifier = modifier
             .height(height)
+            .hyperPressScale(interactionSource = interactionSource, pressedScale = 0.96f, enabled = enabled && !isLoading)
             .let { if (testTag != null) it.testTag(testTag) else it }
     ) {
-        if (isLoading) {
-            CircularProgressIndicator(
-                color = MaterialTheme.colorScheme.onPrimary,
-                strokeWidth = 2.dp,
-                modifier = Modifier.size(18.dp)
-            )
-        } else {
-            if (leadingIcon != null) {
-                Icon(
-                    imageVector = leadingIcon,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp)
+        AnimatedContent(
+            targetState = isLoading,
+            transitionSpec = {
+                (fadeIn(tween(150)) + scaleIn(initialScale = 0.9f, animationSpec = tween(150))) togetherWith
+                    (fadeOut(tween(120)) + scaleOut(targetScale = 0.9f, animationSpec = tween(120)))
+            },
+            label = "primary_button_content"
+        ) { loading ->
+            if (loading) {
+                CircularProgressIndicator(
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(18.dp)
                 )
-                Spacer(modifier = Modifier.width(6.dp))
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    if (leadingIcon != null) {
+                        Icon(
+                            imageVector = leadingIcon,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
+                    Text(
+                        text = text.uppercase(),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 0.8.sp
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
-            Text(
-                text = text.uppercase(),
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 0.8.sp
-                ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
         }
     }
 }
@@ -471,9 +548,11 @@ fun HyperSecondaryButton(
     leadingIcon: ImageVector? = null,
     testTag: String? = null
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     Button(
         onClick = onClick,
         enabled = enabled,
+        interactionSource = interactionSource,
         shape = CircleShape,
         border = BorderStroke(
             1.dp,
@@ -489,6 +568,7 @@ fun HyperSecondaryButton(
         contentPadding = PaddingValues(horizontal = 20.dp),
         modifier = modifier
             .height(height)
+            .hyperPressScale(interactionSource = interactionSource, pressedScale = 0.96f, enabled = enabled)
             .let { if (testTag != null) it.testTag(testTag) else it }
     ) {
         if (leadingIcon != null) {
@@ -524,9 +604,11 @@ fun HyperOutlinedButton(
     leadingIcon: ImageVector? = null,
     testTag: String? = null
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     androidx.compose.material3.OutlinedButton(
         onClick = onClick,
         enabled = enabled,
+        interactionSource = interactionSource,
         shape = CircleShape,
         border = BorderStroke(
             1.dp,
@@ -540,6 +622,7 @@ fun HyperOutlinedButton(
         contentPadding = PaddingValues(horizontal = 20.dp),
         modifier = modifier
             .height(height)
+            .hyperPressScale(interactionSource = interactionSource, pressedScale = 0.96f, enabled = enabled)
             .let { if (testTag != null) it.testTag(testTag) else it }
     ) {
         if (leadingIcon != null) {
@@ -596,13 +679,16 @@ fun HyperAuthButton(
     testTag: String? = null,
     leadingIcon: @Composable () -> Unit
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
+        interactionSource = interactionSource,
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surface,
         modifier = modifier
             .fillMaxWidth()
             .height(54.dp)
+            .hyperPressScale(interactionSource = interactionSource, pressedScale = 0.97f)
             .let { if (testTag != null) it.testTag(testTag) else it }
     ) {
         Box(
@@ -657,11 +743,33 @@ fun HyperCapsuleChip(
     trailingIcon: ImageVector? = null,
     testTag: String? = null
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primary else HyperTheme.colors.cardSurface,
+        animationSpec = tween(HyperMotion.CHIP_COLOR_MS, easing = HyperMotion.EaseOutExpo),
+        label = "chip_bg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primary else HyperTheme.colors.subtleDivider,
+        animationSpec = tween(HyperMotion.CHIP_COLOR_MS, easing = HyperMotion.EaseOutExpo),
+        label = "chip_border"
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.onPrimary else HyperTheme.colors.mutedText,
+        animationSpec = tween(HyperMotion.CHIP_COLOR_MS, easing = HyperMotion.EaseOutExpo),
+        label = "chip_content"
+    )
     Box(
         modifier = modifier
             .height(48.dp)
+            .hyperPressScale(interactionSource = interactionSource, pressedScale = 0.93f)
             .clip(CircleShape)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(bounded = true),
+                role = Role.Button,
+                onClick = onClick
+            )
             .let { if (testTag != null) it.testTag(testTag) else it },
         contentAlignment = Alignment.Center
     ) {
@@ -669,12 +777,10 @@ fun HyperCapsuleChip(
             modifier = Modifier
                 .height(30.dp)
                 .clip(CircleShape)
-                .background(
-                    if (selected) MaterialTheme.colorScheme.primary else HyperTheme.colors.cardSurface
-                )
+                .background(bgColor)
                 .border(
                     width = 1.dp,
-                    color = if (selected) MaterialTheme.colorScheme.primary else HyperTheme.colors.subtleDivider,
+                    color = borderColor,
                     shape = CircleShape
                 )
                 .padding(horizontal = 13.dp),
@@ -688,7 +794,7 @@ fun HyperCapsuleChip(
                     fontSize = 11.sp,
                     letterSpacing = 0.2.sp
                 ),
-                color = if (selected) MaterialTheme.colorScheme.onPrimary else HyperTheme.colors.mutedText,
+                color = contentColor,
                 maxLines = 1
             )
             if (trailingIcon != null) {
@@ -696,7 +802,7 @@ fun HyperCapsuleChip(
                 Icon(
                     imageVector = trailingIcon,
                     contentDescription = null,
-                    tint = if (selected) MaterialTheme.colorScheme.onPrimary else HyperTheme.colors.mutedText,
+                    tint = contentColor,
                     modifier = Modifier.size(14.dp)
                 )
             }
@@ -769,9 +875,13 @@ fun HyperTextField(
                 .fillMaxWidth()
                 .let { if (testTag != null) it.testTag(testTag) else it }
         )
-        if (error != null) {
+        AnimatedVisibility(
+            visible = error != null,
+            enter = expandVertically(tween(180, easing = HyperMotion.EaseOutExpo)) + fadeIn(tween(150)),
+            exit = shrinkVertically(tween(150)) + fadeOut(tween(120))
+        ) {
             Text(
-                text = error,
+                text = error.orEmpty(),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.padding(start = 10.dp, top = 4.dp)

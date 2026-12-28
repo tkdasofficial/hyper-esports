@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,7 +27,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -49,7 +49,9 @@ import com.example.ui.components.ChamferedFrameSurface
 import com.example.ui.components.HyperCapsuleChip
 import com.example.ui.components.HyperEmptyState
 import com.example.ui.components.HyperGroupedCard
+import com.example.ui.components.HyperMotion
 import com.example.ui.components.HyperPrimaryTopBar
+import com.example.ui.components.LeaderboardSkeleton
 import com.example.ui.components.MicroTagBadge
 import com.example.ui.components.formatInr
 import com.example.ui.theme.HyperTheme
@@ -117,24 +119,27 @@ fun LeaderboardScreen(
                     }
                 }
 
-                if (state.isDataLoading && entries.isEmpty()) {
-                    item {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 48.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                        }
+                if (entries.isEmpty() && (!state.isCoreLoaded || state.isLeaderboardLoading)) {
+                    item(key = "leaderboard_skeleton") {
+                        LeaderboardSkeleton(
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = tween(HyperMotion.CONTENT_SWAP_MS),
+                                fadeOutSpec = tween(140)
+                            )
+                        )
                     }
                 } else if (entries.isEmpty()) {
-                    item {
+                    item(key = "leaderboard_empty") {
                         HyperEmptyState(
                             icon = Icons.Filled.Person,
                             title = "No Rankings Yet",
                             description = "Verified tournament results will appear here once matches are completed.",
-                            modifier = Modifier.padding(horizontal = 12.dp)
+                            modifier = Modifier
+                                .padding(horizontal = 12.dp)
+                                .animateItem(
+                                    fadeInSpec = tween(HyperMotion.CONTENT_SWAP_MS),
+                                    fadeOutSpec = tween(140)
+                                )
                         )
                     }
                 } else {

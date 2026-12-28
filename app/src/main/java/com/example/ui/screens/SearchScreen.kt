@@ -303,8 +303,12 @@ fun SearchScreen(
                     item(key = "refine_panel") {
                         androidx.compose.animation.AnimatedVisibility(
                             visible = showFilters,
-                            enter = expandVertically(tween(200)) + fadeIn(tween(150)),
-                            exit = shrinkVertically(tween(180)) + fadeOut(tween(120))
+                            enter = expandVertically(
+                                animationSpec = tween(com.example.ui.components.HyperMotion.EXPAND_DURATION_MS, easing = com.example.ui.components.HyperMotion.EaseOutExpo)
+                            ) + fadeIn(tween(160)),
+                            exit = shrinkVertically(
+                                animationSpec = tween(170, easing = com.example.ui.components.HyperMotion.EaseInOutStandard)
+                            ) + fadeOut(tween(120))
                         ) {
                             HyperGroupedCard(
                                 headerTitle = "Refine Results",

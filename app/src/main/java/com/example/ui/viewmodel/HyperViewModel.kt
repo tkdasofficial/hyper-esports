@@ -90,8 +90,11 @@ import org.heaven.messaging.HNCMLogger
 import org.heaven.messaging.HNCMNotificationPreferences
 import org.heaven.messaging.HNCMSyncTrigger
 import java.io.ByteArrayOutputStream
+import coil.Coil
+import coil.request.ImageRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -147,6 +150,12 @@ data class HyperUiState(
     val securityPrefs: SecurityPreferences = SecurityPreferences(),
     val statusBannerMessage: String? = null,
     val isDataLoading: Boolean = false,
+    val isCoreLoaded: Boolean = false,
+    val isTournamentsLoading: Boolean = false,
+    val isWalletLoading: Boolean = false,
+    val isLeaderboardLoading: Boolean = false,
+    val isNotificationsLoading: Boolean = false,
+    val isTeamsLoading: Boolean = false,
     val dataError: String? = null,
     val isRealtimeConnected: Boolean = false,
     val liveSyncRevision: Long = 0L,
@@ -252,10 +261,47 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
     private var realtimeDebounceJob: Job? = null
     private val pendingChangedTables = LinkedHashSet<String>()
     private var isAppInForeground: Boolean = false
+    private var lastFullRefreshAtMs: Long = 0L
+    private val routeRefreshTimestamps = mutableMapOf<String, Long>()
+    private val prefetchedLogoUrls = mutableSetOf<String>()
 
     init {
         viewModelScope.launch {
+            // Phase 1: Instant local shell hydration (~5ms) so header & bottom nav render immediately
+            // right after the 1-second splash screen without waiting on network auth.
             val initial = prefsStore.sessionFlow.first()
+            val hasCachedAuth = initial.isAuthenticated && initial.userId.isNotBlank()
+            if (hasCachedAuth) {
+                val cachedProfile = PlayerProfile.empty().copy(
+                    legalName = initial.savedLegalName,
+                    username = initial.savedUsername,
+                    dateOfBirth = initial.savedDob,
+                    ign = initial.savedIgn,
+                    gameUid = initial.savedUid,
+                    isVerified = initial.savedIsVerified,
+                    memberSince = initial.savedMemberSince.ifBlank { "New" }
+                )
+                _uiState.update {
+                    it.copy(
+                        isInitialized = true,
+                        appearanceMode = initial.appearanceMode,
+                        isAuthenticated = true,
+                        registrationStep = initial.registrationStep.coerceIn(1, 3),
+                        user = User(initial.userId, initial.authEmail, initial.authProvider),
+                        profile = cachedProfile,
+                        notificationPrefs = initial.notificationPrefs,
+                        securityPrefs = initial.securityPrefs,
+                        isDataLoading = true,
+                        isTournamentsLoading = true,
+                        isWalletLoading = true,
+                        isLeaderboardLoading = true,
+                        isNotificationsLoading = true,
+                        isTeamsLoading = true
+                    )
+                }
+            }
+
+            // Phase 2: Network session validation + parallel data load running concurrently during splash.
             when (val restored = authRepo.restoreSession()) {
                 is AuthResult.Success -> {
                     val bundle = restored.data
@@ -286,6 +332,13 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
                         _uiState.update {
                             it.copy(
                                 isInitialized = true,
+                                isCoreLoaded = true,
+                                isDataLoading = false,
+                                isTournamentsLoading = false,
+                                isWalletLoading = false,
+                                isLeaderboardLoading = false,
+                                isNotificationsLoading = false,
+                                isTeamsLoading = false,
                                 appearanceMode = initial.appearanceMode,
                                 isAuthenticated = false,
                                 registrationStep = 0,
@@ -298,29 +351,18 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
                 is AuthResult.Failure -> {
-                    val keepCachedOffline = restored.error is AuthError.NetworkError &&
-                        initial.isAuthenticated &&
-                        initial.userId.isNotBlank()
+                    val keepCachedOffline = restored.error is AuthError.NetworkError && hasCachedAuth
                     if (keepCachedOffline) {
-                        val cachedProfile = PlayerProfile.empty().copy(
-                            legalName = initial.savedLegalName,
-                            username = initial.savedUsername,
-                            dateOfBirth = initial.savedDob,
-                            ign = initial.savedIgn,
-                            gameUid = initial.savedUid,
-                            isVerified = initial.savedIsVerified,
-                            memberSince = initial.savedMemberSince.ifBlank { "New" }
-                        )
                         _uiState.update {
                             it.copy(
                                 isInitialized = true,
-                                appearanceMode = initial.appearanceMode,
-                                isAuthenticated = true,
-                                registrationStep = initial.registrationStep.coerceIn(1, 3),
-                                user = User(initial.userId, initial.authEmail, initial.authProvider),
-                                profile = cachedProfile,
-                                notificationPrefs = initial.notificationPrefs,
-                                securityPrefs = initial.securityPrefs,
+                                isCoreLoaded = true,
+                                isDataLoading = false,
+                                isTournamentsLoading = false,
+                                isWalletLoading = false,
+                                isLeaderboardLoading = false,
+                                isNotificationsLoading = false,
+                                isTeamsLoading = false,
                                 dataError = "You appear to be offline. Showing cached profile details."
                             )
                         }
@@ -328,6 +370,13 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
                         _uiState.update {
                             it.copy(
                                 isInitialized = true,
+                                isCoreLoaded = true,
+                                isDataLoading = false,
+                                isTournamentsLoading = false,
+                                isWalletLoading = false,
+                                isLeaderboardLoading = false,
+                                isNotificationsLoading = false,
+                                isTeamsLoading = false,
                                 appearanceMode = initial.appearanceMode,
                                 isAuthenticated = false,
                                 registrationStep = 0,
@@ -589,31 +638,78 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshAllData(silent: Boolean = false) {
         if (!_uiState.value.isAuthenticated) return
+        val now = System.currentTimeMillis()
+        if (silent && now - lastFullRefreshAtMs < AUTOMATIC_REFRESH_COOLDOWN_MS) return
+        lastFullRefreshAtMs = now
         viewModelScope.launch {
             if (!silent) {
-                _uiState.update { it.copy(isDataLoading = true, dataError = null) }
-            }
-            tournamentRepo.refresh()
-            matchRepo.refresh()
-            walletRepo.refresh()
-            leaderboardRepo.refresh(_uiState.value.leaderboardCategory)
-            notificationRepo.refresh()
-            supportRepo.refresh()
-            teamRepo.refresh()
-            teamRepo.refreshUserDirectory()
-            refreshMyStats()
-            prefsSync.fetch()?.let { remotePrefs ->
-                prefsStore.setAppearanceMode(remotePrefs.appearanceMode)
-                prefsStore.updateNotificationPrefs(remotePrefs.notificationPrefs)
-                prefsStore.updateSecurityPrefs(remotePrefs.securityPrefs)
-                _uiState.update { state ->
-                    state.copy(
-                        appearanceMode = remotePrefs.appearanceMode,
-                        notificationPrefs = remotePrefs.notificationPrefs,
-                        securityPrefs = remotePrefs.securityPrefs
+                _uiState.update {
+                    it.copy(
+                        isDataLoading = true,
+                        isTournamentsLoading = true,
+                        isWalletLoading = true,
+                        isLeaderboardLoading = true,
+                        isNotificationsLoading = true,
+                        isTeamsLoading = true,
+                        dataError = null
                     )
                 }
             }
+            coroutineScope {
+                // Core Home/Matches batch: reveal live cards the instant these two finish!
+                val tournamentsJob = launch {
+                    tournamentRepo.refresh()
+                    prefetchGameLogos(tournamentRepo.tournaments.value)
+                }
+                val matchesJob = launch { matchRepo.refresh() }
+                launch {
+                    tournamentsJob.join()
+                    matchesJob.join()
+                    _uiState.update {
+                        it.copy(
+                            isCoreLoaded = true,
+                            isTournamentsLoading = false,
+                            dataError = tournamentRepo.error.value ?: matchRepo.error.value ?: it.dataError
+                        )
+                    }
+                }
+
+                // All secondary endpoints run concurrently in parallel (no sequential waterfall!)
+                launch {
+                    walletRepo.refresh()
+                    _uiState.update { it.copy(isWalletLoading = false) }
+                }
+                launch {
+                    leaderboardRepo.refresh(_uiState.value.leaderboardCategory)
+                    _uiState.update { it.copy(isLeaderboardLoading = false) }
+                }
+                launch {
+                    notificationRepo.refresh()
+                    _uiState.update { it.copy(isNotificationsLoading = false) }
+                }
+                launch { supportRepo.refresh() }
+                launch {
+                    teamRepo.refresh()
+                    _uiState.update { it.copy(isTeamsLoading = false) }
+                }
+                launch { teamRepo.refreshUserDirectory() }
+                launch { refreshMyStats() }
+                launch {
+                    prefsSync.fetch()?.let { remotePrefs ->
+                        prefsStore.setAppearanceMode(remotePrefs.appearanceMode)
+                        prefsStore.updateNotificationPrefs(remotePrefs.notificationPrefs)
+                        prefsStore.updateSecurityPrefs(remotePrefs.securityPrefs)
+                        _uiState.update { state ->
+                            state.copy(
+                                appearanceMode = remotePrefs.appearanceMode,
+                                notificationPrefs = remotePrefs.notificationPrefs,
+                                securityPrefs = remotePrefs.securityPrefs
+                            )
+                        }
+                    }
+                }
+            }
+
             val combinedError = listOfNotNull(
                 tournamentRepo.error.value,
                 matchRepo.error.value,
@@ -623,6 +719,12 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { state ->
                 state.copy(
                     isDataLoading = false,
+                    isCoreLoaded = true,
+                    isTournamentsLoading = false,
+                    isWalletLoading = false,
+                    isLeaderboardLoading = false,
+                    isNotificationsLoading = false,
+                    isTeamsLoading = false,
                     dataError = combinedError,
                     liveSyncRevision = state.liveSyncRevision + 1L,
                     lastSyncedAtLabel = currentTimeLabel()
@@ -631,26 +733,105 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun refreshTournaments() = viewModelScope.launch {
-        tournamentRepo.refresh()
-        matchRepo.refresh()
-        bumpSyncedRevision()
+    private fun shouldSkipAutoRefresh(key: String): Boolean {
+        val now = System.currentTimeMillis()
+        if (now - lastFullRefreshAtMs < AUTOMATIC_REFRESH_COOLDOWN_MS) return true
+        val last = routeRefreshTimestamps[key] ?: 0L
+        if (now - last < AUTOMATIC_REFRESH_COOLDOWN_MS) return true
+        routeRefreshTimestamps[key] = now
+        return false
     }
-    fun refreshWallet() = viewModelScope.launch { walletRepo.refresh(); bumpSyncedRevision() }
-    fun refreshLeaderboard() = viewModelScope.launch {
-        leaderboardRepo.refresh(_uiState.value.leaderboardCategory)
-        refreshMyStats()
-        bumpSyncedRevision()
-    }
-    fun refreshProfileStats() = viewModelScope.launch { refreshMyStats() }
-    fun refreshNotifications() = viewModelScope.launch {
-        notificationRepo.refresh()
-        if (HNCM.isInitialized()) {
-            HNCM.triggerSyncAsync(HNCMSyncTrigger.INBOX_REFRESH)
+
+    private fun prefetchGameLogos(tournaments: List<Tournament>) {
+        val appCtx = getApplication<Application>()
+        val loader = runCatching { Coil.imageLoader(appCtx) }.getOrNull() ?: return
+        for (url in tournaments.mapNotNull { it.gameLogoUrl?.takeIf { u -> u.isNotBlank() } }.distinct()) {
+            if (prefetchedLogoUrls.add(url)) {
+                loader.enqueue(
+                    ImageRequest.Builder(appCtx)
+                        .data(url)
+                        .build()
+                )
+            }
         }
     }
-    fun refreshSupport() = viewModelScope.launch { supportRepo.refresh() }
-    fun refreshTeams() = viewModelScope.launch { teamRepo.refresh(); teamRepo.refreshUserDirectory() }
+
+    fun refreshTournaments(force: Boolean = false) {
+        if (!force && shouldSkipAutoRefresh("tournaments")) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isTournamentsLoading = true) }
+            coroutineScope {
+                launch {
+                    tournamentRepo.refresh()
+                    prefetchGameLogos(tournamentRepo.tournaments.value)
+                }
+                launch { matchRepo.refresh() }
+            }
+            _uiState.update {
+                it.copy(
+                    isCoreLoaded = true,
+                    isTournamentsLoading = false,
+                    dataError = tournamentRepo.error.value ?: matchRepo.error.value
+                )
+            }
+            bumpSyncedRevision()
+        }
+    }
+
+    fun refreshWallet(force: Boolean = false) {
+        if (!force && shouldSkipAutoRefresh("wallet")) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isWalletLoading = true) }
+            walletRepo.refresh()
+            _uiState.update { it.copy(isWalletLoading = false) }
+            bumpSyncedRevision()
+        }
+    }
+
+    fun refreshLeaderboard(force: Boolean = false) {
+        if (!force && shouldSkipAutoRefresh("leaderboard")) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLeaderboardLoading = true) }
+            coroutineScope {
+                launch { leaderboardRepo.refresh(_uiState.value.leaderboardCategory) }
+                launch { refreshMyStats() }
+            }
+            _uiState.update { it.copy(isLeaderboardLoading = false) }
+            bumpSyncedRevision()
+        }
+    }
+
+    fun refreshProfileStats() = viewModelScope.launch { refreshMyStats() }
+
+    fun refreshNotifications(force: Boolean = false) {
+        if (!force && shouldSkipAutoRefresh("notifications")) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isNotificationsLoading = true) }
+            notificationRepo.refresh()
+            _uiState.update { it.copy(isNotificationsLoading = false) }
+            if (HNCM.isInitialized()) {
+                HNCM.triggerSyncAsync(HNCMSyncTrigger.INBOX_REFRESH)
+            }
+        }
+    }
+
+    fun refreshSupport(force: Boolean = false) {
+        if (!force && shouldSkipAutoRefresh("support")) return
+        viewModelScope.launch { supportRepo.refresh() }
+    }
+
+    fun refreshTeams(force: Boolean = false) {
+        if (!force && shouldSkipAutoRefresh("teams")) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isTeamsLoading = true) }
+            coroutineScope {
+                launch { teamRepo.refresh() }
+                launch { teamRepo.refreshUserDirectory() }
+            }
+            _uiState.update { it.copy(isTeamsLoading = false) }
+        }
+    }
+
     fun refreshDirectory(query: String = "") = viewModelScope.launch { teamRepo.refreshUserDirectory(query) }
 
     suspend fun fetchTournamentSlots(tournament: Tournament): List<TournamentParticipantSlot> =
@@ -1683,6 +1864,8 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
             supportRepo.clear()
             aiChatRepo.clearLocalCache()
             teamRepo.clear()
+            lastFullRefreshAtMs = 0L
+            routeRefreshTimestamps.clear()
             _uiState.update {
                 it.copy(
                     isAuthenticated = false,
@@ -1702,6 +1885,12 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
                     statusBannerMessage = null,
                     dataError = null,
                     isDataLoading = false,
+                    isCoreLoaded = false,
+                    isTournamentsLoading = false,
+                    isWalletLoading = false,
+                    isLeaderboardLoading = false,
+                    isNotificationsLoading = false,
+                    isTeamsLoading = false,
                     isRealtimeConnected = false,
                     lastSyncedAtLabel = null,
                     isAuthLoading = false,
@@ -1732,6 +1921,10 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
         aiReplyJob?.cancel()
         realtimeClient.shutdown()
         super.onCleared()
+    }
+
+    companion object {
+        private const val AUTOMATIC_REFRESH_COOLDOWN_MS = 4_000L
     }
 }
 

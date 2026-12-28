@@ -359,11 +359,6 @@ class SupabaseTournamentRepository(
                 )
             }
         }
-        val imageRes = when (mode) {
-            GameMode.BR -> R.drawable.img_tournament_br
-            GameMode.CS -> R.drawable.img_tournament_cs
-            GameMode.LW -> R.drawable.img_tournament_lw
-        }
         val scoringObj = obj.optJSONObject("scoring_system")
         val scoringFormat = scoringObj?.optString("format", "")?.takeIf { it.isNotBlank() && it != "null" }
         val killPoint = scoringObj?.let { if (it.has("kill_point") && !it.isNull("kill_point")) it.optInt("kill_point") else null }
@@ -407,7 +402,7 @@ class SupabaseTournamentRepository(
             filledSlots = obj.optInt("filled_slots", 0),
             scheduleText = SupabaseDateFormatter.formatDateTime(obj.optString("starts_at", null)),
             mapName = obj.optString("map_name", "").ifBlank { "Bermuda" },
-            imageRes = imageRes,
+            imageRes = 0,
             description = obj.optString("description", "").takeIf { it != "null" }.orEmpty(),
             rules = rules,
             prizeDistribution = prizes,

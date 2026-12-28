@@ -9,16 +9,22 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -32,6 +38,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import com.example.ui.components.HyperConfirmDialog
+import com.example.ui.components.HyperMotion
+import com.example.ui.components.HyperSplashOverlay
+import com.example.ui.components.HyperTouchRippleOverlay
+import kotlinx.coroutines.delay
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -97,19 +107,41 @@ object HyperRoutes {
 @Composable
 fun HyperApp(viewModel: HyperViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    var splashMinTimeDone by remember { mutableStateOf(false) }
 
-    if (!state.isInitialized) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background),
-            contentAlignment = Alignment.Center
-        ) {
-            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-        }
-        return
+    LaunchedEffect(Unit) {
+        delay(1_000L)
+        splashMinTimeDone = true
     }
 
+    HyperTouchRippleOverlay(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        if (state.isInitialized) {
+            HyperAppShell(viewModel = viewModel, state = state)
+        }
+
+        AnimatedVisibility(
+            visible = !splashMinTimeDone || !state.isInitialized,
+            enter = fadeIn(animationSpec = tween(durationMillis = 120)),
+            exit = fadeOut(animationSpec = tween(durationMillis = 240, easing = HyperMotion.EaseOutExpo)) +
+                scaleOut(
+                    targetScale = 1.04f,
+                    animationSpec = tween(durationMillis = 240, easing = HyperMotion.EaseOutExpo)
+                )
+        ) {
+            HyperSplashOverlay()
+        }
+    }
+}
+
+@Composable
+private fun HyperAppShell(
+    viewModel: HyperViewModel,
+    state: com.example.ui.viewmodel.HyperUiState
+) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
@@ -120,12 +152,30 @@ fun HyperApp(viewModel: HyperViewModel) {
         else -> HyperRoutes.HOME
     }
 
-    val bottomTabsRoutes = setOf(
-        HyperRoutes.HOME,
-        HyperRoutes.MATCHES,
-        HyperRoutes.WALLET,
-        HyperRoutes.LEADERBOARD
-    )
+    val bottomTabsRoutes = remember {
+        setOf(
+            HyperRoutes.HOME,
+            HyperRoutes.MATCHES,
+            HyperRoutes.WALLET,
+            HyperRoutes.LEADERBOARD
+        )
+    }
+    val tabOrder = remember {
+        mapOf(
+            HyperRoutes.HOME to 0,
+            HyperRoutes.MATCHES to 1,
+            HyperRoutes.WALLET to 2,
+            HyperRoutes.LEADERBOARD to 3
+        )
+    }
+
+    // Preserve last visible tab route so bottom bar doesn't snap icon state during exit slide.
+    var lastTabRoute by remember { mutableStateOf(HyperRoutes.HOME) }
+    LaunchedEffect(currentRoute) {
+        if (currentRoute in bottomTabsRoutes && currentRoute != null) {
+            lastTabRoute = currentRoute
+        }
+    }
 
     // Hide bottom bar on Profile, secondary pages, and while Search replaces Home
     val showBottomBar = currentRoute in bottomTabsRoutes &&
@@ -284,7 +334,98 @@ fun HyperApp(viewModel: HyperViewModel) {
         ) {
             NavHost(
                 navController = navController,
-                startDestination = startDestination
+                startDestination = startDestination,
+                enterTransition = {
+                    val from = initialState.destination.route
+                    val to = targetState.destination.route
+                    val fromTab = tabOrder[from]
+                    val toTab = tabOrder[to]
+                    when {
+                        fromTab != null && toTab != null -> {
+                            val dir = if (toTab >= fromTab) 1 else -1
+                            slideInHorizontally(
+                                animationSpec = tween(HyperMotion.TAB_DURATION_MS, easing = HyperMotion.EaseOutExpo)
+                            ) { (it * 0.14f).toInt() * dir } +
+                                fadeIn(tween(HyperMotion.TAB_DURATION_MS, easing = HyperMotion.EaseOutExpo))
+                        }
+                        from == HyperRoutes.AUTH || from == HyperRoutes.ONBOARDING ||
+                            to == HyperRoutes.AUTH || to == HyperRoutes.ONBOARDING -> {
+                            fadeIn(tween(HyperMotion.PAGE_ENTER_MS, easing = HyperMotion.EaseOutExpo)) +
+                                scaleIn(
+                                    initialScale = 0.96f,
+                                    animationSpec = tween(HyperMotion.PAGE_ENTER_MS, easing = HyperMotion.EaseOutExpo)
+                                )
+                        }
+                        else -> {
+                            slideInHorizontally(
+                                animationSpec = tween(HyperMotion.PAGE_ENTER_MS, easing = HyperMotion.EaseOutExpo)
+                            ) { (it * 0.24f).toInt() } +
+                                fadeIn(tween(HyperMotion.PAGE_ENTER_MS, easing = HyperMotion.EaseOutExpo))
+                        }
+                    }
+                },
+                exitTransition = {
+                    val from = initialState.destination.route
+                    val to = targetState.destination.route
+                    val fromTab = tabOrder[from]
+                    val toTab = tabOrder[to]
+                    when {
+                        fromTab != null && toTab != null -> {
+                            val dir = if (toTab >= fromTab) -1 else 1
+                            slideOutHorizontally(
+                                animationSpec = tween(HyperMotion.TAB_DURATION_MS, easing = HyperMotion.EaseOutExpo)
+                            ) { (it * 0.10f).toInt() * dir } +
+                                fadeOut(tween(HyperMotion.TAB_DURATION_MS - 40))
+                        }
+                        from == HyperRoutes.AUTH || from == HyperRoutes.ONBOARDING ||
+                            to == HyperRoutes.AUTH || to == HyperRoutes.ONBOARDING -> {
+                            fadeOut(tween(HyperMotion.PAGE_EXIT_MS)) +
+                                scaleOut(targetScale = 0.97f, animationSpec = tween(HyperMotion.PAGE_EXIT_MS))
+                        }
+                        else -> {
+                            slideOutHorizontally(
+                                animationSpec = tween(HyperMotion.PAGE_EXIT_MS, easing = HyperMotion.EaseOutExpo)
+                            ) { -(it * 0.08f).toInt() } +
+                                fadeOut(tween(HyperMotion.PAGE_EXIT_MS))
+                        }
+                    }
+                },
+                popEnterTransition = {
+                    val from = initialState.destination.route
+                    val to = targetState.destination.route
+                    val fromTab = tabOrder[from]
+                    val toTab = tabOrder[to]
+                    if (fromTab != null && toTab != null) {
+                        val dir = if (toTab >= fromTab) 1 else -1
+                        slideInHorizontally(
+                            animationSpec = tween(HyperMotion.TAB_DURATION_MS, easing = HyperMotion.EaseOutExpo)
+                        ) { (it * 0.14f).toInt() * dir } +
+                            fadeIn(tween(HyperMotion.TAB_DURATION_MS, easing = HyperMotion.EaseOutExpo))
+                    } else {
+                        slideInHorizontally(
+                            animationSpec = tween(HyperMotion.PAGE_ENTER_MS, easing = HyperMotion.EaseOutExpo)
+                        ) { -(it * 0.10f).toInt() } +
+                            fadeIn(tween(HyperMotion.PAGE_ENTER_MS, easing = HyperMotion.EaseOutExpo))
+                    }
+                },
+                popExitTransition = {
+                    val from = initialState.destination.route
+                    val to = targetState.destination.route
+                    val fromTab = tabOrder[from]
+                    val toTab = tabOrder[to]
+                    if (fromTab != null && toTab != null) {
+                        val dir = if (toTab >= fromTab) -1 else 1
+                        slideOutHorizontally(
+                            animationSpec = tween(HyperMotion.TAB_DURATION_MS, easing = HyperMotion.EaseOutExpo)
+                        ) { (it * 0.10f).toInt() * dir } +
+                            fadeOut(tween(HyperMotion.TAB_DURATION_MS - 40))
+                    } else {
+                        slideOutHorizontally(
+                            animationSpec = tween(HyperMotion.PAGE_EXIT_MS, easing = HyperMotion.EaseOutExpo)
+                        ) { (it * 0.24f).toInt() } +
+                            fadeOut(tween(HyperMotion.PAGE_EXIT_MS))
+                    }
+                }
             ) {
                 composable(HyperRoutes.AUTH) {
                     AuthScreen(
@@ -349,7 +490,15 @@ fun HyperApp(viewModel: HyperViewModel) {
                     AnimatedContent(
                         targetState = state.isSearchActive,
                         transitionSpec = {
-                            fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                            if (targetState) {
+                                (fadeIn(tween(200, easing = HyperMotion.EaseOutExpo)) +
+                                    slideInVertically(tween(220, easing = HyperMotion.EaseOutExpo)) { -it / 24 }) togetherWith
+                                    fadeOut(tween(140))
+                            } else {
+                                fadeIn(tween(190, easing = HyperMotion.EaseOutExpo)) togetherWith
+                                    (fadeOut(tween(150)) +
+                                        slideOutVertically(tween(160)) { -it / 24 })
+                            }
                         },
                         label = "home_search_transform"
                     ) { searchActive ->
@@ -648,9 +797,17 @@ fun HyperApp(viewModel: HyperViewModel) {
             }
         }
 
-        if (showBottomBar && currentRoute != null) {
+        AnimatedVisibility(
+            visible = showBottomBar && currentRoute != null,
+            enter = slideInVertically(
+                animationSpec = tween(HyperMotion.TAB_DURATION_MS, easing = HyperMotion.EaseOutExpo)
+            ) { it } + fadeIn(tween(180)),
+            exit = slideOutVertically(
+                animationSpec = tween(170, easing = HyperMotion.EaseInOutStandard)
+            ) { it } + fadeOut(tween(130))
+        ) {
             HyperBottomBar(
-                currentRoute = currentRoute,
+                currentRoute = currentRoute ?: lastTabRoute,
                 onTabSelected = { tab: BottomNavTab ->
                     if (tab.route != currentRoute) {
                         if (tab == BottomNavTab.HOME) viewModel.setSearchActive(false)

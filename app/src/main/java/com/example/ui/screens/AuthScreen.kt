@@ -2,8 +2,11 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -58,6 +61,7 @@ import com.example.ui.components.ChamferedFrameSurface
 import com.example.ui.components.HyperAuthButton
 import com.example.ui.components.HyperPrimaryButton
 import com.example.ui.components.HyperTextField
+import com.example.ui.components.HyperMotion
 import com.example.ui.components.HyperTopBar
 import com.example.ui.theme.HyperTheme
 import com.example.ui.viewmodel.AuthStage
@@ -90,7 +94,13 @@ fun AuthScreen(
 
     AnimatedContent(
         targetState = state.authStage,
-        transitionSpec = { fadeIn() togetherWith fadeOut() },
+        transitionSpec = {
+            val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+            (slideInHorizontally(tween(HyperMotion.PAGE_ENTER_MS, easing = HyperMotion.EaseOutExpo)) { (it * 0.2f).toInt() * dir } +
+                fadeIn(tween(HyperMotion.PAGE_ENTER_MS, easing = HyperMotion.EaseOutExpo))) togetherWith
+                (slideOutHorizontally(tween(HyperMotion.PAGE_EXIT_MS)) { -(it * 0.12f).toInt() * dir } +
+                    fadeOut(tween(160)))
+        },
         label = "auth_stage"
     ) { stage ->
         when (stage) {

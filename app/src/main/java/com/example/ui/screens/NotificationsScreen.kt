@@ -1,5 +1,11 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -57,8 +63,10 @@ import com.example.data.model.NotificationGroup
 import com.example.ui.components.HyperCapsuleChip
 import com.example.ui.components.HyperEmptyState
 import com.example.ui.components.HyperGroupedCard
+import com.example.ui.components.HyperMotion
 import com.example.ui.components.HyperSectionLabel
 import com.example.ui.components.HyperTopBar
+import com.example.ui.components.NotificationsListSkeleton
 import com.example.ui.theme.HyperTheme
 import com.example.ui.viewmodel.HyperUiState
 
@@ -95,7 +103,11 @@ fun NotificationsScreen(
             showBack = true,
             onBackClick = onBack,
             rightContent = {
-                if (state.unreadNotificationsCount > 0) {
+                AnimatedVisibility(
+                    visible = state.unreadNotificationsCount > 0,
+                    enter = scaleIn(initialScale = 0.85f, animationSpec = tween(180)) + fadeIn(tween(150)),
+                    exit = scaleOut(targetScale = 0.85f, animationSpec = tween(140)) + fadeOut(tween(120))
+                ) {
                     Row(
                         modifier = Modifier
                             .height(34.dp)
@@ -150,8 +162,17 @@ fun NotificationsScreen(
                     }
                 }
 
-                if (filtered.isEmpty()) {
-                    item {
+                if (filtered.isEmpty() && (!state.isCoreLoaded || state.isNotificationsLoading)) {
+                    item(key = "notifications_skeleton") {
+                        NotificationsListSkeleton(
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = tween(HyperMotion.CONTENT_SWAP_MS),
+                                fadeOutSpec = tween(140)
+                            )
+                        )
+                    }
+                } else if (filtered.isEmpty()) {
+                    item(key = "notifications_empty") {
                         HyperEmptyState(
                             icon = Icons.Filled.NotificationsNone,
                             title = "All Caught Up",
@@ -162,26 +183,35 @@ fun NotificationsScreen(
                             },
                             actionLabel = if (selectedCategory != null) "Show All" else null,
                             onActionClick = if (selectedCategory != null) { { selectedCategory = null } } else null,
-                            modifier = Modifier.padding(horizontal = 12.dp)
+                            modifier = Modifier
+                                .padding(horizontal = 12.dp)
+                                .animateItem(
+                                    fadeInSpec = tween(HyperMotion.CONTENT_SWAP_MS),
+                                    fadeOutSpec = tween(140)
+                                )
                         )
                     }
                 } else {
                     if (todayItems.isNotEmpty()) {
-                        item {
-                            NotificationGroupSection(
-                                title = "TODAY",
-                                items = todayItems,
-                                onMarkRead = onMarkRead
-                            )
+                        item(key = "notifications_today") {
+                            Box(modifier = Modifier.animateItem(fadeInSpec = tween(HyperMotion.CONTENT_SWAP_MS), fadeOutSpec = tween(140))) {
+                                NotificationGroupSection(
+                                    title = "TODAY",
+                                    items = todayItems,
+                                    onMarkRead = onMarkRead
+                                )
+                            }
                         }
                     }
                     if (yesterdayItems.isNotEmpty()) {
-                        item {
-                            NotificationGroupSection(
-                                title = "YESTERDAY",
-                                items = yesterdayItems,
-                                onMarkRead = onMarkRead
-                            )
+                        item(key = "notifications_yesterday") {
+                            Box(modifier = Modifier.animateItem(fadeInSpec = tween(HyperMotion.CONTENT_SWAP_MS), fadeOutSpec = tween(140))) {
+                                NotificationGroupSection(
+                                    title = "YESTERDAY",
+                                    items = yesterdayItems,
+                                    onMarkRead = onMarkRead
+                                )
+                            }
                         }
                     }
                 }

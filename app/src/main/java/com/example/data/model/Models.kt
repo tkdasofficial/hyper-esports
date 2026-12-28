@@ -78,7 +78,7 @@ data class Tournament(
     val filledSlots: Int,
     val scheduleText: String,
     val mapName: String,
-    @DrawableRes val imageRes: Int,
+    @DrawableRes val imageRes: Int = 0,
     val description: String,
     val rules: List<String>,
     val prizeDistribution: List<PrizeSlot>,

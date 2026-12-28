@@ -1,9 +1,20 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material3.ripple
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -59,9 +70,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -69,6 +80,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.data.model.GameMode
 import com.example.data.model.MatchType
 import com.example.data.model.PlayerProfile
@@ -83,7 +95,9 @@ import com.example.ui.components.ChamferedFrameSurface
 import com.example.ui.components.GradientHorizontalDivider
 import com.example.ui.components.HyperCircleIconButton
 import com.example.ui.components.HyperEmptyState
+import com.example.ui.components.HyperMotion
 import com.example.ui.components.HyperTopBar
+import com.example.ui.components.hyperPressScale
 import com.example.ui.components.MicroTagBadge
 import com.example.ui.components.ParallelogramButton
 import com.example.ui.components.formatInr
@@ -214,8 +228,6 @@ fun TournamentDetailsScreen(
                     modifier = Modifier.padding(16.dp)
                 )
             } else {
-                val previewPainter = painterResource(tournament.imageRes)
-
                 val formatLabel = remember(tournament) {
                     when (tournament.gameMode) {
                         GameMode.CS -> when (tournament.specialFormat) {
@@ -279,18 +291,39 @@ fun TournamentDetailsScreen(
                                                     .aspectRatio(1f)
                                                     .clip(RoundedCornerShape(13.dp))
                                                     .background(HyperTheme.colors.deepSurface)
-                                                    .border(1.dp, HyperTheme.colors.subtleDivider, RoundedCornerShape(13.dp))
+                                                    .border(1.dp, HyperTheme.colors.subtleDivider, RoundedCornerShape(13.dp)),
+                                                contentAlignment = Alignment.Center
                                             ) {
-                                                val logoModel: Any = tournament.gameLogoUrl?.takeIf { it.isNotBlank() } ?: tournament.imageRes
-                                                AsyncImage(
-                                                    model = logoModel,
-                                                    contentDescription = "${tournament.gameName} — ${tournament.title}",
-                                                    placeholder = previewPainter,
-                                                    error = previewPainter,
-                                                    fallback = previewPainter,
-                                                    contentScale = ContentScale.Crop,
-                                                    modifier = Modifier.fillMaxSize()
-                                                )
+                                                val logoUrl = tournament.gameLogoUrl?.takeIf { it.isNotBlank() }
+                                                if (logoUrl != null) {
+                                                    var loadFailed by remember(logoUrl) { mutableStateOf(false) }
+                                                    if (loadFailed) {
+                                                        Icon(
+                                                            imageVector = Icons.Outlined.SportsEsports,
+                                                            contentDescription = tournament.gameName,
+                                                            tint = HyperTheme.colors.mutedText,
+                                                            modifier = Modifier.size(32.dp)
+                                                        )
+                                                    } else {
+                                                        AsyncImage(
+                                                            model = ImageRequest.Builder(LocalContext.current)
+                                                                .data(logoUrl)
+                                                                .crossfade(false)
+                                                                .build(),
+                                                            contentDescription = "${tournament.gameName} — ${tournament.title}",
+                                                            contentScale = ContentScale.Crop,
+                                                            onError = { loadFailed = true },
+                                                            modifier = Modifier.fillMaxSize()
+                                                        )
+                                                    }
+                                                } else {
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.SportsEsports,
+                                                        contentDescription = tournament.gameName,
+                                                        tint = HyperTheme.colors.mutedText,
+                                                        modifier = Modifier.size(32.dp)
+                                                    )
+                                                }
                                                 MicroTagBadge(
                                                     text = when {
                                                         tournament.status == TournamentStatus.LIVE -> "LIVE"
@@ -457,8 +490,13 @@ fun TournamentDetailsScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
+                                        val animFillRatio by animateFloatAsState(
+                                            targetValue = fillRatio,
+                                            animationSpec = HyperMotion.contentProgressSpec(),
+                                            label = "details_fill_ratio"
+                                        )
                                         LinearProgressIndicator(
-                                            progress = { fillRatio },
+                                            progress = { animFillRatio },
                                             color = if (effectiveIsFull) HyperTheme.colors.mutedText else MaterialTheme.colorScheme.primary,
                                             trackColor = HyperTheme.colors.elevatedSurface,
                                             modifier = Modifier
@@ -516,44 +554,51 @@ fun TournamentDetailsScreen(
                             )
                         }
 
-                        // D. Tab Content
-                        when (selectedTab) {
-                            TournamentDetailsTab.PRIZE_DISTRIBUTION -> {
-                                item(key = "tab_prizes") {
-                                    PrizeDistributionTabCard(tournament = tournament)
-                                }
-                            }
+                        // D. Tab Content with smooth directional slide + fade
+                        item(key = "tab_content_animated") {
+                            AnimatedContent(
+                                targetState = selectedTab,
+                                transitionSpec = {
+                                    val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                                    (slideInHorizontally(tween(HyperMotion.TAB_DURATION_MS, easing = HyperMotion.EaseOutExpo)) { (it * 0.12f).toInt() * dir } +
+                                        fadeIn(tween(HyperMotion.CONTENT_SWAP_MS))) togetherWith
+                                        (slideOutHorizontally(tween(160)) { -(it * 0.08f).toInt() * dir } +
+                                            fadeOut(tween(130)))
+                                },
+                                label = "details_tab_content"
+                            ) { tab ->
+                                when (tab) {
+                                    TournamentDetailsTab.PRIZE_DISTRIBUTION -> {
+                                        PrizeDistributionTabCard(tournament = tournament)
+                                    }
 
-                            TournamentDetailsTab.PLAYERS -> {
-                                val isSquadMatch = tournament.matchType == MatchType.SQUAD
-                                if (liveSlots.isEmpty()) {
-                                    item(key = "tab_players_empty") {
-                                        HyperEmptyState(
-                                            icon = Icons.Outlined.SportsEsports,
-                                            title = if (isSquadMatch) "No Teams Yet" else "No Players Yet",
-                                            description = if (isSquadMatch) {
-                                                "Squad slots have not been configured for this tournament."
-                                            } else {
-                                                "Player slots have not been configured for this tournament."
+                                    TournamentDetailsTab.PLAYERS -> {
+                                        val isSquadMatch = tournament.matchType == MatchType.SQUAD
+                                        if (liveSlots.isEmpty()) {
+                                            HyperEmptyState(
+                                                icon = Icons.Outlined.SportsEsports,
+                                                title = if (isSquadMatch) "No Teams Yet" else "No Players Yet",
+                                                description = if (isSquadMatch) {
+                                                    "Squad slots have not been configured for this tournament."
+                                                } else {
+                                                    "Player slots have not been configured for this tournament."
+                                                }
+                                            )
+                                        } else {
+                                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                liveSlots.forEach { slot ->
+                                                    PlayerSlotRowCard(
+                                                        slot = slot,
+                                                        showTeamView = isSquadMatch
+                                                    )
+                                                }
                                             }
-                                        )
+                                        }
                                     }
-                                } else {
-                                    items(
-                                        items = liveSlots,
-                                        key = { "slot_${tournament.id}_${it.slotNumber}" }
-                                    ) { slot ->
-                                        PlayerSlotRowCard(
-                                            slot = slot,
-                                            showTeamView = isSquadMatch
-                                        )
-                                    }
-                                }
-                            }
 
-                            TournamentDetailsTab.RULES -> {
-                                item(key = "tab_rules") {
-                                    RulesTabCard(tournament = tournament)
+                                    TournamentDetailsTab.RULES -> {
+                                        RulesTabCard(tournament = tournament)
+                                    }
                                 }
                             }
                         }
@@ -735,13 +780,29 @@ private fun DetailsSegmentedTabBar(
         ) {
             TournamentDetailsTab.entries.forEach { tab ->
                 val selected = selectedTab == tab
+                val interactionSource = remember { MutableInteractionSource() }
+                val bgColor by animateColorAsState(
+                    targetValue = if (selected) MaterialTheme.colorScheme.primary else HyperTheme.colors.cardSurface,
+                    animationSpec = tween(HyperMotion.CHIP_COLOR_MS, easing = HyperMotion.EaseOutExpo),
+                    label = "details_tab_bg_${tab.name}"
+                )
+                val textColor by animateColorAsState(
+                    targetValue = if (selected) MaterialTheme.colorScheme.onPrimary else HyperTheme.colors.mutedText,
+                    animationSpec = tween(HyperMotion.CHIP_COLOR_MS, easing = HyperMotion.EaseOutExpo),
+                    label = "details_tab_text_${tab.name}"
+                )
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .height(40.dp)
+                        .hyperPressScale(interactionSource = interactionSource, pressedScale = 0.94f)
                         .clip(CircleShape)
-                        .background(if (selected) MaterialTheme.colorScheme.primary else HyperTheme.colors.cardSurface)
-                        .clickable(role = Role.Tab) { onSelectTab(tab) }
+                        .background(bgColor)
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = ripple(bounded = true),
+                            role = Role.Tab
+                        ) { onSelectTab(tab) }
                         .testTag("details_tab_${tab.name.lowercase()}"),
                     contentAlignment = Alignment.Center
                 ) {
@@ -752,7 +813,7 @@ private fun DetailsSegmentedTabBar(
                             fontWeight = FontWeight.Black,
                             letterSpacing = 0.7.sp
                         ),
-                        color = if (selected) MaterialTheme.colorScheme.onPrimary else HyperTheme.colors.mutedText,
+                        color = textColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

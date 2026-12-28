@@ -1,5 +1,12 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,7 +35,6 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material.icons.outlined.Tag
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
@@ -55,8 +61,10 @@ import com.example.data.model.TournamentRegistration
 import com.example.data.model.TournamentStatus
 import com.example.ui.components.HyperCapsuleChip
 import com.example.ui.components.HyperEmptyState
+import com.example.ui.components.HyperMotion
 import com.example.ui.components.HyperPrimaryTopBar
 import com.example.ui.components.TournamentCard
+import com.example.ui.components.TournamentFeedSkeleton
 import com.example.ui.components.formatInr
 import com.example.ui.theme.HyperTheme
 import com.example.ui.viewmodel.HyperUiState
@@ -147,61 +155,107 @@ fun MatchesScreen(
                         }
                     }
 
-                    when {
-                        !state.isInitialized || (state.isDataLoading && filteredItems.isEmpty()) -> {
-                            Box(
-                                modifier = Modifier.fillMaxSize(),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                    val matchesModeKey = when {
+                        filteredItems.isEmpty() && (!state.isCoreLoaded || state.isTournamentsLoading) ->
+                            "skeleton_${state.selectedMatchesFilter.name}"
+                        filteredItems.isEmpty() -> "empty_${state.selectedMatchesFilter.name}"
+                        else -> "list_${state.selectedMatchesFilter.name}"
+                    }
+
+                    AnimatedContent(
+                        targetState = matchesModeKey to state.selectedMatchesFilter,
+                        transitionSpec = {
+                            val dir = if (targetState.second.ordinal >= initialState.second.ordinal) 1 else -1
+                            if (initialState.second != targetState.second) {
+                                (slideInHorizontally(tween(HyperMotion.TAB_DURATION_MS, easing = HyperMotion.EaseOutExpo)) { (it * 0.12f).toInt() * dir } +
+                                    fadeIn(tween(HyperMotion.CONTENT_SWAP_MS))) togetherWith
+                                    (slideOutHorizontally(tween(170)) { -(it * 0.08f).toInt() * dir } +
+                                        fadeOut(tween(140)))
+                            } else {
+                                fadeIn(tween(HyperMotion.CONTENT_SWAP_MS, easing = HyperMotion.EaseOutExpo)) togetherWith
+                                    fadeOut(tween(140))
                             }
-                        }
+                        },
+                        contentKey = { it.first },
+                        label = "matches_content_swap"
+                    ) { (modeKey, _) ->
+                        when {
+                            modeKey.startsWith("skeleton_") -> {
+                                TournamentFeedSkeleton(
+                                    isTwoColumn = isTwoColumn,
+                                    showFooter = true,
+                                    count = 3,
+                                    modifier = Modifier.padding(top = 8.dp)
+                                )
+                            }
 
-                        filteredItems.isEmpty() -> {
-                            HyperEmptyState(
-                                icon = Icons.Outlined.SportsEsports,
-                                title = when (state.selectedMatchesFilter) {
-                                    MatchesFilter.UPCOMING -> "No Upcoming Matches"
-                                    MatchesFilter.ONGOING -> "No Ongoing Matches"
-                                    MatchesFilter.COMPLETED -> "No Completed Matches"
-                                },
-                                description = when (state.selectedMatchesFilter) {
-                                    MatchesFilter.UPCOMING -> "Join an open tournament to reserve your slot here."
-                                    MatchesFilter.ONGOING -> "Live matches you've registered for will appear here."
-                                    MatchesFilter.COMPLETED -> "Your finished matches, ranks, and rewards show here."
-                                },
-                                actionLabel = if (state.selectedMatchesFilter == MatchesFilter.UPCOMING) {
-                                    "Explore Matches"
-                                } else null,
-                                onActionClick = if (state.selectedMatchesFilter == MatchesFilter.UPCOMING) {
-                                    onExploreTournaments
-                                } else null,
-                                modifier = Modifier
-                                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                                    .testTag("matches_empty_state_${state.selectedMatchesFilter.name.lowercase()}")
-                            )
-                        }
+                            modeKey.startsWith("empty_") -> {
+                                HyperEmptyState(
+                                    icon = Icons.Outlined.SportsEsports,
+                                    title = when (state.selectedMatchesFilter) {
+                                        MatchesFilter.UPCOMING -> "No Upcoming Matches"
+                                        MatchesFilter.ONGOING -> "No Ongoing Matches"
+                                        MatchesFilter.COMPLETED -> "No Completed Matches"
+                                    },
+                                    description = when (state.selectedMatchesFilter) {
+                                        MatchesFilter.UPCOMING -> "Join an open tournament to reserve your slot here."
+                                        MatchesFilter.ONGOING -> "Live matches you've registered for will appear here."
+                                        MatchesFilter.COMPLETED -> "Your finished matches, ranks, and rewards show here."
+                                    },
+                                    actionLabel = if (state.selectedMatchesFilter == MatchesFilter.UPCOMING) {
+                                        "Explore Matches"
+                                    } else null,
+                                    onActionClick = if (state.selectedMatchesFilter == MatchesFilter.UPCOMING) {
+                                        onExploreTournaments
+                                    } else null,
+                                    modifier = Modifier
+                                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                                        .testTag("matches_empty_state_${state.selectedMatchesFilter.name.lowercase()}")
+                                )
+                            }
 
-                        else -> {
-                            LazyColumn(
-                                modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(
-                                    horizontal = if (isTwoColumn) 16.dp else 12.dp,
-                                    vertical = 8.dp
-                                ),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                items(
-                                    items = chunked,
-                                    key = { row -> row.joinToString("_") { it.first.id } },
-                                    contentType = { if (isTwoColumn) "match_row_2col" else "match_card" }
-                                ) { rowItems ->
-                                    if (isTwoColumn) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                                        ) {
-                                            rowItems.forEach { (registration, tournament) ->
+                            else -> {
+                                LazyColumn(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentPadding = PaddingValues(
+                                        horizontal = if (isTwoColumn) 16.dp else 12.dp,
+                                        vertical = 8.dp
+                                    ),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    items(
+                                        items = chunked,
+                                        key = { row -> row.joinToString("_") { it.first.id } },
+                                        contentType = { if (isTwoColumn) "match_row_2col" else "match_card" }
+                                    ) { rowItems ->
+                                        val itemAnimMod = Modifier.animateItem(
+                                            fadeInSpec = tween(HyperMotion.CONTENT_SWAP_MS),
+                                            fadeOutSpec = tween(140)
+                                        )
+                                        if (isTwoColumn) {
+                                            Row(
+                                                modifier = itemAnimMod.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                            ) {
+                                                rowItems.forEach { (registration, tournament) ->
+                                                    MyMatchBlueprintCard(
+                                                        tournament = tournament,
+                                                        registration = registration,
+                                                        onViewDetails = { onViewTournament(tournament.id) },
+                                                        onCopied = { msg ->
+                                                            coroutineScope.launch {
+                                                                snackbarHostState.currentSnackbarData?.dismiss()
+                                                                snackbarHostState.showSnackbar(msg)
+                                                            }
+                                                        },
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                }
+                                                if (rowItems.size == 1) Spacer(modifier = Modifier.weight(1f))
+                                            }
+                                        } else {
+                                            val (registration, tournament) = rowItems.first()
+                                            Box(modifier = itemAnimMod) {
                                                 MyMatchBlueprintCard(
                                                     tournament = tournament,
                                                     registration = registration,
@@ -211,28 +265,13 @@ fun MatchesScreen(
                                                             snackbarHostState.currentSnackbarData?.dismiss()
                                                             snackbarHostState.showSnackbar(msg)
                                                         }
-                                                    },
-                                                    modifier = Modifier.weight(1f)
+                                                    }
                                                 )
                                             }
-                                            if (rowItems.size == 1) Spacer(modifier = Modifier.weight(1f))
                                         }
-                                    } else {
-                                        val (registration, tournament) = rowItems.first()
-                                        MyMatchBlueprintCard(
-                                            tournament = tournament,
-                                            registration = registration,
-                                            onViewDetails = { onViewTournament(tournament.id) },
-                                            onCopied = { msg ->
-                                                coroutineScope.launch {
-                                                    snackbarHostState.currentSnackbarData?.dismiss()
-                                                    snackbarHostState.showSnackbar(msg)
-                                                }
-                                            }
-                                        )
                                     }
+                                    item { Spacer(modifier = Modifier.height(12.dp)) }
                                 }
-                                item { Spacer(modifier = Modifier.height(12.dp)) }
                             }
                         }
                     }

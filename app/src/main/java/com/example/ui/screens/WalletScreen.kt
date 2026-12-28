@@ -1,5 +1,14 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -74,11 +83,13 @@ import com.example.ui.components.HyperCapsuleChip
 import com.example.ui.components.HyperConfirmDialog
 import com.example.ui.components.HyperEmptyState
 import com.example.ui.components.HyperGroupedCard
+import com.example.ui.components.HyperMotion
 import com.example.ui.components.HyperPrimaryButton
 import com.example.ui.components.HyperPrimaryTopBar
 import com.example.ui.components.HyperSecondaryButton
 import com.example.ui.components.HyperSectionLabel
 import com.example.ui.components.HyperTextField
+import com.example.ui.components.TransactionListSkeleton
 import com.example.ui.components.formatInr
 import com.example.ui.theme.HyperTheme
 import com.example.ui.viewmodel.HyperUiState
@@ -225,8 +236,12 @@ fun WalletScreen(
                         }
                     }
 
-                    feedbackMessage?.let { msg ->
-                        item {
+                    item(key = "wallet_feedback") {
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = feedbackMessage != null,
+                            enter = expandVertically(tween(HyperMotion.EXPAND_DURATION_MS, easing = HyperMotion.EaseOutExpo)) + fadeIn(tween(150)),
+                            exit = shrinkVertically(tween(160)) + fadeOut(tween(120))
+                        ) {
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
                                 color = HyperTheme.colors.elevatedSurface,
@@ -236,7 +251,7 @@ fun WalletScreen(
                                     .padding(horizontal = 12.dp)
                             ) {
                                 Text(
-                                    text = msg,
+                                    text = feedbackMessage.orEmpty(),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = HyperTheme.colors.supportingText,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
@@ -272,7 +287,9 @@ fun WalletScreen(
                     // Grouped Transaction History Ledger
                     item {
                         Column(
-                            modifier = Modifier.padding(horizontal = 12.dp),
+                            modifier = Modifier
+                                .padding(horizontal = 12.dp)
+                                .animateContentSize(tween(HyperMotion.CONTENT_SWAP_MS, easing = HyperMotion.EaseOutExpo)),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             HyperSectionLabel(
@@ -280,33 +297,51 @@ fun WalletScreen(
                                 meta = "${filteredTransactions.size} ${if (filteredTransactions.size == 1) "entry" else "entries"}"
                             )
 
-                            if (filteredTransactions.isEmpty()) {
-                                HyperEmptyState(
-                                    icon = Icons.Filled.ReceiptLong,
-                                    title = "No Transactions",
-                                    description = if (state.selectedTransactionFilter == null) {
-                                        "Your deposits, tournament entries, withdrawals, and prizes will show here."
-                                    } else {
-                                        "No transactions match the selected filter."
-                                    }
-                                )
-                            } else {
-                                HyperGroupedCard {
-                                    filteredTransactions.forEachIndexed { index, tx ->
-                                        LedgerTransactionRow(
-                                            transaction = tx,
-                                            onCopyRef = { ref ->
-                                                scope.launch {
-                                                    snackbarHostState.currentSnackbarData?.dismiss()
-                                                    snackbarHostState.showSnackbar("Ref copied: $ref")
-                                                }
+                            val ledgerMode = when {
+                                filteredTransactions.isEmpty() && (!state.isCoreLoaded || state.isWalletLoading) -> "skeleton"
+                                filteredTransactions.isEmpty() -> "empty_${state.selectedTransactionFilter?.name ?: "all"}"
+                                else -> "list_${state.selectedTransactionFilter?.name ?: "all"}"
+                            }
+                            AnimatedContent(
+                                targetState = ledgerMode,
+                                transitionSpec = {
+                                    fadeIn(tween(HyperMotion.CONTENT_SWAP_MS, easing = HyperMotion.EaseOutExpo)) togetherWith
+                                        fadeOut(tween(140))
+                                },
+                                label = "wallet_ledger_swap"
+                            ) { mode ->
+                                when {
+                                    mode == "skeleton" -> TransactionListSkeleton()
+                                    mode.startsWith("empty_") -> {
+                                        HyperEmptyState(
+                                            icon = Icons.Filled.ReceiptLong,
+                                            title = "No Transactions",
+                                            description = if (state.selectedTransactionFilter == null) {
+                                                "Your deposits, tournament entries, withdrawals, and prizes will show here."
+                                            } else {
+                                                "No transactions match the selected filter."
                                             }
                                         )
-                                        if (index < filteredTransactions.lastIndex) {
-                                            HorizontalDivider(
-                                                thickness = 1.dp,
-                                                color = HyperTheme.colors.elevatedSurface
-                                            )
+                                    }
+                                    else -> {
+                                        HyperGroupedCard {
+                                            filteredTransactions.forEachIndexed { index, tx ->
+                                                LedgerTransactionRow(
+                                                    transaction = tx,
+                                                    onCopyRef = { ref ->
+                                                        scope.launch {
+                                                            snackbarHostState.currentSnackbarData?.dismiss()
+                                                            snackbarHostState.showSnackbar("Ref copied: $ref")
+                                                        }
+                                                    }
+                                                )
+                                                if (index < filteredTransactions.lastIndex) {
+                                                    HorizontalDivider(
+                                                        thickness = 1.dp,
+                                                        color = HyperTheme.colors.elevatedSurface
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }
