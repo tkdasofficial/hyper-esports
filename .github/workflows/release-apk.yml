@@ -1,0 +1,235 @@
+name: Build Signed Release APK
+
+# Manual-only trigger: repository commits, pushes, tags, PRs, or schedules NEVER start this workflow.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hyper-esports-release-apk
+  cancel-in-progress: false
+
+jobs:
+  build-release-apk:
+    name: Build & Verify Signed Release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install required Android SDK tools and accept licenses
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platform-tools" "build-tools;36.0.0"
+
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Validate required secrets and restore release keystore
+        id: keystore
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          # Fail immediately if any required secret is missing or empty.
+          missing=()
+          [[ -z "${KEYSTORE_BASE64}" ]] && missing+=("KEYSTORE_BASE64")
+          [[ -z "${KEYSTORE_PASSWORD}" ]] && missing+=("KEYSTORE_PASSWORD")
+          [[ -z "${KEY_ALIAS}" ]] && missing+=("KEY_ALIAS")
+          [[ -z "${KEY_PASSWORD}" ]] && missing+=("KEY_PASSWORD")
+          if (( ${#missing[@]} > 0 )); then
+            echo "::error::Missing required GitHub Actions secret(s): ${missing[*]}"
+            exit 1
+          fi
+
+          SIGNING_DIR="${RUNNER_TEMP}/hyper-signing"
+          KEYSTORE_PATH="${SIGNING_DIR}/heaven-hyper-esports.jks"
+          INIT_SCRIPT="${SIGNING_DIR}/release-signing.init.gradle"
+
+          umask 077
+          mkdir -p "${SIGNING_DIR}"
+          chmod 700 "${SIGNING_DIR}"
+
+          # Decode keystore to temporary secure path without printing Base64 contents.
+          printf '%s' "${KEYSTORE_BASE64}" | tr -d '[:space:]' | base64 --decode > "${KEYSTORE_PATH}"
+          chmod 600 "${KEYSTORE_PATH}"
+
+          if [[ ! -s "${KEYSTORE_PATH}" ]]; then
+            echo "::error::Decoded keystore file is empty."
+            exit 1
+          fi
+
+          # Verify the restored keystore is readable and contains the configured alias.
+          if ! keytool -list \
+            -keystore "${KEYSTORE_PATH}" \
+            -storepass:env KEYSTORE_PASSWORD \
+            -alias "${KEY_ALIAS}" >/dev/null 2>&1; then
+            echo "::error::Unable to open restored keystore or locate configured key alias."
+            exit 1
+          fi
+
+          # Create a temporary Gradle init script that overrides the existing :app
+          # release signingConfig from environment variables without modifying app/build.gradle.kts.
+          cat <<'EOF' > "${INIT_SCRIPT}"
+          allprojects { proj ->
+              if (proj.path == ':app') {
+                  proj.plugins.withId('com.android.application') {
+                      def androidComponents = proj.extensions.findByName('androidComponents')
+                      if (androidComponents != null) {
+                          androidComponents.finalizeDsl { ext ->
+                              def ksPath = System.getenv('KEYSTORE_PATH')
+                              def ksPass = System.getenv('STORE_PASSWORD')
+                              def kAlias = System.getenv('KEY_ALIAS')
+                              def kPass = System.getenv('KEY_PASSWORD')
+                              if (!ksPath || !ksPass || !kAlias || !kPass) {
+                                  throw new GradleException('Missing required release signing environment variables.')
+                              }
+                              def releaseCfg = ext.signingConfigs.findByName('release')
+                              if (releaseCfg == null) {
+                                  throw new GradleException('Existing signingConfigs.release block not found in :app.')
+                              }
+                              releaseCfg.storeFile = proj.file(ksPath)
+                              releaseCfg.storePassword = ksPass
+                              releaseCfg.keyAlias = kAlias
+                              releaseCfg.keyPassword = kPass
+                          }
+                      }
+                  }
+              }
+          }
+          EOF
+          chmod 600 "${INIT_SCRIPT}"
+
+          echo "signing_dir=${SIGNING_DIR}" >> "${GITHUB_OUTPUT}"
+          echo "keystore_path=${KEYSTORE_PATH}" >> "${GITHUB_OUTPUT}"
+          echo "init_script=${INIT_SCRIPT}" >> "${GITHUB_OUTPUT}"
+          echo "Release keystore restored and verified in temporary secure directory."
+
+      - name: Build signed Release APK
+        shell: bash
+        env:
+          KEYSTORE_PATH: ${{ steps.keystore.outputs.keystore_path }}
+          STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          INIT_SCRIPT: ${{ steps.keystore.outputs.init_script }}
+        run: |
+          set -euo pipefail
+          chmod +x ./gradlew
+          ./gradlew :app:assembleRelease \
+            --init-script "${INIT_SCRIPT}" \
+            --no-configuration-cache \
+            --no-daemon
+
+      - name: Verify APK output, signature, and checksums
+        id: verify
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          APK_PATH="app/build/outputs/apk/release/app-release.apk"
+          if [[ ! -f "${APK_PATH}" ]]; then
+            echo "::error::Expected signed Release APK not found at ${APK_PATH}"
+            exit 1
+          fi
+          if [[ ! -s "${APK_PATH}" ]]; then
+            echo "::error::Generated Release APK is empty: ${APK_PATH}"
+            exit 1
+          fi
+
+          # Locate apksigner in the installed Android SDK build-tools.
+          APKSIGNER="$(find "${ANDROID_HOME}/build-tools" -maxdepth 2 -type f -name apksigner | sort -V | tail -n 1)"
+          if [[ -z "${APKSIGNER}" || ! -x "${APKSIGNER}" ]]; then
+            echo "::error::apksigner not found under ${ANDROID_HOME}/build-tools"
+            exit 1
+          fi
+
+          VERIFY_OUTPUT="$("${APKSIGNER}" verify --verbose --print-certs "${APK_PATH}")"
+          echo "${VERIFY_OUTPUT}"
+
+          CERT_SHA256="$(echo "${VERIFY_OUTPUT}" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/{print $2; exit}')"
+          if [[ -z "${CERT_SHA256}" ]]; then
+            echo "::error::Could not extract signing certificate SHA-256 fingerprint."
+            exit 1
+          fi
+
+          # Verify applicationId matches com.heaven.hyperesports when aapt2 is available.
+          AAPT2="$(find "${ANDROID_HOME}/build-tools" -maxdepth 2 -type f -name aapt2 | sort -V | tail -n 1 || true)"
+          if [[ -n "${AAPT2}" && -x "${AAPT2}" ]]; then
+            BADGING="$("${AAPT2}" dump badging "${APK_PATH}" | head -n 1)"
+            echo "${BADGING}"
+            if ! echo "${BADGING}" | grep -q "name='com.heaven.hyperesports'"; then
+              echo "::error::APK package ID does not match com.heaven.hyperesports"
+              exit 1
+            fi
+          fi
+
+          STAGING_DIR="${RUNNER_TEMP}/release-artifact"
+          mkdir -p "${STAGING_DIR}"
+          cp "${APK_PATH}" "${STAGING_DIR}/app-release.apk"
+
+          (
+            cd "${STAGING_DIR}"
+            sha256sum app-release.apk > app-release.apk.sha256
+          )
+
+          APK_SHA256="$(awk '{print $1}' "${STAGING_DIR}/app-release.apk.sha256")"
+          APK_SIZE="$(wc -c < "${STAGING_DIR}/app-release.apk" | tr -d ' ')"
+
+          {
+            echo "### Hyper eSports — Signed Release APK Verification"
+            echo ""
+            echo "- **APK Path:** \`${APK_PATH}\`"
+            echo "- **Size (bytes):** \`${APK_SIZE}\`"
+            echo "- **APK SHA-256:** \`${APK_SHA256}\`"
+            echo "- **Signing Cert SHA-256:** \`${CERT_SHA256}\`"
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+          echo "staging_dir=${STAGING_DIR}" >> "${GITHUB_OUTPUT}"
+          echo "Verified Release APK size=${APK_SIZE} bytes"
+          echo "APK SHA-256: ${APK_SHA256}"
+          echo "Signing Certificate SHA-256: ${CERT_SHA256}"
+
+      - name: Upload temporary Release APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Hyper-eSports-Release-APK
+          path: |
+            ${{ steps.verify.outputs.staging_dir }}/app-release.apk
+            ${{ steps.verify.outputs.staging_dir }}/app-release.apk.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Clean up temporary signing files
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          SIGNING_DIR="${RUNNER_TEMP}/hyper-signing"
+          if [[ -d "${SIGNING_DIR}" ]]; then
+            find "${SIGNING_DIR}" -type f -exec sh -c 'command -v shred >/dev/null 2>&1 && shred -u "$1" || rm -f "$1"' _ {} \;
+            rm -rf "${SIGNING_DIR}"
+          fi
+          echo "Temporary signing files cleaned up."
