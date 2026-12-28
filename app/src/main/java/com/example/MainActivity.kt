@@ -72,7 +72,8 @@ class MainActivity : ComponentActivity() {
         if (intent == null) return
         when (intent.action) {
             Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> {
-                viewModel.handleIncomingShareIntent(intent)
+                val shareReferrer = runCatching { referrer }.getOrNull()
+                viewModel.handleIncomingShareIntent(intent, shareReferrer)
                 // Clear action so Activity recreation does not replay the shared receipt
                 intent.action = Intent.ACTION_MAIN
                 intent.removeExtra(Intent.EXTRA_STREAM)

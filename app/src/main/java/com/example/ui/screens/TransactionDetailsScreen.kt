@@ -241,9 +241,24 @@ fun TransactionDetailsScreen(
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Text(
-                                            text = "Your evidence is queued for manual admin review. Estimated SLA: ${order.slaLabel ?: "24–48 hours"}. Duplicate submissions are blocked.",
+                                            text = "Your evidence is queued for manual verification. Estimated SLA: ${order.slaLabel ?: "24–48 hours"}. Duplicate submissions are blocked.",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = HyperTheme.colors.supportingText,
+                                            modifier = Modifier.padding(12.dp)
+                                        )
+                                    }
+                                }
+                                if (order.walletRestricted) {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = "Some wallet actions are temporarily paused during verification review. Contact Support Assistant for help.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
                                             modifier = Modifier.padding(12.dp)
                                         )
                                     }
@@ -332,6 +347,15 @@ fun TransactionDetailsScreen(
                                 if (!order.creditedTransactionId.isNullOrBlank()) {
                                     HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.elevatedSurface)
                                     DetailKvRow("Ledger Tx", order.creditedTransactionId.take(12).uppercase())
+                                }
+                                order.reconciliationStatus?.let { recon ->
+                                    HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.elevatedSurface)
+                                    DetailKvRow("Reconciliation", recon.userLabel)
+                                }
+                                order.latestTimestampStatus?.let { ts ->
+                                    val tsState = com.example.data.payment.hspvrs.TimestampVerificationState.fromWire(ts)
+                                    HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.elevatedSurface)
+                                    DetailKvRow("Time Check", tsState.userLabel)
                                 }
                             }
                         }

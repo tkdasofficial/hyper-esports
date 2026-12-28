@@ -72,7 +72,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.data.payment.hspvrs.UsageAccessHelper
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -126,11 +131,25 @@ fun WalletScreen(
     onSelectTransactionFilter: (TransactionType?) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
     var showAddSheet by remember { mutableStateOf(false) }
     var showWithdrawSheet by remember { mutableStateOf(false) }
+    var showUsageAccessDialog by remember { mutableStateOf(false) }
+    var usageAccessGranted by remember { mutableStateOf(UsageAccessHelper.isUsageAccessGranted(context)) }
     var pendingWithdrawal by remember { mutableStateOf<Pair<Int, String>?>(null) }
     var feedbackMessage by remember { mutableStateOf<String?>(null) }
+
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                usageAccessGranted = UsageAccessHelper.isUsageAccessGranted(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val filteredTransactions = remember(state.transactions, state.selectedTransactionFilter) {
         if (state.selectedTransactionFilter == null) state.transactions
@@ -203,7 +222,15 @@ fun WalletScreen(
                                             text = "Add Funds",
                                             leadingIcon = Icons.Filled.Add,
                                             height = 42.dp,
-                                            onClick = { showAddSheet = true },
+                                            enabled = !state.walletRestriction.isRestricted,
+                                            onClick = {
+                                                usageAccessGranted = UsageAccessHelper.isUsageAccessGranted(context)
+                                                if (usageAccessGranted) {
+                                                    showAddSheet = true
+                                                } else {
+                                                    showUsageAccessDialog = true
+                                                }
+                                            },
                                             modifier = Modifier.weight(1f),
                                             testTag = "wallet_add_money_button"
                                         )
@@ -211,7 +238,7 @@ fun WalletScreen(
                                             text = if (state.isWithdrawalBusy) "Submitting..." else "Withdraw",
                                             leadingIcon = Icons.Filled.ArrowUpward,
                                             height = 42.dp,
-                                            enabled = !state.isWithdrawalBusy,
+                                            enabled = !state.isWithdrawalBusy && !state.walletRestriction.isRestricted,
                                             onClick = { showWithdrawSheet = true },
                                             modifier = Modifier.weight(1f),
                                             testTag = "wallet_withdraw_button"
@@ -244,6 +271,65 @@ fun WalletScreen(
                                         accentWhite = true,
                                         modifier = Modifier.weight(1f)
                                     )
+                                }
+                            }
+                        }
+                    }
+
+                    if (state.walletRestriction.isRestricted || state.walletRestriction.recoveryPendingCount > 0) {
+                        item(key = "wallet_restriction_notice") {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (state.walletRestriction.isRestricted) {
+                                    MaterialTheme.colorScheme.error.copy(alpha = 0.12f)
+                                } else {
+                                    HyperTheme.colors.cardSurface
+                                },
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (state.walletRestriction.isRestricted) {
+                                        MaterialTheme.colorScheme.error.copy(alpha = 0.45f)
+                                    } else {
+                                        HyperTheme.colors.subtleDivider
+                                    }
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp)
+                                    .testTag("wallet_restriction_notice_card")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalAlignment = Alignment.Top,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.ErrorOutline,
+                                        contentDescription = null,
+                                        tint = if (state.walletRestriction.isRestricted) {
+                                            MaterialTheme.colorScheme.error
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = if (state.walletRestriction.isRestricted) {
+                                                "Wallet Temporarily Restricted"
+                                            } else {
+                                                "Payment Review in Progress"
+                                            },
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = state.walletRestriction.restrictionReason
+                                                ?: "A past payment is currently under review. Contact Support Assistant if you have questions.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = HyperTheme.colors.supportingText
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -399,6 +485,23 @@ fun WalletScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(horizontal = 16.dp, vertical = 12.dp)
+        )
+    }
+
+    if (showUsageAccessDialog) {
+        HyperConfirmDialog(
+            title = "Payment Verification Check",
+            message = "Allow optional Usage Access in Settings to help confirm which UPI app shares your payment receipt. Hyper eSports never reads screen contents or tracks unrelated apps. Without this permission, receipts take longer to review manually.",
+            confirmText = "Open Settings",
+            dismissText = "Continue",
+            onConfirm = {
+                showUsageAccessDialog = false
+                UsageAccessHelper.openUsageAccessSettings(context)
+            },
+            onDismiss = {
+                showUsageAccessDialog = false
+                showAddSheet = true
+            }
         )
     }
 

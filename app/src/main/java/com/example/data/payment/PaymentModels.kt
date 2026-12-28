@@ -1,6 +1,9 @@
 package com.example.data.payment
 
 import androidx.compose.runtime.Immutable
+import com.example.data.payment.hspvrs.HspvrsPipelineResult
+import com.example.data.payment.hspvrs.PaymentSourceResult
+import com.example.data.payment.hspvrs.ReconciliationStatus
 
 enum class PaymentOrderStatus(
     val wireValue: String,
@@ -60,7 +63,9 @@ data class PaymentEntryConfig(
     val presetAmounts: List<Int> = listOf(20, 50, 100, 200, 500, 1000),
     val orderTimeoutSeconds: Int = 120,
     val allowedMethods: List<String> = listOf("bhim", "gpay", "phonepe", "paytm", "more"),
-    val currency: String = "INR"
+    val currency: String = "INR",
+    val autoVerificationEnabled: Boolean = false,
+    val allowedSettlementGraceSeconds: Int = 300
 )
 
 @Immutable
@@ -113,9 +118,19 @@ data class PaymentOrder(
     val evidenceCount: Int = 0,
     val createdAtLabel: String = "",
     val updatedAtLabel: String = "",
+    val createdAtIso: String? = null,
+    val reconciliationStatus: ReconciliationStatus? = null,
+    val walletRestricted: Boolean = false,
+    val latestSourceStatus: String? = null,
+    val latestTimestampStatus: String? = null,
+    val lastUpiPackage: String? = null,
     val attempts: List<PaymentAttempt> = emptyList(),
     val evidence: List<PaymentEvidenceRecord> = emptyList()
 ) {
+    /** Best-known UPI package used for this order (never requires paying again after restart). */
+    val effectiveLastUpiPackage: String?
+        get() = lastUpiPackage?.takeIf { it.isNotBlank() }
+            ?: attempts.firstOrNull { !it.selectedUpiPackage.isNullOrBlank() }?.selectedUpiPackage
     val amountInr: Int get() = amount.toInt()
 
     fun remainingSeconds(nowLocalMs: Long = System.currentTimeMillis()): Int {
@@ -142,9 +157,46 @@ data class IncomingShareDraft(
     val items: List<IncomingEvidenceItem> = emptyList(),
     val textPayload: String? = null,
     val extractedUtrHint: String? = null,
+    val extractedAmountHint: Double? = null,
+    val extractedStatusHint: String? = null,
+    val sourceResult: PaymentSourceResult? = null,
+    val preliminaryAnalysis: HspvrsPipelineResult? = null,
     val receivedAtMs: Long = System.currentTimeMillis(),
     val rejectedReason: String? = null
 ) {
     val primaryFile: IncomingEvidenceItem? get() = items.firstOrNull()
     val hasValidContent: Boolean get() = items.isNotEmpty() || !textPayload.isNullOrBlank()
+}
+
+enum class HspvrsDecisionCode(val wireValue: String) {
+    REJECTED("REJECTED"),
+    MANUAL_REVIEW_PENDING("MANUAL_REVIEW_PENDING"),
+    EXPIRED_RESTART_REQUIRED("EXPIRED_RESTART_REQUIRED"),
+    SUCCESSFUL("SUCCESSFUL");
+
+    companion object {
+        fun fromWire(value: String?): HspvrsDecisionCode =
+            entries.firstOrNull { it.wireValue.equals(value?.trim(), ignoreCase = true) }
+                ?: MANUAL_REVIEW_PENDING
+    }
+}
+
+@Immutable
+data class HspvrsFinalDecision(
+    val decision: HspvrsDecisionCode,
+    val orderStatus: PaymentOrderStatus,
+    val message: String,
+    val analysisId: String? = null,
+    val walletTransactionId: String? = null,
+    val idempotentReplay: Boolean = false
+)
+
+@Immutable
+sealed class EvidenceProcessingState {
+    data object Idle : EvidenceProcessingState()
+    data class Processing(
+        val stageLabel: String,
+        val orderCode: String? = null,
+        val attemptCode: String? = null
+    ) : EvidenceProcessingState()
 }

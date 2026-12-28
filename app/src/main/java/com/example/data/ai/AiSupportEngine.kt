@@ -373,6 +373,30 @@ class LocalTemplateSupportEngine : AiSupportEngine {
                 }
             ),
             KeywordRule(
+                id = "hspvrs_verification",
+                topic = "Payment Verification",
+                phrases = listOf(
+                    "source not verified", "unrecognized app", "share receipt", "timestamp mismatch",
+                    "time mismatch", "duplicate utr", "reconciliation pending", "account restricted",
+                    "wallet restricted", "wallet frozen", "manual review", "receipt rejected",
+                    "gallery upload", "assisted upload", "payment reversed"
+                ),
+                primaryKeywords = listOf(
+                    "utr", "rrn", "receipt", "screenshot", "reconciliation", "reconciled",
+                    "evidence", "timestamp", "duplicate", "restricted", "frozen", "reversed"
+                ),
+                secondaryKeywords = listOf("verify", "verification", "pending", "expired", "source", "gpay", "phonepe", "paytm", "bhim"),
+                suggestions = listOf("Wallet & Winnings", "Deposits", "Human Support"),
+                buildResponse = { _ ->
+                    "Every payment deposit is verified by our backend before your wallet balance updates — Friday cannot approve, credit, reverse, or lift account restrictions automatically.\n\n" +
+                        "• Pending / Reconciliation Pending: Waiting for final confirmation against the payment record (typically 24 hrs).\n" +
+                        "• Unrecognized or Unverified Source: Always share receipts directly from your official UPI app (BHIM, Google Pay, PhonePe, Paytm).\n" +
+                        "• Time / Reference Mismatch or Duplicate UTR: Submit the exact 12-digit UTR for manual review; duplicate references cannot be reused across orders.\n" +
+                        "• Expired Order with Completed Payment: You may upload a receipt image via Support Assistant as manually supplied evidence (est. 24–48 hrs).\n" +
+                        "• Temporarily Restricted / Reversed: Contact Human Support with your Order ID if you need a review."
+                }
+            ),
+            KeywordRule(
                 id = "slots_joining",
                 topic = "Slots & Joining",
                 phrases = listOf("someone joined", "already joined", "ghost slot", "how to join", "not joined", "slot count", "slot bug"),

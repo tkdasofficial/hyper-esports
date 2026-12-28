@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -71,6 +72,7 @@ fun PaymentEvidenceReceiverSheet(
     eligibleOrders: List<PaymentOrder>,
     preselectedOrderId: String?,
     onDismiss: () -> Unit,
+    onOpenFridaySupport: (String?) -> Unit = {},
     onSubmit: suspend (
         order: PaymentOrder,
         utr: String?,
@@ -90,6 +92,8 @@ fun PaymentEvidenceReceiverSheet(
     var noteInput by remember { mutableStateOf("") }
     var isSubmitting by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(draft.rejectedReason) }
+
+    BackHandler(enabled = isSubmitting) { /* Prevent closing during active submission */ }
 
     ModalBottomSheet(
         onDismissRequest = { if (!isSubmitting) onDismiss() },
@@ -119,10 +123,66 @@ fun PaymentEvidenceReceiverSheet(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Manual verification only · Est. 24 hrs",
+                        text = "Balance updates only after backend verification completes",
                         style = MaterialTheme.typography.labelSmall,
                         color = HyperTheme.colors.mutedText
                     )
+                }
+            }
+
+            // User-safe source verification status card
+            draft.sourceResult?.let { source ->
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = HyperTheme.colors.deepSurface,
+                    border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
+                    modifier = Modifier.fillMaxWidth().testTag("share_source_status_card")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = source.matchedAppName?.let { "${source.state.userLabel} · $it" }
+                                ?: source.state.userLabel,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = source.reason,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = HyperTheme.colors.supportingText
+                        )
+                        if (draft.extractedAmountHint != null || !draft.extractedStatusHint.isNullOrBlank()) {
+                            val parts = buildList {
+                                draft.extractedAmountHint?.let {
+                                    add("Detected: ₹${String.format(Locale.US, "%.2f", it)}")
+                                }
+                                draft.extractedStatusHint?.takeIf { it.isNotBlank() }?.let {
+                                    add("Status: $it")
+                                }
+                            }
+                            if (parts.isNotEmpty()) {
+                                Text(
+                                    text = parts.joinToString(" · "),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                    color = HyperTheme.colors.mutedText
+                                )
+                            }
+                        }
+                        if (!source.state.isEligibleForStandardSubmit) {
+                            HyperSecondaryButton(
+                                text = "Need help? Open Support Assistant",
+                                onClick = {
+                                    val targetId = selectedOrderId ?: preselectedOrderId
+                                    onDismiss()
+                                    onOpenFridaySupport(targetId)
+                                },
+                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                testTag = "share_open_friday_support_button"
+                            )
+                        }
+                    }
                 }
             }
 

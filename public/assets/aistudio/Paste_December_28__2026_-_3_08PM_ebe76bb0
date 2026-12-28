@@ -1,0 +1,1324 @@
+HYPER ESPORTS — ANDROID APPLICATION MASTER IMPLEMENTATION PROMPT
+
+H-SPVRS | Payment Verification | Fraud Detection | Reconciliation | Wallet Security | Backend Integration
+
+PROJECT SCOPE
+
+You are working on the existing Hyper eSports Android application, developed under the HEAVEN brand.
+
+Your task is to audit, upgrade, integrate and complete the Android application's internal payment security ecosystem and its connection with the existing Supabase backend.
+
+This is an ANDROID APPLICATION IMPLEMENTATION TASK ONLY.
+
+STRICT SCOPE RESTRICTION:
+
+Do not implement, redesign, modify or create:
+
+- Management Console.
+- React Admin Dashboard.
+- Admin UI or Admin Screens.
+- Employee Management.
+- Admin-side transaction review interfaces.
+- Admin-side configuration pages.
+- Any unrelated web application interface.
+
+The Supabase backend may be inspected and modified where necessary to support the Android application, its security engines, wallet operations, transaction processing and reliable data synchronization.
+
+Do not duplicate existing backend infrastructure.
+
+The objective is to make the existing Android application, its internal engines and its backend integration work together reliably.
+
+---
+
+PHASE 1 — EXISTING ANDROID APPLICATION AUDIT
+
+Before implementation, inspect the complete existing Android project.
+
+Audit:
+
+1. Existing application architecture.
+2. Wallet screens and ViewModels.
+3. Add Money flow.
+4. Withdrawal flow.
+5. Existing H-SPVRS implementation.
+6. Payment Order creation and lifecycle.
+7. UPI QR generation and payment intents.
+8. Android Share Receiver.
+9. Usage Access permission handling.
+10. Receipt OCR and image-processing engine.
+11. Existing transaction verification logic.
+12. Room database entities and repositories.
+13. Supabase authentication and backend integration.
+14. Existing Supabase RPC functions and API calls.
+15. Transaction history and wallet synchronization.
+16. Friday Support Assistant integration.
+17. Error handling, retry handling and offline behavior.
+18. Existing automated tests.
+
+Identify:
+
+- Working components.
+- Incomplete components.
+- Missing components.
+- Duplicate implementations.
+- Security vulnerabilities.
+- Backend synchronization problems.
+- Incorrect transaction state transitions.
+- Potential wallet balance inconsistencies.
+
+Reuse existing working components wherever possible.
+
+Do not rebuild an existing working engine without a technical reason.
+
+Do not remove existing financial records or user data.
+
+Create a safe implementation and database migration plan before making structural changes.
+
+---
+
+PHASE 2 — H-SPVRS CORE ARCHITECTURE
+
+Implement or upgrade:
+
+H-SPVRS — Hyper Secure Payment Verification & Recovery System
+
+This must operate as the central payment security and evidence-verification engine of the Android application.
+
+Its responsibilities:
+
+- Payment source classification.
+- Receipt ingestion.
+- OCR extraction.
+- Receipt validation.
+- Transaction matching.
+- Timestamp verification.
+- Duplicate detection.
+- Fraud-risk analysis.
+- Backend payment confirmation.
+- Wallet transaction coordination.
+- Evidence preservation.
+- Transaction status synchronization.
+- Recovery-state handling.
+
+Use modular internal components with clearly separated responsibilities.
+
+Suggested internal modules:
+
+- PaymentSourceDetector
+- PaymentEvidenceReceiver
+- ReceiptOCRProcessor
+- ReceiptFieldExtractor
+- ReceiptIntegrityAnalyzer
+- PaymentOrderMatcher
+- TimestampVerificationEngine
+- DuplicateTransactionDetector
+- FraudRiskAnalyzer
+- PaymentVerificationCoordinator
+- BackendPaymentConfirmationService
+- WalletTransactionCoordinator
+- PaymentReconciliationSync
+- FraudRecoveryCoordinator
+
+These are logical responsibilities, not instructions to create unnecessary classes or duplicate existing modules. Follow the existing architecture and naming conventions.
+
+---
+
+PHASE 3 — PAYMENT SOURCE DETECTION
+
+3.1 Authorized Payment Applications
+
+Support an extensible registry of authorized payment applications.
+
+Initial supported applications:
+
+- Google Pay
+- PhonePe
+- BHIM
+- Paytm
+- Airtel Payments
+- JioPay
+- Other explicitly authorized UPI applications.
+
+The authoritative application registry must come from the backend.
+
+The Android application should securely synchronize and cache the registry.
+
+Relevant application identity fields:
+
+- Application name.
+- Package name.
+- Signing certificate SHA-256 fingerprint.
+- Application version.
+- Authorization status.
+- Registry version.
+- Last synchronization timestamp.
+
+Never trust an application display name alone.
+
+Verify package identity and signing certificate where supported by Android.
+
+Use targeted package visibility rather than broad package visibility.
+
+3.2 Usage Access Permission
+
+Use Android "PACKAGE_USAGE_STATS" to identify relevant foreground application activity and application transitions.
+
+Requirements:
+
+- Explain the permission clearly to the user.
+- Provide a direct Settings navigation action.
+- Detect whether permission is granted.
+- Recheck permission when the application resumes.
+- Recheck before protected wallet operations.
+- Handle permission revocation gracefully.
+
+As established for Hyper eSports, Usage Access is required for protected Wallet financial operations, including Add Money and Withdrawal.
+
+However, the following must remain accessible without Usage Access:
+
+- Home.
+- Tournament browsing.
+- Match details.
+- Leaderboard.
+- Public content.
+- Other non-financial functionality.
+
+Notification permission is optional.
+
+Never use Accessibility Services, Notification Listener, Overlay or All Files Access as an alternative to Usage Access.
+
+3.3 Source Verification States
+
+Implement:
+
+- "SOURCE_VERIFIED"
+- "SOURCE_UNVERIFIED"
+- "SOURCE_UNAUTHORIZED"
+- "SOURCE_UNKNOWN"
+- "SOURCE_NOT_DETECTABLE"
+- "SOURCE_VERIFICATION_FAILED"
+
+Important security limitation:
+
+Usage Access and Share Intent metadata are supporting signals only.
+
+They cannot cryptographically prove that a receipt image was originally generated by the identified payment application.
+
+An authorized payment application may also share an imported or modified image.
+
+Therefore, source verification must never independently authorize wallet credit.
+
+---
+
+PHASE 4 — ANDROID PAYMENT SHARE RECEIVER
+
+Implement a secure Android Share Receiver using:
+
+- "ACTION_SEND"
+- "ACTION_SEND_MULTIPLE"
+
+Support:
+
+- Images.
+- PDFs.
+- Supported text-based transaction details.
+
+Requirements:
+
+1. Accept eligible evidence shared from authorized payment applications.
+2. Identify the likely originating application using available Android signals.
+3. Validate MIME type and content.
+4. Preserve the original evidence.
+5. Copy temporary URI content into private application storage promptly.
+6. Calculate SHA-256 for the original evidence.
+7. Restore the correct authenticated user and payment-order context.
+8. Prevent accidental submission against the wrong payment order.
+9. Handle multiple shared files safely.
+10. Handle interrupted uploads and application process termination.
+
+Do not add a normal Gallery or File Manager upload button to the standard Share Receiver flow.
+
+If the source is unknown, unauthorized or unverifiable:
+
+- Do not automatically accept it as verified evidence.
+- Explain why normal submission is unavailable.
+- Offer assisted evidence submission through Friday Support.
+
+Android may not always be able to reopen the exact originating application. In that case, use a safe Hyper eSports fallback.
+
+---
+
+PHASE 5 — RECEIPT OCR AND FIELD EXTRACTION
+
+Implement a structured receipt extraction engine.
+
+Extract all available fields without fabricating missing information.
+
+5.1 Application Information
+
+- Payment application name.
+- Package name.
+- Application version.
+- Signing certificate fingerprint, where available.
+- Source classification.
+- Source verification status.
+- Source detection timestamp.
+
+5.2 Transaction Information
+
+- Transaction status.
+- Payment direction.
+- Amount.
+- Currency.
+- Transaction ID.
+- UPI Transaction ID.
+- UPI Reference Number.
+- UTR.
+- RRN.
+- Bank reference number.
+- Transaction date.
+- Transaction time.
+- Full transaction timestamp.
+- Payment method.
+- Bank/provider name.
+
+5.3 Payer Information
+
+- Payer name.
+- Payer UPI ID.
+- Payer bank.
+- Masked account number.
+- Other available payer reference information.
+
+5.4 Beneficiary Information
+
+- Beneficiary name.
+- Beneficiary UPI ID.
+- Beneficiary bank.
+- Masked account number.
+- Other available beneficiary reference information.
+
+5.5 Order Information
+
+- Hyper eSports Order ID.
+- Payment Attempt ID.
+- Expected amount.
+- Extracted transaction amount.
+- Configured receiver display name.
+- Verified beneficiary name.
+- Configured receiver UPI ID.
+- Extracted beneficiary UPI ID.
+- Order creation timestamp.
+- Order expiration timestamp.
+- Evidence submission timestamp.
+- Transaction timestamp.
+- Relevant time differences.
+
+5.6 Receipt Content
+
+- Receipt heading.
+- Success/Pending/Failed status text.
+- Payment description.
+- Transaction details.
+- Provider-specific receipt layout.
+- Full OCR text.
+- OCR language.
+- OCR confidence.
+- Receipt structure consistency.
+
+Missing fields must remain explicitly marked:
+
+- "MISSING"
+- "NOT_SUPPORTED"
+- "UNREADABLE"
+
+Never guess missing values.
+
+Different UPI applications have different receipt formats. Implement application-specific layout recognition where useful, with a generic fallback parser.
+
+---
+
+PHASE 6 — RECEIPT IMAGE INTEGRITY ANALYSIS
+
+Analyze original submitted evidence.
+
+Extract:
+
+- Original filename.
+- MIME type.
+- File size.
+- Image dimensions.
+- Resolution.
+- SHA-256 hash.
+- EXIF metadata, where available.
+- Compression indicators.
+- Image structure.
+- Duplicate image indicators.
+- Potential editing indicators.
+- Potential manipulation indicators.
+- OCR consistency.
+- Receipt layout consistency.
+
+Implement image integrity classifications:
+
+- "INTEGRITY_NORMAL"
+- "POTENTIAL_MODIFICATION"
+- "STRUCTURE_INCONSISTENT"
+- "DUPLICATE_EVIDENCE"
+- "INTEGRITY_UNCERTAIN"
+
+Important:
+
+Image metadata and editing detection are not reliable proof of authenticity.
+
+Metadata may be removed by messaging applications or Android sharing workflows.
+
+A clean image-integrity result does not prove that a receipt is genuine.
+
+Do not reject a genuine receipt solely because EXIF metadata is missing.
+
+Use image-integrity signals as part of the overall risk assessment.
+
+---
+
+PHASE 7 — RECEIPT AND PAYMENT ORDER MATCHING
+
+Match extracted evidence against the authoritative backend Payment Order.
+
+Verification priority:
+
+1. Payment direction.
+2. Beneficiary UPI ID.
+3. Beneficiary name.
+4. Exact amount.
+5. Transaction reference / UTR / Transaction ID.
+6. Transaction status.
+7. Transaction timestamp.
+8. Order ID and Payment Attempt ID association.
+9. Duplicate transaction detection.
+10. Evidence integrity and source signals.
+
+Beneficiary Verification
+
+The configured receiver display name and actual verified beneficiary name must be treated as separate fields.
+
+Prefer exact beneficiary UPI ID matching.
+
+A masked UPI suffix is weaker evidence and must not be treated as an exact match.
+
+Amount Verification
+
+The extracted amount must match the authoritative backend order amount.
+
+Do not allow client-side amount modifications to override backend values.
+
+Transaction Reference Verification
+
+Check transaction references against:
+
+- Current Payment Order.
+- Previous Payment Attempts.
+- Previously submitted evidence.
+- Existing successful transactions.
+- Other users' previously processed transactions, through secure backend verification.
+
+A UTR or transaction reference must not be credited twice.
+
+Status Verification
+
+Recognize:
+
+- SUCCESS
+- PENDING
+- FAILED
+- REVERSED
+- CANCELLED
+- UNKNOWN
+
+Receipt text saying SUCCESS is not equivalent to bank/provider confirmation.
+
+---
+
+PHASE 8 — TIMESTAMP VERIFICATION ENGINE
+
+Timestamp matching is a mandatory independent verification layer.
+
+Verify three primary timestamps:
+
+1. "PAYMENT_ORDER_CREATED_AT"
+2. "PAYMENT_TRANSACTION_AT"
+3. "EVIDENCE_SUBMITTED_AT"
+
+Also verify:
+
+- Payment order expiry.
+- Backend confirmation timestamp.
+- Provider/bank transaction timestamp, when available.
+
+8.1 Required Checks
+
+Order Creation vs Transaction Time
+
+Determine whether the transaction is associated with the correct payment order and expected time window.
+
+Transaction Time vs Order Expiry
+
+Determine whether the transaction occurred before, during or after the configured payment window.
+
+Transaction Time vs Evidence Submission
+
+Identify impossible or suspicious time relationships.
+
+Server Time vs Receipt Time
+
+Identify future timestamps, unusual clock differences and inconsistent dates.
+
+Duplicate Timestamp and Reference Checks
+
+Detect reused transaction references and suspicious duplicate submissions.
+
+8.2 Time Handling Rules
+
+- Backend/server timestamps are authoritative.
+- Device local time must never determine financial success.
+- Normalize timestamps to UTC for internal comparisons.
+- Display timestamps in the user's appropriate local timezone.
+- Handle timezone offsets correctly.
+- Handle daylight-saving differences where relevant.
+- Never silently modify extracted receipt timestamps.
+- Preserve original timestamp text alongside normalized values.
+- Record the source of each timestamp.
+
+The existing Add Money Payment Order has a two-minute expiry.
+
+Preserve this behavior unless the existing backend configuration explicitly defines otherwise.
+
+Important:
+
+A payment initiated before expiry may receive provider confirmation after expiry.
+
+Do not automatically reject such a transaction solely because confirmation arrived later.
+
+Distinguish:
+
+- Payment initiation time.
+- Provider transaction time.
+- Settlement/confirmation time.
+- Evidence submission time.
+
+Where authoritative provider timestamps are available, use them.
+
+8.3 Timestamp Verification States
+
+Implement:
+
+- "MATCHED"
+- "WITHIN_ALLOWED_WINDOW"
+- "OUTSIDE_ALLOWED_WINDOW"
+- "TIMESTAMP_MISSING"
+- "TIMESTAMP_INCONSISTENT"
+- "FUTURE_TIMESTAMP"
+- "MANUAL_REVIEW"
+
+Every timestamp decision must include its reason and supporting values.
+
+---
+
+PHASE 9 — FRAUD RISK ANALYSIS
+
+Create a centralized fraud-risk assessment engine.
+
+Analyze:
+
+- Unauthorized source.
+- Unknown source.
+- Unverified source.
+- Beneficiary mismatch.
+- UPI ID mismatch.
+- Amount mismatch.
+- Payer/beneficiary inconsistencies.
+- Invalid transaction reference.
+- Duplicate UTR.
+- Reused receipt.
+- Duplicate evidence hash.
+- Transaction timestamp mismatch.
+- Order expiry mismatch.
+- Suspicious future timestamp.
+- Receipt OCR inconsistencies.
+- Potential image manipulation.
+- Unusual transaction patterns.
+- Repeated failed evidence submissions.
+- Previously flagged transaction references.
+
+Provide structured outputs:
+
+- Overall risk classification.
+- Risk score.
+- Individual risk indicators.
+- Verification confidence.
+- Rejection reason, if applicable.
+- Manual review reason, if applicable.
+
+Do not present a numerical fraud-prevention percentage as an established fact without measured testing data.
+
+Do not equate high confidence with proof of settlement.
+
+---
+
+PHASE 10 — VERIFICATION STATUS ENGINE
+
+Maintain separate states for source verification, receipt verification and actual payment confirmation.
+
+10.1 Source States
+
+- "SOURCE_VERIFIED"
+- "SOURCE_UNVERIFIED"
+- "SOURCE_UNAUTHORIZED"
+- "SOURCE_UNKNOWN"
+
+10.2 Receipt States
+
+- "RECEIPT_VERIFIED"
+- "RECEIPT_INCOMPLETE"
+- "RECEIPT_MISMATCH"
+- "RECEIPT_SUSPICIOUS"
+- "RECEIPT_REJECTED"
+
+10.3 Risk States
+
+- "HIGH_CONFIDENCE"
+- "LOW_CONFIDENCE"
+- "MANUAL_REVIEW"
+- "HIGH_RISK"
+
+"HIGH_CONFIDENCE" means receipt details are internally consistent. It does not prove that money reached the beneficiary account.
+
+10.4 Payment States
+
+- "PAYMENT_PENDING"
+- "PAYMENT_CONFIRMED"
+- "PAYMENT_FAILED"
+- "PAYMENT_REVERSED"
+- "PAYMENT_UNCONFIRMED"
+
+10.5 Wallet States
+
+- "WALLET_CREDIT_PENDING"
+- "WALLET_CREDITED"
+- "WALLET_CREDIT_FAILED"
+- "WALLET_CREDIT_REVERSED"
+
+10.6 Final Processing States
+
+- "PROCESSING"
+- "UNDER_VERIFICATION"
+- "MANUAL_REVIEW"
+- "REJECTED"
+- "DUPLICATE"
+- "EXPIRED"
+- "CANCELLED"
+- "SUCCESSFUL"
+
+Every state transition must be validated by the backend.
+
+The Android application must never independently declare a transaction financially successful.
+
+---
+
+PHASE 11 — INDEPENDENT PAYMENT CONFIRMATION
+
+This is the most important financial-security requirement.
+
+A receipt may be genuine but still represent:
+
+- Pending payment.
+- Failed payment.
+- Reversed payment.
+- Unsettled payment.
+- Payment sent to the wrong beneficiary.
+
+Therefore:
+
+A matching screenshot is not proof of settlement.
+
+The backend must support authoritative payment confirmation using a trusted bank/provider integration or an independently verified reconciliation process.
+
+Where a payment provider API, webhook or bank reconciliation service exists:
+
+- Validate its authenticity.
+- Verify transaction reference.
+- Verify beneficiary.
+- Verify amount.
+- Verify final transaction status.
+- Verify provider timestamps.
+- Protect against duplicate webhook processing.
+- Store confirmation evidence securely.
+
+Where no authoritative provider integration exists:
+
+- Keep the transaction pending or under review.
+- Do not automatically credit the wallet merely because OCR and receipt checks pass.
+- Allow the established manual verification process to confirm the transaction.
+
+Never invent a provider API or simulate successful bank confirmation in production.
+
+The application must clearly distinguish:
+
+1. "SOURCE_VERIFIED"
+2. "RECEIPT_VERIFIED"
+3. "HIGH_CONFIDENCE"
+4. "PAYMENT_CONFIRMED"
+5. "WALLET_CREDITED"
+6. "RECONCILED"
+
+These are different conditions.
+
+---
+
+PHASE 12 — WALLET AND PAYMENT ORDER INTEGRATION
+
+Preserve the existing Wallet design and functionality.
+
+12.1 Add Money
+
+Requirements:
+
+- Use the backend as the authoritative source for payment amount.
+- Create Payment Orders securely.
+- Generate unique Order IDs.
+- Generate unique Payment Attempt IDs.
+- Preserve the existing two-minute expiry.
+- Display the configured receiver name.
+- Display the trusted UPI ID.
+- Use the existing secure QR-generation mechanism.
+- Ensure the QR payload matches the actual receiver and expected amount.
+- Validate decoded QR contents where possible.
+- Never use a decorative or manually uploaded QR as a trusted payment QR.
+
+12.2 UPI Application Actions
+
+Preserve the established UPI application order:
+
+1. BHIM
+2. Google Pay
+3. PhonePe
+4. Paytm
+5. More
+
+Use official application icons.
+
+More should dynamically identify installed compatible UPI applications.
+
+Payment intents and QR must use the same backend-authorized receiver and amount.
+
+12.3 Expired Orders
+
+Preserve transaction history.
+
+Provide two separate actions:
+
+Restart Payment
+
+- Reuse the existing Order ID.
+- Generate a new Payment Attempt ID.
+- Generate a fresh two-minute timer using backend timestamps.
+- Preserve previous attempt history.
+
+Submit Payment Evidence
+
+- Open the compatible UPI application selection flow first.
+- Allow the user to share the receipt back to Hyper eSports.
+- Identify eligible expired orders.
+- Let the user select the correct order.
+- Show evidence preview.
+- Provide Submit and Cancel actions.
+
+Never silently associate evidence with a different order.
+
+12.4 Evidence Submission
+
+- Upload evidence to private backend storage.
+- Associate evidence with authenticated user, Order ID and Payment Attempt ID.
+- Use secure signed upload/download mechanisms where applicable.
+- Validate MIME type and actual file content.
+- Enforce file-size limits.
+- Record SHA-256 hash.
+- Use idempotent submission.
+- Preserve original evidence.
+
+No wallet credit should occur solely from evidence upload.
+
+---
+
+PHASE 13 — POST-PAYMENT RECONCILIATION
+
+Implement Android-side reconciliation synchronization and the required backend integration.
+
+The objective is to ensure that every Add Money transaction can eventually be matched against actual financial records.
+
+Track:
+
+- Hyper eSports Order ID.
+- Payment Attempt ID.
+- UTR.
+- Provider transaction ID.
+- Expected amount.
+- Confirmed amount.
+- Beneficiary account/UPI reference.
+- Provider transaction timestamp.
+- Backend confirmation timestamp.
+- Wallet credit transaction ID.
+- Wallet credit timestamp.
+- Reconciliation status.
+
+Required statuses:
+
+- "RECONCILIATION_PENDING"
+- "RECONCILIATION_MATCHED"
+- "RECONCILIATION_MISMATCH"
+- "RECONCILIATION_UNCONFIRMED"
+- "RECONCILIATION_REVERSED"
+- "RECONCILIATION_MANUAL_REVIEW"
+
+Critical Wallet Rules
+
+1. Never credit the same payment twice.
+2. Never credit without authoritative confirmation.
+3. Never trust Android local state as financial authority.
+4. Never trust a client-generated success response.
+5. Never allow a user to modify transaction status.
+6. Preserve immutable transaction history.
+7. Use server-side atomic wallet operations.
+8. Use idempotency keys for all financial mutations.
+9. Maintain a complete financial audit trail.
+10. Reconcile wallet balance against the backend ledger.
+
+The Android application must display authoritative transaction states fetched from the backend.
+
+---
+
+PHASE 14 — FRAUD RECOVERY AND WALLET PROTECTION
+
+Implement the Android-side integration and backend-supported lifecycle for confirmed fraudulent or incorrectly credited transactions.
+
+Example:
+
+A user submits a manipulated receipt showing ₹500.
+
+The receipt passes some initial checks, but independent reconciliation later confirms that no ₹500 payment was received.
+
+The system must support the following lifecycle:
+
+1. Mark the related transaction as "FRAUD_SUSPECTED".
+2. Preserve original evidence and verification history.
+3. Link the transaction to its risk indicators.
+4. Prevent further unsafe credit.
+5. Allow the backend to apply an appropriate account or wallet restriction.
+6. Once fraud is independently confirmed, create an authorized recovery or reversal transaction.
+7. Preserve the original transaction.
+8. Update wallet balance through an atomic backend operation.
+9. Record the recovery reason.
+10. Record the linked transaction IDs.
+11. Maintain an immutable audit trail.
+
+14.1 Balance Recovery Rules
+
+Never directly modify wallet balance from Android.
+
+Never silently deduct money from a user's account.
+
+A recovery operation must:
+
+- Be authorized by the backend.
+- Be based on independently confirmed financial evidence.
+- Be linked to the original transaction.
+- Be idempotent.
+- Preserve complete transaction history.
+- Avoid double recovery.
+- Respect the user's applicable terms and dispute/appeal process.
+
+If the user has already spent the incorrectly credited amount, support an appropriately governed negative balance or recovery-debt state only if the backend's legal and business rules permit it.
+
+The Android application should display relevant restrictions and transaction information without exposing internal security implementation details.
+
+14.2 Fraud-Related States
+
+- "FRAUD_SUSPECTED"
+- "FRAUD_UNDER_REVIEW"
+- "FRAUD_CONFIRMED"
+- "FRAUD_NOT_CONFIRMED"
+- "RECOVERY_PENDING"
+- "RECOVERY_COMPLETED"
+- "RECOVERY_FAILED"
+- "ACCOUNT_RESTRICTED"
+
+Do not treat a suspicion score as final proof of fraud.
+
+---
+
+PHASE 15 — WITHDRAWAL SECURITY
+
+Audit and secure the existing Withdrawal flow.
+
+Requirements:
+
+- Validate user eligibility.
+- Validate available wallet balance.
+- Prevent simultaneous withdrawals from spending the same funds.
+- Reserve withdrawal amounts atomically.
+- Enforce configured minimum and maximum withdrawal limits.
+- Verify the withdrawal destination.
+- Validate backend transaction state.
+- Preserve withdrawal history.
+- Handle Pending, Processing, Successful, Failed and Reversed states.
+- Release reserved funds safely when a withdrawal fails or is rejected.
+- Prevent duplicate withdrawal requests.
+- Never claim that a withdrawal was transferred unless the provider/bank confirms it.
+
+Use Usage Access as required by the existing Hyper eSports financial-operation policy.
+
+Do not introduce unsupported automated bank-transfer functionality.
+
+---
+
+PHASE 16 — FRIDAY SUPPORT INTEGRATION
+
+Integrate the payment security workflow with Friday, the HEAVEN AI assistant.
+
+Friday must help users understand:
+
+- Payment pending status.
+- Expired orders.
+- Evidence submission.
+- Receipt mismatch.
+- Source verification failure.
+- Timestamp mismatch.
+- Duplicate transaction detection.
+- Rejected evidence.
+- Assisted review.
+- Wallet credit status.
+- Withdrawal status.
+- Recovery-related account restrictions.
+
+Assisted Evidence Submission
+
+If a supported UPI application does not provide a usable Share option:
+
+- Allow the user to contact Friday Support.
+- Allow Gallery evidence submission only within the assisted review workflow.
+- Clearly mark this evidence as manually supplied.
+- Preserve the original evidence.
+- Create a backend support/evidence reference.
+- Do not automatically approve the payment.
+
+Friday must never:
+
+- Approve a financial transaction.
+- Credit a wallet.
+- Reverse a wallet transaction.
+- Remove financial restrictions.
+- Declare a payment successful without backend confirmation.
+- Reveal internal security rules or sensitive verification thresholds.
+
+Friday should communicate clear reasons and next steps in the user's language.
+
+---
+
+PHASE 17 — SUPABASE BACKEND LINKING
+
+The Android application and Supabase backend must remain fully synchronized.
+
+Audit existing database structures before creating migrations.
+
+Required backend capabilities include:
+
+- Authorized payment application registry.
+- Payment Orders.
+- Payment Attempts.
+- Payment Evidence.
+- Receipt Extraction Results.
+- Verification Results.
+- Timestamp Verification Results.
+- Fraud Risk Records.
+- Payment Confirmation Records.
+- Wallet Transactions.
+- Reconciliation Records.
+- Recovery/Reversal Records.
+- Security Audit Events.
+
+Reuse existing tables where appropriate.
+
+Do not create duplicate tables if equivalent structures already exist.
+
+17.1 Backend Authority
+
+The backend must be authoritative for:
+
+- Payment Order creation.
+- Order amount.
+- Receiver configuration.
+- Order expiry.
+- Payment status.
+- Wallet balance.
+- Transaction references.
+- Payment confirmation.
+- Wallet credit.
+- Reconciliation.
+- Reversal and recovery.
+- Account restrictions.
+
+Android may perform preliminary OCR and local analysis, but the backend must validate submitted results and enforce all financial rules.
+
+Never trust client-supplied verification status.
+
+17.2 Atomic Operations
+
+Implement secure server-side operations for:
+
+- Payment Order creation.
+- Payment Attempt creation.
+- Evidence registration.
+- Transaction confirmation.
+- Wallet credit.
+- Wallet debit/reservation.
+- Withdrawal reservation.
+- Withdrawal release.
+- Payment reversal.
+- Fraud recovery.
+
+Use database transactions and appropriate locking to prevent race conditions.
+
+Enforce unique constraints on transaction references where appropriate.
+
+Use idempotency keys for all operations that can mutate financial state.
+
+17.3 Supabase Security
+
+- Apply strict Row Level Security.
+- Validate authenticated user ownership.
+- Prevent cross-user evidence access.
+- Use private storage buckets.
+- Validate file access permissions.
+- Never expose Supabase service-role keys inside Android.
+- Never hardcode privileged secrets.
+- Use secure backend RPCs for sensitive financial operations.
+- Maintain server-generated timestamps.
+- Preserve immutable financial records.
+
+17.4 Realtime and Synchronization
+
+Use existing Supabase Realtime integration where appropriate.
+
+Requirements:
+
+- Listen for relevant payment status updates.
+- Refresh authoritative transaction state.
+- Avoid duplicate processing of events.
+- Handle disconnected connections.
+- Retry safely.
+- Recover after application restart.
+- Synchronize local Room state with backend state.
+
+Realtime messages are notifications of changes, not independent financial authority. Fetch and validate the authoritative backend record before changing the displayed financial state.
+
+---
+
+PHASE 18 — ROOM DATABASE AND OFFLINE SAFETY
+
+Audit existing Room entities.
+
+Ensure local storage supports:
+
+- Payment Orders.
+- Payment Attempts.
+- Evidence upload state.
+- Evidence metadata.
+- Transaction history cache.
+- Verification progress.
+- Backend synchronization state.
+- Pending retry operations.
+
+Requirements:
+
+- Preserve existing records.
+- Use safe Room migrations.
+- Never treat local cached balances as authoritative.
+- Never complete a financial operation using offline-only state.
+- Prevent duplicate submissions after application restart.
+- Persist necessary evidence-upload state.
+- Recover interrupted workflows safely.
+
+When offline, display the last known transaction state with an appropriate indication that synchronization is pending.
+
+Do not falsely show a transaction as successful because of cached state.
+
+---
+
+PHASE 19 — ANDROID USER INTERFACE REQUIREMENTS
+
+Preserve the existing Hyper eSports visual design and navigation.
+
+The official palette is Obsidian Monochrome:
+
+- Pure Black: "#000000"
+- Obsidian: "#0A0A0A"
+- Graphite: "#141414"
+- Charcoal: "#202020"
+- Steel Border: "#303030"
+
+Use the existing design system.
+
+Do not introduce unnecessary visual redesigns.
+
+Payment Order Screen
+
+Preserve the established layout:
+
+- Circular Back button on the left.
+- Centered screen title.
+- Help/Support action on the right.
+- Prominent payment amount.
+- Receiver display name.
+- Scannable QR code.
+- UPI application shortcuts.
+- Existing two-minute countdown.
+
+Do not show a screenshot upload button on the Payment Order screen.
+
+Evidence Preview Screen
+
+Display:
+
+- Evidence preview.
+- Selected Payment Order.
+- Payment Attempt reference.
+- Extracted amount, if available.
+- Extracted transaction reference, if available.
+- Submission status.
+- Submit and Cancel actions.
+
+Clearly explain that evidence submission is not equivalent to confirmed payment.
+
+Transaction History
+
+Preserve historical transaction records.
+
+Support appropriate statuses:
+
+- Successful.
+- Pending.
+- Active.
+- Expired.
+- Manual Review Pending.
+- Under Review.
+- Rejected.
+- Cancelled.
+- Reversed.
+- Reconciliation Pending.
+
+Use clear user-facing descriptions rather than internal engineering identifiers.
+
+Do not expose internal risk scores or sensitive fraud-detection rules.
+
+---
+
+PHASE 20 — ERROR HANDLING AND RECOVERY
+
+Implement consistent error handling for:
+
+- Usage Access denied.
+- Unauthorized source.
+- Unknown source.
+- Unsupported file.
+- Invalid MIME type.
+- OCR failure.
+- Missing transaction reference.
+- Amount mismatch.
+- Beneficiary mismatch.
+- Timestamp mismatch.
+- Duplicate evidence.
+- Duplicate transaction.
+- Backend unavailable.
+- Authentication expiry.
+- Upload failure.
+- Payment confirmation timeout.
+- Realtime disconnection.
+- Wallet synchronization failure.
+- Interrupted application process.
+
+Every failure must produce a recoverable and understandable user experience.
+
+Do not silently discard evidence.
+
+Do not create duplicate Payment Orders or wallet transactions during retries.
+
+---
+
+PHASE 21 — TESTING AND SECURITY VALIDATION
+
+Create or upgrade automated tests for all relevant Android and backend integrations.
+
+Source Detection Tests
+
+- Authorized payment application.
+- Unauthorized application.
+- Unknown source.
+- Missing Usage Access.
+- Revoked Usage Access.
+- Unavailable package information.
+
+OCR Tests
+
+- Google Pay receipts.
+- PhonePe receipts.
+- BHIM receipts.
+- Paytm receipts.
+- Other supported layouts.
+- Missing fields.
+- Low-quality images.
+- Edited images.
+- AI-generated receipt samples.
+
+Timestamp Tests
+
+- Correct transaction time.
+- Transaction before order creation.
+- Transaction within expiry.
+- Transaction after expiry.
+- Delayed provider confirmation.
+- Future timestamp.
+- Missing timestamp.
+- Timezone mismatch.
+- Device clock manipulation.
+- Duplicate transaction timestamps.
+
+Fraud Tests
+
+- Reused UTR.
+- Duplicate receipt.
+- Modified amount.
+- Modified receiver name.
+- Wrong UPI ID.
+- Wrong beneficiary.
+- Fake success status.
+- Pending transaction.
+- Failed transaction.
+- Reversed transaction.
+- Imported image shared through an authorized application.
+
+Wallet Tests
+
+- Valid confirmed payment.
+- Unconfirmed payment.
+- Duplicate credit attempt.
+- Repeated API request.
+- Concurrent wallet operations.
+- Failed wallet credit.
+- Reversal.
+- Fraud recovery.
+- Negative balance/recovery debt, if supported by approved backend rules.
+
+Backend Tests
+
+- RLS isolation.
+- Unauthorized RPC access.
+- Cross-user evidence access.
+- Duplicate webhook.
+- Idempotency.
+- Atomic transaction execution.
+- Database migration safety.
+- Realtime reconnection.
+- Offline synchronization.
+
+Use mock transactions and provider sandbox environments for automated tests.
+
+Never initiate real financial transfers during automated tests.
+
+Do not claim that screenshot/OCR tests establish real-world bank settlement accuracy.
+
+---
+
+PHASE 22 — FINAL ACCEPTANCE CRITERIA
+
+The implementation is complete only when all applicable criteria are satisfied:
+
+1. Android payment source detection works within documented platform limitations.
+2. Usage Access is correctly handled.
+3. Standard Share Receiver enforces source classification.
+4. Evidence is preserved securely.
+5. OCR extracts available transaction fields accurately.
+6. Receipt integrity analysis works.
+7. Beneficiary and amount matching works.
+8. Timestamp verification works independently.
+9. Duplicate UTR and evidence detection works.
+10. Receipt confidence is separated from actual payment confirmation.
+11. Backend confirmation controls financial success.
+12. Wallet credits are atomic and idempotent.
+13. Transaction reconciliation is supported.
+14. Fraud recovery cannot be triggered by an unverified client.
+15. Withdrawal reservation and release are safe.
+16. Friday Support handles assisted evidence workflows.
+17. Room and Supabase synchronization is reliable.
+18. Existing app functionality remains intact.
+19. All critical automated tests pass.
+20. No privileged secrets are exposed in the Android application.
+
+---
+
+IMPLEMENTATION RULES
+
+Follow these rules throughout the task:
+
+- Work on the existing Android application, not a new application.
+- Preserve the existing architecture unless a justified improvement is required.
+- Reuse existing backend infrastructure.
+- Do not duplicate working features.
+- Do not create fake provider confirmations.
+- Do not use screenshot OCR as proof of settlement.
+- Do not trust Android local state for financial decisions.
+- Do not allow direct client-side wallet balance manipulation.
+- Do not silently deduct funds from users.
+- Do not expose privileged backend credentials.
+- Do not weaken existing RLS policies.
+- Do not remove financial history.
+- Do not modify unrelated UI or features.
+- Do not implement Management Console or Admin UI.
+- Do not introduce unnecessary dependencies.
+- Do not claim a feature is complete without verifying its implementation and tests.
+
+If an external payment provider integration is missing, identify the exact missing dependency and implement only the safe backend interface and pending/manual-verification behavior. Never fabricate a successful integration.
+
+FINAL REPORT
+
+After implementation, provide a detailed report containing:
+
+1. Existing Android architecture audited.
+2. Existing H-SPVRS components reused.
+3. New Android components implemented.
+4. Internal engines upgraded.
+5. Supabase backend changes.
+6. Room database changes and migrations.
+7. Android permissions and Share Receiver changes.
+8. OCR and timestamp verification results.
+9. Fraud detection and duplicate prevention results.
+10. Wallet reconciliation and recovery capabilities.
+11. Friday Support integration changes.
+12. Automated tests executed and results.
+13. Remaining external dependencies.
+14. Known limitations.
+15. Critical unresolved issues.
+16. Final Android application readiness assessment.
+
+Clearly distinguish:
+
+- Implemented and tested.
+- Implemented but not integration-tested.
+- Partially implemented.
+- Blocked by external provider access.
+- Not implemented.
+
+FINAL OBJECTIVE:
+
+Deliver a secure, reliable and fully integrated Hyper eSports Android payment ecosystem in which Android handles user interaction and evidence processing, H-SPVRS coordinates verification, Supabase remains the financial authority, and no wallet credit or recovery operation can occur through an untrusted client-side decision.
+
+The entire implementation must remain limited to the Hyper eSports Android application and the backend services required to support it.

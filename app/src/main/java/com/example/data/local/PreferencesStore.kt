@@ -180,6 +180,27 @@ class PreferencesStore(private val context: Context) {
         context.dataStore.edit { it[Keys.TEAM_STATE_JSON] = json }
     }
 
+    suspend fun saveActivePaymentLink(orderId: String?, attemptId: String?) {
+        context.dataStore.edit { prefs ->
+            val oidKey = stringPreferencesKey("active_payment_order_id")
+            val aidKey = stringPreferencesKey("active_payment_attempt_id")
+            if (orderId.isNullOrBlank()) {
+                prefs.remove(oidKey)
+                prefs.remove(aidKey)
+            } else {
+                prefs[oidKey] = orderId
+                if (attemptId.isNullOrBlank()) prefs.remove(aidKey)
+                else prefs[aidKey] = attemptId
+            }
+        }
+    }
+
+    suspend fun getActivePaymentLink(): Pair<String?, String?> {
+        val prefs = context.dataStore.data.first()
+        return prefs[stringPreferencesKey("active_payment_order_id")] to
+            prefs[stringPreferencesKey("active_payment_attempt_id")]
+    }
+
     suspend fun getReadNotificationState(userId: String): ReadNotificationState {
         if (userId.isBlank()) return ReadNotificationState()
         val prefs = context.dataStore.data.first()

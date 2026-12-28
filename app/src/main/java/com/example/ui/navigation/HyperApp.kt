@@ -69,7 +69,9 @@ import com.example.ui.screens.PrivacyPolicyScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.SearchScreen
 import com.example.data.dus.DusValidator
+import com.example.data.payment.EvidenceProcessingState
 import com.example.data.payment.PaymentEvidenceRoute
+import com.example.ui.components.PaymentProcessingOverlay
 import com.example.ui.screens.AiSupportChatScreen
 import com.example.ui.screens.PaymentEvidenceReceiverSheet
 import com.example.ui.screens.PaymentOrderScreen
@@ -989,6 +991,12 @@ private fun HyperAppShell(
             eligibleOrders = eligibleOrders,
             preselectedOrderId = state.preselectedShareOrderId,
             onDismiss = viewModel::dismissIncomingShare,
+            onOpenFridaySupport = { targetOrderId ->
+                viewModel.setPendingSupportOrderId(targetOrderId)
+                navController.navigate(HyperRoutes.AI_SUPPORT_CHAT) {
+                    launchSingleTop = true
+                }
+            },
             onSubmit = { order, utr, note ->
                 viewModel.submitPaymentEvidence(
                     order = order,
@@ -996,13 +1004,24 @@ private fun HyperAppShell(
                     evidenceItem = shareDraft.primaryFile,
                     textPayload = shareDraft.textPayload,
                     userUtr = utr,
-                    userMessage = note
+                    userMessage = note,
+                    preliminaryAnalysis = shareDraft.preliminaryAnalysis
                 ).onSuccess {
                     navController.navigate(HyperRoutes.transactionDetails(order.id)) {
                         launchSingleTop = true
                     }
                 }
             }
+        )
+    }
+
+    // Strictly non-dismissible overlay during receipt preprocessing, OCR extraction, and backend submission
+    val processingState = state.evidenceProcessingState
+    if (processingState is EvidenceProcessingState.Processing) {
+        PaymentProcessingOverlay(
+            stageLabel = processingState.stageLabel,
+            orderCode = processingState.orderCode,
+            attemptCode = processingState.attemptCode
         )
     }
 }

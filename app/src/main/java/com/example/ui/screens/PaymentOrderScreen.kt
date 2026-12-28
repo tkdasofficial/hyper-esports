@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Refresh
@@ -352,6 +353,70 @@ fun PaymentOrderScreen(
                         }
                     }
 
+                    // Restarted attempt guidance: NEVER prompt the user to pay twice.
+                    if (isPayable && !order.restartedFromAt.isNullOrBlank()) {
+                        item {
+                            val lastPkg = order.effectiveLastUpiPackage
+                            val lastAppLabel = remember(lastPkg, discovery) {
+                                lastPkg?.let { pkg ->
+                                    discovery.allInstalledApps.firstOrNull { it.packageName == pkg }?.label
+                                        ?: com.example.data.payment.hspvrs.PaymentSourceDetector
+                                            .DEFAULT_FALLBACK_REGISTRY
+                                            .firstOrNull { it.packageName == pkg }?.displayName
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = HyperTheme.colors.elevatedSurface,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("payment_order_restarted_share_card")
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "Already paid? Do NOT pay again",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = if (lastAppLabel != null) {
+                                            "Open $lastAppLabel, select your completed payment for ₹${String.format(Locale.US, "%.2f", order.amount)}, and share the receipt to Hyper eSports. Only scan the QR below if you haven't paid yet."
+                                        } else {
+                                            "Open your UPI app history, select your completed payment for ₹${String.format(Locale.US, "%.2f", order.amount)}, and share the receipt to Hyper eSports. Only scan the QR below if you haven't paid yet."
+                                        },
+                                        style = MaterialTheme.typography.bodySmall.copy(lineHeight = 17.sp),
+                                        color = HyperTheme.colors.supportingText
+                                    )
+                                    if (!lastPkg.isNullOrBlank()) {
+                                        HyperPrimaryButton(
+                                            text = "Open ${lastAppLabel ?: "UPI App"} to Share Receipt",
+                                            leadingIcon = Icons.AutoMirrored.Filled.OpenInNew,
+                                            enabled = !isBusy,
+                                            onClick = {
+                                                val ok = UpiAppDetector.launchAppHome(context, lastPkg)
+                                                if (!ok) {
+                                                    scope.launch {
+                                                        snackbarHostState.showSnackbar(
+                                                            "Could not open ${lastAppLabel ?: "your UPI app"}. Please open it from your launcher to share the receipt."
+                                                        )
+                                                    }
+                                                }
+                                            },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            testTag = "payment_order_open_last_upi_button"
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // Dynamic 1:1 Scannable QR Code OR Expired Recovery Action
                     item {
                         if (isExpired) {
@@ -567,7 +632,7 @@ fun PaymentOrderScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
-                                    text = "After completing payment, share the receipt from your UPI app to Hyper eSports. Balance is credited only after manual verification.",
+                                    text = "After completing payment, share the receipt directly from your UPI app to Hyper eSports. Balance is credited only after verification.",
                                     style = MaterialTheme.typography.bodySmall.copy(lineHeight = 17.sp),
                                     color = HyperTheme.colors.supportingText
                                 )

@@ -37,9 +37,16 @@ import com.example.data.payment.IncomingEvidenceItem
 import com.example.data.payment.IncomingShareDraft
 import com.example.data.payment.PaymentEntryConfig
 import com.example.data.payment.PaymentEvidenceRoute
+import com.example.data.payment.EvidenceProcessingState
 import com.example.data.payment.PaymentEvidenceStorage
 import com.example.data.payment.PaymentOrder
 import com.example.data.payment.PaymentOrderStatus
+import com.example.data.payment.hspvrs.AuthorizedPaymentApp
+import com.example.data.payment.hspvrs.HspvrsPipelineResult
+import com.example.data.payment.hspvrs.PaymentSourceDetector
+import com.example.data.payment.hspvrs.PaymentVerificationCoordinator
+import com.example.data.payment.hspvrs.ReconciliationRecord
+import com.example.data.payment.hspvrs.WalletRestrictionSummary
 import com.example.data.payment.SupabasePaymentRepository
 import com.example.data.payment.UpiUriBuilder
 import com.example.data.local.PreferencesStore
@@ -193,6 +200,10 @@ data class HyperUiState(
     val activePaymentOrder: PaymentOrder? = null,
     val isPaymentBusy: Boolean = false,
     val isWithdrawalBusy: Boolean = false,
+    val evidenceProcessingState: EvidenceProcessingState = EvidenceProcessingState.Idle,
+    val authorizedPaymentApps: List<AuthorizedPaymentApp> = PaymentSourceDetector.DEFAULT_FALLBACK_REGISTRY,
+    val paymentReconciliations: List<ReconciliationRecord> = emptyList(),
+    val walletRestriction: WalletRestrictionSummary = WalletRestrictionSummary(),
     val incomingShareDraft: IncomingShareDraft? = null,
     val preselectedShareOrderId: String? = null,
     val supportBootstrap: SupportBootstrap = SupportBootstrap(),
@@ -523,7 +534,7 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // Observe H-SPVRS payment config, order history, and active order streams
+        // Observe H-SPVRS payment config, order history, active order, registry, reconciliation & restriction streams
         viewModelScope.launch {
             combine(
                 paymentRepo.entryConfig,
@@ -537,6 +548,23 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
                         paymentEntryConfig = cfg,
                         paymentOrders = orders,
                         activePaymentOrder = active
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
+            combine(
+                paymentRepo.authorizedApps,
+                paymentRepo.reconciliations,
+                paymentRepo.walletRestriction
+            ) { apps, recons, restriction ->
+                Triple(apps, recons, restriction)
+            }.collect { (apps, recons, restriction) ->
+                _uiState.update {
+                    it.copy(
+                        authorizedPaymentApps = apps,
+                        paymentReconciliations = recons,
+                        walletRestriction = restriction
                     )
                 }
             }
@@ -628,9 +656,11 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
                 refreshMyStats()
                 shouldBumpRevision = true
             }
-            if (tables.any { it in setOf("wallets", "transactions", "payment_orders") }) {
+            if (tables.any { it in setOf("wallets", "transactions", "payment_orders", "payment_reconciliations", "payment_recovery_records") }) {
                 walletRepo.refresh()
                 paymentRepo.refreshOrders()
+                paymentRepo.refreshReconciliations()
+                paymentRepo.refreshWalletRestrictions()
                 shouldBumpRevision = true
             }
             if ("notifications" in tables) {
@@ -894,7 +924,10 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
             coroutineScope {
                 launch { walletRepo.refresh() }
                 launch { paymentRepo.loadEntryConfig() }
+                launch { paymentRepo.loadAuthorizedPaymentApps() }
                 launch { paymentRepo.refreshOrders() }
+                launch { paymentRepo.refreshReconciliations() }
+                launch { paymentRepo.refreshWalletRestrictions() }
             }
             _uiState.update { it.copy(isWalletLoading = false) }
             bumpSyncedRevision()
@@ -1522,16 +1555,24 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
         return res
     }
 
+    private val evidenceProcessingLock = java.util.concurrent.atomic.AtomicBoolean(false)
+
     // --- H-SPVRS Payment Orders, Restart & Android Sharesheet Evidence ---
     suspend fun createPaymentOrder(amount: Int): Result<PaymentOrder> {
         _uiState.update { it.copy(isPaymentBusy = true) }
         val res = paymentRepo.createOrder(amount)
         _uiState.update { it.copy(isPaymentBusy = false) }
+        res.onSuccess { order ->
+            prefsStore.saveActivePaymentLink(order.id, order.activeAttemptId)
+        }
         return res
     }
 
     fun openPaymentOrder(order: PaymentOrder) {
         paymentRepo.selectActiveOrder(order)
+        viewModelScope.launch {
+            prefsStore.saveActivePaymentLink(order.id, order.activeAttemptId)
+        }
     }
 
     fun fetchOrderDetails(orderId: String) {
@@ -1545,6 +1586,9 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(isPaymentBusy = true) }
         val res = paymentRepo.restartExpiredOrder(orderId)
         _uiState.update { it.copy(isPaymentBusy = false) }
+        res.onSuccess { order ->
+            prefsStore.saveActivePaymentLink(order.id, order.activeAttemptId)
+        }
         return res
     }
 
@@ -1564,28 +1608,55 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
         evidenceItem: IncomingEvidenceItem? = null,
         textPayload: String? = null,
         userUtr: String? = null,
-        userMessage: String? = null
+        userMessage: String? = null,
+        preliminaryAnalysis: HspvrsPipelineResult? = null
     ): Result<EvidenceSubmissionResult> {
-        _uiState.update { it.copy(isPaymentBusy = true) }
-        val res = paymentRepo.submitEvidence(
-            order = order,
-            route = route,
-            evidenceItem = evidenceItem,
-            textPayload = textPayload,
-            userUtr = userUtr,
-            userMessage = userMessage
-        )
-        _uiState.update { it.copy(isPaymentBusy = false) }
+        if (!evidenceProcessingLock.compareAndSet(false, true)) {
+            return Result.failure(IllegalStateException("Receipt verification is already in progress."))
+        }
+        _uiState.update {
+            it.copy(
+                isPaymentBusy = true,
+                evidenceProcessingState = EvidenceProcessingState.Processing(
+                    stageLabel = "Submitting evidence for verification…",
+                    orderCode = order.orderCode,
+                    attemptCode = order.activeAttemptCode
+                )
+            )
+        }
+        val res = try {
+            paymentRepo.submitEvidence(
+                order = order,
+                route = route,
+                evidenceItem = evidenceItem,
+                textPayload = textPayload,
+                userUtr = userUtr,
+                userMessage = userMessage,
+                preliminaryAnalysis = preliminaryAnalysis
+            )
+        } finally {
+            evidenceProcessingLock.set(false)
+            _uiState.update {
+                it.copy(
+                    isPaymentBusy = false,
+                    evidenceProcessingState = EvidenceProcessingState.Idle
+                )
+            }
+        }
         if (res.isSuccess) {
             notificationRepo.refresh()
             if (route == PaymentEvidenceRoute.SHARE_RECEIPT) {
                 _uiState.update { it.copy(incomingShareDraft = null, preselectedShareOrderId = null) }
             }
+            val finalStatus = res.getOrNull()?.status
+            if (finalStatus == PaymentOrderStatus.CREDITED || finalStatus == PaymentOrderStatus.REJECTED) {
+                prefsStore.saveActivePaymentLink(null, null)
+            }
         }
         return res
     }
 
-    fun handleIncomingShareIntent(intent: Intent?) {
+    fun handleIncomingShareIntent(intent: Intent?, referrerUri: Uri? = null) {
         if (intent == null) return
         val action = intent.action ?: return
         if (action != Intent.ACTION_SEND && action != Intent.ACTION_SEND_MULTIPLE) return
@@ -1612,42 +1683,115 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         if (uris.isEmpty() && sharedText == null) return
+        if (!evidenceProcessingLock.compareAndSet(false, true)) return
 
-        viewModelScope.launch {
-            val validItems = mutableListOf<IncomingEvidenceItem>()
-            var firstError: String? = null
-            for (uri in uris) {
-                when (
-                    val res = PaymentEvidenceStorage.ingestFromUri(
-                        context = appCtx,
-                        uri = uri,
-                        maxBytes = PaymentEvidenceStorage.MAX_PAYMENT_EVIDENCE_BYTES,
-                        allowedMimes = PaymentEvidenceStorage.PAYMENT_ALLOWED_MIMES
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                _uiState.update {
+                    it.copy(
+                        evidenceProcessingState = EvidenceProcessingState.Processing(
+                            stageLabel = "Linking to active payment order…"
+                        )
                     )
-                ) {
-                    is EvidenceValidationResult.Valid -> validItems.add(res.item)
-                    is EvidenceValidationResult.Invalid -> if (firstError == null) firstError = res.reason
                 }
-            }
-            val utrHint = sharedText?.let { UpiUriBuilder.extractUtrHint(it) }
-            val draft = IncomingShareDraft(
-                items = validItems,
-                textPayload = sharedText,
-                extractedUtrHint = utrHint,
-                rejectedReason = if (validItems.isEmpty() && sharedText == null) firstError else firstError
-            )
-            // Preselect active order if user just came back from paying
-            val preselectId = _uiState.value.activePaymentOrder
-                ?.takeIf { it.status.canSubmitShareEvidence }
-                ?.id
-            _uiState.update {
-                it.copy(
-                    incomingShareDraft = draft,
-                    preselectedShareOrderId = preselectId
+
+                // Survive process death: rehydrate persisted active order/attempt link from Room cache
+                var activeOrder = _uiState.value.activePaymentOrder
+                    ?.takeIf { it.status.canSubmitShareEvidence }
+                if (activeOrder == null) {
+                    val (persistedOrderId, _) = prefsStore.getActivePaymentLink()
+                    if (!persistedOrderId.isNullOrBlank()) {
+                        activeOrder = paymentRepo.hydrateActiveOrderFromCache(persistedOrderId)
+                            ?.takeIf { it.status.canSubmitShareEvidence }
+                    }
+                }
+
+                _uiState.update {
+                    it.copy(
+                        evidenceProcessingState = EvidenceProcessingState.Processing(
+                            stageLabel = "Processing receipt image…",
+                            orderCode = activeOrder?.orderCode,
+                            attemptCode = activeOrder?.activeAttemptCode
+                        )
+                    )
+                }
+
+                val validItems = mutableListOf<IncomingEvidenceItem>()
+                var firstError: String? = null
+                for (uri in uris) {
+                    when (
+                        val res = PaymentEvidenceStorage.ingestFromUri(
+                            context = appCtx,
+                            uri = uri,
+                            maxBytes = PaymentEvidenceStorage.MAX_PAYMENT_EVIDENCE_BYTES,
+                            allowedMimes = PaymentEvidenceStorage.PAYMENT_ALLOWED_MIMES
+                        )
+                    ) {
+                        is EvidenceValidationResult.Valid -> validItems.add(res.item)
+                        is EvidenceValidationResult.Invalid -> if (firstError == null) firstError = res.reason
+                    }
+                }
+
+                val registry = _uiState.value.authorizedPaymentApps
+                val expectedPkg = activeOrder?.effectiveLastUpiPackage
+
+                val sourceResult = PaymentSourceDetector.detectSource(
+                    context = appCtx,
+                    referrerUri = referrerUri,
+                    registry = registry,
+                    expectedUpiPackage = expectedPkg
                 )
-            }
-            if (_uiState.value.isAuthenticated) {
-                paymentRepo.refreshOrders()
+
+                _uiState.update {
+                    it.copy(
+                        evidenceProcessingState = EvidenceProcessingState.Processing(
+                            stageLabel = "Extracting receipt details…",
+                            orderCode = activeOrder?.orderCode,
+                            attemptCode = activeOrder?.activeAttemptCode
+                        )
+                    )
+                }
+
+                val knownUsedUtrs = _uiState.value.paymentOrders
+                    .flatMap { it.evidence }
+                    .mapNotNull { it.userUtr }
+                    .toSet()
+                val primary = validItems.firstOrNull()
+                val pipeline = PaymentVerificationCoordinator().analyzeEvidenceAsync(
+                    source = sourceResult,
+                    localFilePath = primary?.localPath,
+                    mimeType = primary?.mimeType,
+                    sha256Hex = primary?.sha256Hex,
+                    sharedTextPayload = sharedText,
+                    targetOrder = activeOrder,
+                    knownUsedUtrs = knownUsedUtrs
+                )
+
+                val utrHint = pipeline.extracted.bestReference ?: sharedText?.let { UpiUriBuilder.extractUtrHint(it) }
+                val draft = IncomingShareDraft(
+                    items = validItems,
+                    textPayload = sharedText,
+                    extractedUtrHint = utrHint,
+                    extractedAmountHint = pipeline.extracted.amount.value,
+                    extractedStatusHint = pipeline.extracted.paymentStatus.value?.name,
+                    sourceResult = sourceResult,
+                    preliminaryAnalysis = pipeline,
+                    rejectedReason = firstError
+                )
+                val preselectId = activeOrder?.id
+                _uiState.update {
+                    it.copy(
+                        incomingShareDraft = draft,
+                        preselectedShareOrderId = preselectId
+                    )
+                }
+                if (_uiState.value.isAuthenticated) {
+                    paymentRepo.refreshOrders()
+                    paymentRepo.loadAuthorizedPaymentApps()
+                }
+            } finally {
+                evidenceProcessingLock.set(false)
+                _uiState.update { it.copy(evidenceProcessingState = EvidenceProcessingState.Idle) }
             }
         }
     }
@@ -2300,7 +2444,10 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
                     openTeamInvitesFromLink = false,
                     paymentOrders = emptyList(),
                     activePaymentOrder = null,
+                    paymentReconciliations = emptyList(),
+                    walletRestriction = WalletRestrictionSummary(),
                     isPaymentBusy = false,
+                    evidenceProcessingState = EvidenceProcessingState.Idle,
                     incomingShareDraft = null,
                     preselectedShareOrderId = null,
                     supportBootstrap = SupportBootstrap(),
