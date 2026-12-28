@@ -19,6 +19,7 @@ interface AuthRepository {
         gameUid: String
     ): AuthResult<RemoteProfile>
     suspend fun syncProfile(): AuthResult<RemoteProfile>
+    suspend fun requestAccountDeletion(reason: String? = null): AuthResult<String>
     suspend fun signOut()
     suspend fun getValidSessionToken(): String?
     fun currentSession(): AuthSession?
@@ -174,6 +175,14 @@ class SupabaseAuthRepository(
                 cacheProfile(res.data)
                 res
             }
+            is AuthResult.Failure -> handleMaybeExpired(res)
+        }
+    }
+
+    override suspend fun requestAccountDeletion(reason: String?): AuthResult<String> {
+        val session = getValidSession() ?: return AuthResult.Failure(AuthError.SessionExpired())
+        return when (val res = api.requestAccountDeletion(session.accessToken, reason)) {
+            is AuthResult.Success -> res
             is AuthResult.Failure -> handleMaybeExpired(res)
         }
     }

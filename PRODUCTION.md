@@ -29,15 +29,15 @@ This document supersedes the outdated 2026-12-26 snapshot (which recorded 26 tab
 | Platform Name (`metadata.json`) | `Hyper eSports` | `metadata.json` |
 | Application ID | `com.heaven.hyperesports` | `app/build.gradle.kts` |
 | Namespace | `com.example` | `app/build.gradle.kts` |
-| Version Name | `1.0.0-alpha` | `app/build.gradle.kts` |
-| Version Code | `100` | `app/build.gradle.kts` |
+| Version Name | `1.0.0` (verified in debug & release merged manifests) | `app/build.gradle.kts` |
+| Version Code | `100` (verified in debug & release merged manifests) | `app/build.gradle.kts` |
 | `minSdk` / `targetSdk` / `compileSdk` | `24` / `37` / `37.0` | `app/build.gradle.kts` |
 | Java Compatibility | Java 11 | `app/build.gradle.kts` |
 | Custom URI Scheme | `com.heaven.hyperesports://` | `app/src/main/AndroidManifest.xml` |
-| Verified App Link Host | `YOUR_OFFICIAL_DOMAIN` (**placeholder**) | `app/src/main/AndroidManifest.xml` |
-| Release Keystore (`my-upload-key.jks`) | **Absent** in workspace | Filesystem audit |
+| Verified App Link Host | `YOUR_OFFICIAL_DOMAIN` (**placeholder — owner domain required**) | `app/src/main/AndroidManifest.xml` |
+| Release Keystore (`my-upload-key.jks`) | **Absent** in workspace (signing env vars unset) | Filesystem / env audit |
 
-**Metadata Drift Found:** `metadata.json` still describes the design system as *"Obsidian Crimson"*, whereas the implemented theme in `ui/theme/` is **Obsidian Monochrome**.
+**Metadata Hygiene:** `metadata.json` description has been updated to match the actual **Obsidian Monochrome** design system.
 
 ---
 
@@ -168,13 +168,19 @@ All **22 route constants** in `HyperRoutes` (`ui/navigation/HyperApp.kt`) plus t
 
 ## 8. Authentication and Account System
 
-- **Providers Configured:** Supabase Auth Email/Password + OTP, and Google Sign-In via Jetpack `CredentialManager` (`GetSignInWithGoogleOption` / `GoogleNonceHelper`).
-- **Session Storage:** `SecureSessionStore` stores tokens securely on device; `AuthRepository` manages sign-in, OTP verification, refresh, and logout.
+- **Providers Configured (Live Auth Config):** `external_email_enabled = true`, `external_google_enabled = true`, `external_google_skip_nonce_check = false`, `mailer_autoconfirm = false`, `mailer_otp_exp = 600`, `mailer_otp_length = 8`, `security_manual_linking_enabled = false`, `external_anonymous_users_enabled = false`.
+- **Unified Identity Audit (Live Evidence):** `4` users in `auth.users`, **`0` duplicate email groups**. One verified account (`2129db0d-0955-4ce5-a653-21e97d0aea2f`) already holds **both** verified `email` and verified `google` identities on one canonical UID (`bal = ₹4,000.00`, `6` transactions, `14` registrations). The remaining `3` accounts are unconfirmed Email OTP attempts (`bal = ₹0`, `0` tx, `0` registrations) on distinct emails — preserved untouched (never auto-deleted or merged).
+- **Hardening Applied (`20261228000010_production_readiness_fixes.sql` + Android):**
+  - Replaced non-unique `idx_profiles_email_lower` with unique index `idx_profiles_email_lower_unique` on `public.profiles (lower(email))`.
+  - Hardened `handle_new_auth_user()` and `handle_auth_user_updated()` to reject cross-UID email collisions instead of silently creating duplicates or hijacking another profile.
+  - Added `AuthError.IdentityConflict` and `AuthError.AccountPendingDeletion` + explicit GoTrue error mappings (`identity_already_exists`, `email_exists`, `user_already_exists`, `manual_linking_disabled`, `email_not_confirmed`) in `SupabaseAuthService.kt`.
+- **Session Storage:** `SecureSessionStore` stores tokens securely on device; `AuthRepository` enforces canonical Supabase UID lookup and cleans state on session expiry/logout.
 - **Database Triggers on `auth.users`:**
-  - `on_auth_user_created` (`AFTER INSERT`) → `handle_new_auth_user()` creates `profiles`, which fires `trg_profiles_init_wallet_and_prefs` → `ensure_wallet_for_profile()` (live check: `4` profiles, `4` wallets, `4` preferences — **0 orphans**).
+  - `on_auth_user_created` (`AFTER INSERT`) → `handle_new_auth_user()` → `trg_profiles_init_wallet_and_prefs` → `ensure_wallet_for_profile()` (`4` profiles, `4` wallets, `4` preferences — **0 orphans**).
   - `on_auth_user_updated` (`AFTER UPDATE`) → `handle_auth_user_updated()`.
-- **Column Protection:** `profiles.trg_protect_profile_columns` (`BEFORE UPDATE`) prevents clients from mutating privileged columns (roles, verification, stats).
-- **Gaps:** No Guest Login; no in-app Account Deletion UI/RPC (Google Play policy requirement for apps supporting account creation).
+- **Column Protection:** `profiles.trg_protect_profile_columns` (`BEFORE UPDATE`) blocks client mutation of privileged columns.
+- **Account Deletion (Implemented):** `public.account_deletion_requests` (RLS enabled) + `public.request_account_deletion(p_reason)` (`authenticated` only) + Settings UI (`settings_delete_account_button` + confirmation dialog). Blocks deletion when user has active/upcoming tournaments, pending payment orders/withdrawals, or leads a team with other members; sets `profiles.account_status = 'pending_deletion'`, deactivates `user_push_tokens`, and preserves all financial/legal ledger records (`payment_orders`, `payment_transactions`, `transactions`, `wallets`).
+- **Remaining:** No Guest Login (`signInAnonymously()` intentionally omitted). Physical-device verification of both Email OTP → Google and Google → Email OTP live login flows remains pending.
 
 ---
 
@@ -185,9 +191,9 @@ All **22 route constants** in `HyperRoutes` (`ui/navigation/HyperApp.kt`) plus t
   - `tournaments`: `upcoming = 12`, `live = 2`, `completed = 4`
   - `matches`: `scheduled = 12`, `live = 2`, `completed = 4`
   - `tournament_registrations`: `confirmed = 8`, `live = 2`, `completed = 4`
-- **Catalog:** `1` active game (`Garena Free Fire`, slug `free_fire`), `4` `game_maps`, `3` `game_match_types`, `8` `game_match_configurations`, **`0` `game_scoring_configs`**.
+- **Catalog:** `1` active game (`Garena Free Fire`, slug `free_fire`), `4` `game_maps`, `3` `game_match_types`, `8` `game_match_configurations`, **`0` `game_scoring_configs`** (Management Console scope — excluded).
 - **Slot Integrity:** `trg_sync_tournament_filled_slots` recalculates `filled_slots` automatically on `INSERT`/`UPDATE`/`DELETE` on `tournament_registrations`.
-- **Critical Defect Found:** Live query confirms **`completed_room_exposed = 4`** — all 4 completed matches still retain non-empty `room_id` or `room_password`. Room credentials should be cleared/masked upon match completion.
+- **Room Credential Protection (FIXED):** Cleared `room_id`, `room_password`, and `is_room_published` across all `4` existing completed matches (preserving all historical records) and added `BEFORE INSERT OR UPDATE` trigger `trg_clear_room_creds_on_match_finish` on `public.matches`. Live post-check: **`completed_room_exposed = 0`**.
 
 ---
 
@@ -249,18 +255,18 @@ All **22 route constants** in `HyperRoutes` (`ui/navigation/HyperApp.kt`) plus t
 ## 14. Notifications and Settings
 
 - **In-App Notifications:** `32` live rows in `notifications`. Protected by `trg_notifications_dedupe_read` (prevents duplicate already-read alerts) and `trg_notifications_preserve_read` (prevents accidental reversion of read state).
-- **Hyper Auto Reminders:** Local Room v1 (`ReminderDatabase`, `hyper_auto_reminders.db`, entity `ReminderEntity`) + `HyperAutoRemindersEngine` + `DevicePowerSettingsHelper` for OEM battery/autostart settings. **Reliability Risk:** Uses `.fallbackToDestructiveMigration(dropAllTables = true)`.
-- **HNCM Companion Module:** `:heaven-native-cloud-messaging` is initialized in `HyperApplication.kt` with `enableRealtimeSignal = false` and `enableLegacyNotificationsFallback = true`. **Live Backend Gap:** Tables `hncm_devices`, `hncm_messages`, and `hncm_deliveries` do **not** exist on live Supabase (`20261227000002_hncm_cloud_messaging.sql` has not been applied).
-- **Settings:** Theme (`System`/`Light`/`Dark`), 5 notification toggles, 2 security toggles, system notification & battery setup links, legal links, and logout dialog. `4/4` profiles have `user_preferences` rows.
+- **Hyper Auto Reminders:** Local Room v1 (`ReminderDatabase`, `hyper_auto_reminders.db`, entity `ReminderEntity`) + `HyperAutoRemindersEngine` + `HyperBootAndPackageReceiver` (`BOOT_COMPLETED` + `MY_PACKAGE_REPLACED`) + `DevicePowerSettingsHelper`. **FIXED:** Destructive fallback (`.fallbackToDestructiveMigration`) has been **completely removed** and replaced with explicit `MIGRATIONS` registry + `buildDatabase(...)`. File-backed reopen & recovery regression test verified.
+- **HNCM Companion Module:** Accepted as-is for this release scope (`enableRealtimeSignal = false`, `enableLegacyNotificationsFallback = true`). Cloud backend migration (`20261227000002_hncm_cloud_messaging.sql`) is **explicitly excluded/deferred**.
+- **Settings:** Theme (`System`/`Light`/`Dark`), 5 notification toggles, 2 security toggles, system notification & battery setup links, legal links, **Request Account Deletion** dialog, and logout dialog. `4/4` profiles have `user_preferences` rows.
 
 ---
 
 ## 15. Supabase Backend Architecture
 
 - **Project Ref:** `mkestgzcyybofaxwcteh` (Central Europe — Zurich)
-- **Live Totals:** **63** public tables (**63/63** RLS-enabled) · **85** public RLS policies · **126** foreign keys · **210** indexes · **124** public functions (`46` `console_*` + `78` non-console) · **37** distinct triggers (`35` `public` + `2` `auth.users`) · **5** Storage buckets · **16** Storage policies · **27** Realtime publication tables · **25** tracked migrations (`20261224000001` – `20261228000006`).
-- **Migration Drift:** SQL objects from migrations `20261228000007`–`20261228000009` (including `evaluate_and_finalize_payment_evidence`, `registry_version = 2`, and `payment_config` auto-verification rule columns) **exist live**, but are **not recorded** in `supabase_migrations.schema_migrations` (which stops at `20261228000006`).
-- **Unapplied Migration:** `20261227000002_hncm_cloud_messaging.sql` (`hncm_*` tables) is **not applied** live.
+- **Live Totals (post-`20261228000010`):** **64** public tables (**64/64** RLS-enabled) · **86+** public RLS policies · **128+** foreign keys · **126** public functions (`46` `console_*` + `80` non-console) · **39** distinct triggers (`37` `public` + `2` `auth.users`) · **5** Storage buckets · **16** Storage policies · **27** Realtime publication tables · **29** tracked migrations (`20261224000001` – `20261228000010`).
+- **Migration Tracking Reconciled:** `20261228000007`–`20261228000010` are now all applied live AND recorded in `supabase_migrations.schema_migrations` (`total = 29`, `latest = 20261228000010`).
+- **Explicitly Excluded Migration:** `20261227000002_hncm_cloud_messaging.sql` (`hncm_*` tables) is **deferred/excluded** for this release.
 
 ### Storage Buckets & Policies (5 Buckets / 16 Policies)
 
@@ -359,7 +365,7 @@ Zero dangerous storage, Accessibility, Notification Listener, or `MANAGE_EXTERNA
 | Database | File Name | Version | Entities / Tables | Migration Strategy |
 | :--- | :--- | :---: | :--- | :--- |
 | `PaymentContinuityDatabase` | `hyper_hspvrs_continuity.db` | `2` | `cached_payment_orders`, `cached_payment_attempts`, `pending_evidence_uploads`, `cached_payment_app_registry`, `cached_reconciliation_records` (5) | Explicit non-destructive `MIGRATION_1_2` |
-| `ReminderDatabase` | `hyper_auto_reminders.db` | `1` | `ReminderEntity` (1) | **`.fallbackToDestructiveMigration(dropAllTables = true)`** *(reliability risk on future schema bump)* |
+| `ReminderDatabase` | `hyper_auto_reminders.db` | `1` | `ReminderEntity` (1) | **Non-destructive** (`.fallbackToDestructiveMigration` **removed**; explicit `MIGRATIONS` registry) |
 | `hncm_local.db` (`:heaven-native-cloud-messaging`) | `hncm_local.db` | Module-internal | SQLiteOpenHelper tables | Module-managed |
 
 **DataStore (`PreferencesStore`):** Stores theme mode, notification/security preferences, and active H-SPVRS payment order/attempt IDs for recovery across process death.
@@ -381,20 +387,20 @@ Zero dangerous storage, Accessibility, Notification Listener, or `MANAGE_EXTERNA
 
 | # | Feature | Primary Status | Evidence / Current Behavior / Gap |
 | :- | :--- | :--- | :--- |
-| 1 | Project Build (`:app` + `:heaven-native-cloud-messaging`) | `WORKING` | `compile_applet` succeeded cleanly. |
-| 2 | Unit & Robolectric Test Suite | `WORKING` | 16 suites / 106 tests passed (0 fail, 0 err, 0 skip). |
-| 3 | Email / Password & OTP Auth | `PARTIALLY WORKING` | UI, `SupabaseAuthService`, 9 unit tests pass; live SMTP/OTP delivery unverified on device. |
-| 4 | Google Sign-In (`CredentialManager`) | `UNVERIFIED` | Implemented in `NativeGoogleSignInHelper`; requires real device + OAuth SHA-1 verification. |
-| 5 | Identity Linking / Duplicate-Account UX | `PARTIALLY WORKING` | Supabase error handling exists; no explicit in-app account-linking UI. |
+| 1 | Project Build (`:app` + `:heaven-native-cloud-messaging`) | `WORKING` | Debug & release Kotlin compile (`compileReleaseKotlin`, `processReleaseMainManifest`, `compile_applet`) succeeded. |
+| 2 | Unit & Robolectric Test Suite | `WORKING` | 16 suites / **109 tests passed** (0 fail, 0 err, 0 skip). |
+| 3 | Email / Password & OTP Auth | `PARTIALLY WORKING` | UI, `SupabaseAuthService`, 11 auth unit tests pass; live SMTP/OTP delivery unverified on device. |
+| 4 | Google Sign-In (`CredentialManager`) | `UNVERIFIED` | Implemented in `NativeGoogleSignInHelper`; requires physical device + OAuth SHA-1 verification. |
+| 5 | Identity Linking / Duplicate-Account Protection | `PARTIALLY WORKING` | `0` duplicate emails live; verified account links both `email` + `google`; `idx_profiles_email_lower_unique` + `IdentityConflict` mapping + tests live; physical-device dual-flow test pending. |
 | 6 | Guest Login & Restrictions | `NOT IMPLEMENTED` | No guest button or anonymous session flow (`signInAnonymously()` omitted). |
 | 7 | Onboarding & Player Profile Details | `WORKING` | Live `profiles` / `user_game_profiles`, `upsert_my_game_profile`, validation active. |
 | 8 | Session Persistence & Logout | `WORKING` | `SecureSessionStore` + confirm dialog + tests pass. |
 | 9 | Home Screen & Tournament Feed | `WORKING` | Live `games` / `tournaments` / `matches`, skeletons, empty/error states. |
 | 10 | Global Search (`SearchScreen`) | `WORKING` | Embedded in Home; `search_discoverable_matches` & `search_public_players` live. |
-| 11 | Games Management & Scoring Configs | `PARTIALLY WORKING` | 1 game, 4 maps, 3 types, 8 configs live; `game_scoring_configs = 0`. |
+| 11 | Games Management & Scoring Configs | `PARTIALLY WORKING` | 1 game, 4 maps, 3 types, 8 configs live; `game_scoring_configs = 0` (Console scope). |
 | 12 | Tournament Catalog & 1:1 Match Invariant | `WORKING` | 18 tournaments = 18 matches, 0 missing, 0 multi-match, slot trigger live. |
 | 13 | Solo / Duo / Squad Registration | `PARTIALLY WORKING` | 14 live registrations + RPC; real-device paid concurrency test pending. |
-| 14 | Completed Match Room Credential Hygiene | `NOT WORKING` | **4 completed matches** still expose non-empty `room_id`/`room_password`. |
+| 14 | Completed Match Room Credential Hygiene | `WORKING` | **FIXED:** `0` exposed completed matches + `trg_clear_room_creds_on_match_finish` trigger live (4 historical matches preserved). |
 | 15 | Match Scoring, Results & Disputes | `PARTIALLY WORKING` | RPCs live; `game_scoring_configs = 0`, end-to-end dispute flow unverified on device. |
 | 16 | Wallet Balances & Atomic Ledger | `WORKING` | 4/4 wallets provisioned, 0 orphans, audit tests pass. |
 | 17 | Add Money Order Creation (QR & 120s Timer) | `WORKING` | Live `payment_config = 1`, `create_payment_order` verified, 1 active order. |
@@ -402,64 +408,72 @@ Zero dangerous storage, Accessibility, Notification Listener, or `MANAGE_EXTERNA
 | 19 | H-SPVRS Official 6-App Registry (`v2`) | `WORKING` | Exact 6 official apps live; `com.jiopay` removed; Room v2 non-destructive migration. |
 | 20 | H-SPVRS Offline OCR & 9-Stage Preprocessor | `PARTIALLY WORKING` | Bundled ML Kit `16.0.1` + Robolectric tests pass; real-device receipt OCR untested. |
 | 21 | H-SPVRS Sharesheet & Processing Overlay | `PARTIALLY WORKING` | Intent filters, overlay, DataStore recovery tested; real-device UPI share untested. |
-| 22 | H-SPVRS Auto-Credit Verification (Case C) | `BLOCKED` | `auto_verification_enabled = false`; all 6 `signing_cert_sha256` arrays empty. |
+| 22 | H-SPVRS Auto-Credit Verification (Case C) | `BLOCKED` | Deferred by owner; `auto_verification_enabled = false`, cert pinning intentionally skipped. |
 | 23 | H-SPVRS Manual Review, Fraud & Reconciliation | `PARTIALLY WORKING` | RPCs & tables live; `0` live evidence/reconciliation records processed yet. |
 | 24 | Teams Management | `PARTIALLY WORKING` | Full UI + 11 RPCs live; `0` teams exist live, multi-user test pending. |
 | 25 | Overall Top 100 Leaderboard | `WORKING` | Capsule UI, `Display Name`, `PTS  N`, fixed personal card, 20 tests pass. |
 | 26 | Support Hub, Tickets & Bug Reports | `PARTIALLY WORKING` | UI + RPCs + `support-attachments` live; `support_channels = 0`, `tickets = 0`. |
 | 27 | Friday AI Support Assistant | `PARTIALLY WORKING` | 14 KB articles + `match_support_assistant` live; no live LLM, local template fallback. |
 | 28 | In-App Notifications & Permanent Read State | `WORKING` | 32 live rows, dedupe/preserve-read triggers, batch read RPCs, RT synced. |
-| 29 | Hyper Auto Reminders | `PARTIALLY WORKING` | 6 unit tests pass; uses destructive Room fallback; OEM Doze unverified. |
-| 30 | HNCM Cloud Messaging Backend | `BLOCKED` | `20261227000002_hncm_cloud_messaging.sql` not applied live (`hncm_*` missing). |
+| 29 | Hyper Auto Reminders | `PARTIALLY WORKING` | Destructive fallback **removed** + reopen/recovery test passes (7/7); OEM Doze physical-device test pending. |
+| 30 | HNCM Cloud Messaging Backend | `BLOCKED` | Explicitly deferred/excluded for this release; local fallback active. |
 | 31 | Settings & Theme Mode | `WORKING` | System/Light/Dark + DataStore + `user_preferences` (4/4 profiles). |
-| 32 | Legal Pages (Terms & Privacy) | `BLOCKED` | Both rows exist in `legal_pages` with `is_published = false`. |
+| 32 | Legal Pages (Terms & Privacy) | `BLOCKED` | Both rows exist in `legal_pages` with `is_published = false` and `content_len = 0` (owner copy required). |
 | 33 | Dynamic Update System (DUS) | `WORKING` | 1 config, 7 flags, 5 workflows live; `DusValidatorTest` 7/7 pass. |
 | 34 | Supabase Realtime Sync (22/27 tables) | `WORKING` | WebSocket client, backoff, heartbeat; 5 console/lookup tables intentionally excluded. |
-| 35 | Verified HTTPS App Links | `BLOCKED` | `AndroidManifest.xml` host is placeholder `YOUR_OFFICIAL_DOMAIN`. |
+| 35 | Verified HTTPS App Links | `BLOCKED` | `AndroidManifest.xml` host is placeholder `YOUR_OFFICIAL_DOMAIN` (owner domain required). |
 | 36 | Custom Scheme Deep Links | `WORKING` | `com.heaven.hyperesports://` + 13 `DeepLinkAndAuthTest` tests pass. |
 | 37 | Private Storage Buckets & Policies | `WORKING` | 5 buckets, 16 policies verified live. |
-| 38 | Release APK/AAB Signing Pipeline | `BLOCKED` | `my-upload-key.jks` absent from workspace. |
-| 39 | Supabase Migration Tracking Sync | `NOT WORKING` | Migrations `20261228000007..000009` applied live without `schema_migrations` entries. |
-| 40 | Account Deletion / Self-Service Recovery UI | `NOT IMPLEMENTED` | No in-app account deletion UI or RPC found (Play Store requirement). |
+| 38 | Release APK/AAB Signing Pipeline | `BLOCKED` | `my-upload-key.jks` and signing env vars absent from workspace (owner keystore required). |
+| 39 | Supabase Migration Tracking Sync | `WORKING` | **FIXED:** `20261228000007..000010` all reconciled in `schema_migrations` (`total = 29`). |
+| 40 | Account Deletion / Self-Service Recovery UI | `WORKING` | **FIXED:** `account_deletion_requests` + RLS + `request_account_deletion` RPC + Settings dialog + tests live. |
 
-**Exact Status Tally (40 Features Audited):** `WORKING`: **17** · `PARTIALLY WORKING`: **13** · `NOT WORKING`: **2** · `NOT IMPLEMENTED`: **2** · `BLOCKED`: **5** · `UNVERIFIED`: **1**.
+**Exact Status Tally (40 Features Audited):** `WORKING`: **20** · `PARTIALLY WORKING`: **13** · `NOT WORKING`: **0** · `NOT IMPLEMENTED`: **1** · `BLOCKED`: **5** · `UNVERIFIED`: **1**.
 
 ---
 
 ## 23. Known Bugs and Incomplete Features
 
-1. **HIGH — Completed Match Room Exposure:** 4 live completed matches still contain non-empty `room_id` or `room_password`.
-2. **MEDIUM — Migration Tracking Drift:** `20261228000007`–`20261228000009` are active on live PostgreSQL but missing from `supabase_migrations.schema_migrations`.
-3. **MEDIUM — Unapplied HNCM Backend:** `hncm_devices`, `hncm_messages`, `hncm_deliveries` do not exist on live Supabase.
-4. **MEDIUM — Empty Signing Cert Pins:** All 6 `payment_app_registry.signing_cert_sha256` arrays are empty (safe only while `auto_verification_enabled = false`).
-5. **MEDIUM — Unpublished Legal Pages:** `PRIVACY_POLICY` and `TERMS_OF_SERVICE` are `is_published = false`.
-6. **MEDIUM — Placeholder App Link Domain:** `AndroidManifest.xml` still uses `YOUR_OFFICIAL_DOMAIN`.
-7. **MEDIUM — Missing Account Deletion Flow:** Required by Google Play for apps with account creation.
-8. **MEDIUM — Destructive Migration on Reminders DB:** `ReminderDatabase` calls `.fallbackToDestructiveMigration(dropAllTables = true)`.
-9. **LOW — Metadata Drift:** `metadata.json` mentions *"Obsidian Crimson"* instead of *"Obsidian Monochrome"*.
-10. **LOW — Empty Operational Seeds:** `game_scoring_configs = 0`, `support_channels = 0`, `teams = 0`, `payment_evidence = 0`.
-11. **LOW — Over-Permissive Trigger Grants:** `anon` has `EXECUTE` on trigger functions `sync_games_status_flags` and `trg_sync_ai_kb_article_tsv`.
-12. **LOW — Play Policy Review Needed:** Justify `PACKAGE_USAGE_STATS` clearly in Google Play Console Data Safety / permission declaration (or provide graceful fallback without requiring it).
+### Resolved During v1.0.0 Production Readiness Pass
+- **RESOLVED — Completed Match Room Exposure:** Cleared credentials on all `4` completed matches and installed `trg_clear_room_creds_on_match_finish` trigger (`completed_room_exposed = 0`).
+- **RESOLVED — Migration Tracking Drift:** Reconciled `20261228000007..000010` in `supabase_migrations.schema_migrations` (`29` tracked).
+- **RESOLVED — Missing Account Deletion Flow:** Implemented `account_deletion_requests`, `request_account_deletion` RPC (preserves financial/legal ledger records), and Settings confirmation flow.
+- **RESOLVED — Destructive Migration on `ReminderDatabase`:** Removed `.fallbackToDestructiveMigration(dropAllTables = true)` and verified persistence across reopen.
+- **RESOLVED — Profile Email Uniqueness & Identity Conflict Handling:** Added `idx_profiles_email_lower_unique`, hardened auth triggers, and added `IdentityConflict` error mappings.
+- **RESOLVED — Over-Permissive Trigger Grants:** Revoked `anon`/`public` `EXECUTE` on `sync_games_status_flags` and `trg_sync_ai_kb_article_tsv`.
+- **RESOLVED — Version & Metadata Hygiene:** Updated `versionName` to exact `"1.0.0"` (`versionCode = 100`) and `metadata.json` to *"Obsidian Monochrome"*.
+
+### Remaining Open Blockers & Deferred Items
+1. **BLOCKER (Owner Action) — Unpublished Legal Pages:** `PRIVACY_POLICY` and `TERMS_OF_SERVICE` are empty (`content_len = 0`) and `is_published = false`.
+2. **BLOCKER (Owner Action) — Placeholder App Link Domain:** `AndroidManifest.xml` uses `YOUR_OFFICIAL_DOMAIN`.
+3. **BLOCKER (Owner Action) — Missing Release Keystore:** `my-upload-key.jks` and `KEYSTORE_PATH`/`STORE_PASSWORD`/`KEY_PASSWORD` are not available to generate a signed release APK/AAB.
+4. **DEFERRED (Explicitly Excluded) — UPI Signing Certificates:** `payment_app_registry.signing_cert_sha256` remains empty (`auto_verification_enabled = false`).
+5. **DEFERRED (Explicitly Excluded) — HNCM Cloud Migration:** `20261227000002_hncm_cloud_messaging.sql` skipped for this release scope.
+6. **DEFERRED (Separate Repo) — Management Console / `game_scoring_configs`:** Out of scope for Android workspace.
+7. **LOW — Play Policy Justification:** Prepare `PACKAGE_USAGE_STATS` justification in Google Play Console (or verify graceful UX when denied).
 
 ---
 
 ## 24. External Dependencies and Configuration
 
 - **Supabase Project:** `mkestgzcyybofaxwcteh` (Auth, PostgREST, Realtime, Storage, RPCs).
-- **Google Play Services / ML Kit:** Bundled `com.google.mlkit:text-recognition:16.0.1` (offline, no runtime model download).
-- **Google Identity:** AndroidX `CredentialManager` + GoogleID (`1.1.1`) — requires real SHA-1/SHA-256 registered in Google Cloud / Supabase Auth.
-- **Release Signing:** Requires `my-upload-key.jks` and signing env vars (never commit to Git).
+- **Google Play Services / ML Kit:** Bundled `com.google.mlkit:text-recognition:16.0.1` (offline).
+- **Google Identity:** AndroidX `CredentialManager` + GoogleID (`1.1.1`).
+- **Release Signing:** Requires owner-supplied `my-upload-key.jks` + `KEYSTORE_PATH`, `STORE_PASSWORD`, `KEY_PASSWORD`.
 - **Verified Web Domain:** Required for `assetlinks.json` and `autoVerify="true"` HTTPS App Links.
-- **Firebase:** `google-services` plugin applied with BOM `35.1.0`, though Firebase Auth/Firestore/AI Logic dependencies are commented out and unused.
+- **Firebase:** `google-services` plugin applied with BOM `35.1.0` (Firebase Auth/Firestore/AI deps unused/commented out).
 
 ---
 
 ## 25. Automated Testing Results
 
-Executed on **2026-12-28** during this audit:
+Executed on **2026-12-28** after all v1.0.0 fixes:
 
-- **Command:** `./gradlew :app:testDebugUnitTest --no-daemon` → **`BUILD SUCCESSFUL`**, **16 suites / 106 tests / 0 failures / 0 errors / 0 skipped**.
-- **Compilation:** `compile_applet` → **`Build succeeded - the applet is compiled`**.
+- **Command:** `./gradlew :app:testDebugUnitTest :app:processReleaseMainManifest :app:compileReleaseKotlin --no-daemon` → **`BUILD SUCCESSFUL`**.
+- **Tests:** **16 suites / 109 tests / 0 failures / 0 errors / 0 skipped**.
+- **Debug Compilation:** `compile_applet` → **`Build succeeded - the applet is compiled`**.
+- **Merged Manifest Metadata (both debug & release):** `android:versionName="1.0.0"`, `android:versionCode="100"`.
+- **Signed Release APK/AAB:** **BLOCKED** — `my-upload-key.jks` and signing secrets are not present in this environment.
 
 | Test Suite | Tests | Failures | Errors | Skipped |
 | :--- | :---: | :---: | :---: | :---: |
@@ -473,74 +487,74 @@ Executed on **2026-12-28** during this audit:
 | `HspvrsMigrationAndIntegrityRobolectricTest` | 3 | 0 | 0 | 0 |
 | `HspvrsOcrAndOverlayRobolectricTest` | 6 | 0 | 0 | 0 |
 | `HspvrsVerificationEnginesUnitTest` | 9 | 0 | 0 | 0 |
-| `HyperAutoRemindersTest` | 6 | 0 | 0 | 0 |
+| `HyperAutoRemindersTest` | 7 | 0 | 0 | 0 |
 | `LeaderboardAndWalletAuditUnitTest` | 12 | 0 | 0 | 0 |
 | `PaymentContinuityAndLeaderboardRobolectricTest` | 8 | 0 | 0 | 0 |
 | `SafeMarkdownParserTest` | 6 | 0 | 0 | 0 |
 | `SlotsAndSupportUnitTest` | 4 | 0 | 0 | 0 |
-| `SupabaseAuthUnitTest` | 9 | 0 | 0 | 0 |
-| **Total** | **106** | **0** | **0** | **0** |
-
-*Note:* Instrumented tests (`androidTest/`), emulator runs, and `adb` commands are unavailable in this cloud environment. Release APK/AAB compilation is blocked pending `my-upload-key.jks`.
+| `SupabaseAuthUnitTest` | 11 | 0 | 0 | 0 |
+| **Total** | **109** | **0** | **0** | **0** |
 
 ---
 
 ## 26. Manual Testing Requirements
 
-Before public release, run these tests on **physical Android devices** (API 26–35+ across OEM skins):
+Run on physical Android devices (API 26–35+) prior to public Play Store rollout:
 
-1. End-to-end Email/OTP signup, login, password/session expiry, and logout.
-2. Google Sign-In via `CredentialManager` with production SHA-1/SHA-256 fingerprint.
-3. Real-money (₹10–₹20) UPI deposit from **all 6 official apps** (BHIM, Google Pay, PhonePe, Paytm, Airtel Thanks, MyJio) → share receipt via Sharesheet → verify ML Kit OCR extraction accuracy, duplicate rejection, and process-kill recovery.
-4. Expired order recovery: verify `Restart Payment` reuses Order ID and `Submit Payment Evidence` blocks Gallery picker.
-5. Wallet withdrawal request → Management Console review → ledger update & notification.
-6. Multi-user Team create, logo upload, invite, join request, transfer leadership, disband.
-7. Paid Solo/Duo/Squad tournament registration concurrency & slot fill verification.
-8. Completed match room credential redaction & dispute submission/resolution.
-9. Friday AI chat online (`match_support_assistant`), offline fallback, image upload (`≤ 1 MB`), feedback, and clear chat.
-10. Hyper Auto Reminders delivery under Android Doze / Xiaomi / Samsung / OnePlus battery savers.
-11. Custom deep links + verified HTTPS App Links (`assetlinks.json`).
+1. End-to-end **Email OTP → Google Sign-In** and **Google Sign-In → Email OTP** flows confirming same canonical UID.
+2. Live **Request Account Deletion** flow (confirm blocked while enrolled/pending, succeeds when clean, signs out, retains ledger).
+3. Real-money (₹10–₹20) UPI deposit from **all 6 official apps** → Android Sharesheet → ML Kit OCR accuracy & process-kill recovery.
+4. Expired order recovery (`Restart Payment` same Order ID; `Submit Payment Evidence` blocks Gallery picker).
+5. Wallet withdrawal request → manual payout → ledger update & notification.
+6. Multi-user Team lifecycle & paid Solo/Duo/Squad registration concurrency.
+7. Completed match room credential redaction & dispute submission.
+8. Friday AI chat online (`match_support_assistant`), offline fallback, image upload (`≤ 1 MB`), feedback, clear chat.
+9. Hyper Auto Reminders delivery under Android Doze / OEM battery savers and post-reboot/post-update restoration.
+10. Custom deep links + verified HTTPS App Links (`assetlinks.json` once domain is supplied).
 
 ---
 
 ## 27. Production Readiness Assessment
 
-**Overall Status: `NOT READY FOR PUBLIC PRODUCTION RELEASE` (Alpha / Internal QA Ready)**
+**Overall Final Readiness Status: `NOT READY`** *(Release-candidate code & live security fixes complete; blocked on owner legal copy, verified App Links domain, release signing keystore, and physical-device QA.)*
 
-**Strengths:** Clean modular Kotlin/Compose architecture, 100% RLS coverage (63/63 tables), strong H-SPVRS fraud/safety posture (`auto_verification_enabled = false`, zero hardcoded receiver IDs, exact 6-app official registry), 100% 1-tournament-1-match invariant, zero orphaned wallets/prefs, polished Top 100 Leaderboard capsule UI, and 106/106 passing unit & Robolectric tests.
-
-**Hard Release Blockers:**
-1. 4 completed matches still expose room credentials (`room_id`/`room_password`).
-2. `TERMS_OF_SERVICE` and `PRIVACY_POLICY` are unpublished (`is_published = false`).
-3. No in-app account deletion workflow (Google Play requirement).
-4. Placeholder `YOUR_OFFICIAL_DOMAIN` in `AndroidManifest.xml` App Links.
-5. Missing release keystore (`my-upload-key.jks`) / CI signing verification.
-6. Real-device QA not yet performed for Google Sign-In, UPI Sharesheet OCR, and Doze reminders.
+| Area | Status & Evidence |
+| :--- | :--- |
+| Duplicate Account Fix | **Hardened** — `idx_profiles_email_lower_unique`, collision-safe triggers, `IdentityConflict` mappings, unit tests pass |
+| Existing Duplicate Accounts | **Verified Clean** — `4` users, `0` duplicate email groups; `1` dual-provider verified account on single UID |
+| Hyper Auto Reminders | **Fixed** — `.fallbackToDestructiveMigration` removed; explicit `MIGRATIONS`; reopen/recovery tests `7/7` pass |
+| Authentication | **Partially Verified** — `11/11` auth tests pass; live physical-device dual-flow & SMTP test pending |
+| Tournament Security | **Fixed** — `completed_room_exposed = 0` + `trg_clear_room_creds_on_match_finish` trigger live; historical rows preserved |
+| Wallet / H-SPVRS | **Verified (Manual Review Mode)** — atomic ledger, 6-app v2 registry, `auto_verification_enabled = false`, cert pinning deferred |
+| Legal Pages | **BLOCKED** — both pages empty & `is_published = false` (owner copy required) |
+| Account Deletion | **Implemented** — `account_deletion_requests` + RLS + RPC + Settings UI + tests pass |
+| App Links | **BLOCKED** — `YOUR_OFFICIAL_DOMAIN` placeholder (owner domain required) |
+| Supabase | **Updated** — migration `20261228000010` applied; `29` tracked migrations; `64/64` tables RLS-enabled |
+| Version Name / Code | **`1.0.0`** / **`100`** (verified in both debug & release merged manifests) |
+| Release Signing | **BLOCKED** — `my-upload-key.jks` & passwords unavailable in workspace |
+| Release APK/AAB | **BLOCKED** — release Kotlin & manifest compile, signed artifact requires owner keystore |
+| Automated Tests | **`109/109` Passed** (16 suites, 0 failures, 0 errors, 0 skipped) |
+| Manual Testing | **Pending** — physical-device QA checklist (Sec. 26) required before launch |
 
 ---
 
 ## 28. Remaining Implementation Roadmap
 
-| Priority | Action Item | Owner / Layer |
+| Priority | Action Item | Owner |
 | :---: | :--- | :--- |
-| **P0** | Clear/mask `room_id` & `room_password` on completed matches and add server trigger/guard | Supabase |
-| **P0** | Publish final `TERMS_OF_SERVICE` and `PRIVACY_POLICY` (`is_published = true`) | Legal / Supabase |
-| **P0** | Implement Play-compliant in-app Account Deletion flow + RPC | Android + Supabase |
-| **P0** | Replace `YOUR_OFFICIAL_DOMAIN` and host `.well-known/assetlinks.json` | Android + Infra |
-| **P0** | Provision `my-upload-key.jks` + CI secrets and validate signed Release AAB | DevOps / Release |
-| **P1** | Reconcile `supabase_migrations.schema_migrations` entries for `20261228000007..000009` | Supabase |
-| **P1** | Apply `20261227000002_hncm_cloud_messaging.sql` (or formally retire HNCM cloud mode) | Supabase + Android |
-| **P1** | Pin real SHA-256 signing certs on all 6 `payment_app_registry` apps before considering auto-credit | Security / Supabase |
-| **P1** | Seed `game_scoring_configs` and active `support_channels`; run real-device QA checklist (Sec. 26) | Ops + QA |
-| **P2** | Replace `.fallbackToDestructiveMigration` on `ReminderDatabase` with explicit migrations | Android |
-| **P2** | Revoke `anon` `EXECUTE` on `sync_games_status_flags` & `trg_sync_ai_kb_article_tsv` | Supabase |
-| **P2** | Update `metadata.json` description from *"Obsidian Crimson"* to *"Obsidian Monochrome"* | Repo Hygiene |
-| **P2** | Document `PACKAGE_USAGE_STATS` justification for Play Console review | Play Release |
+| **P0** | Publish final `TERMS_OF_SERVICE` & `PRIVACY_POLICY` content (`is_published = true`) | Owner / Legal |
+| **P0** | Provide verified domain, replace `YOUR_OFFICIAL_DOMAIN`, and host `.well-known/assetlinks.json` | Owner / Infra |
+| **P0** | Provide `my-upload-key.jks` + signing secrets and generate/verify signed Release AAB (`1.0.0` / `100`) | Owner / Release |
+| **P0** | Execute physical-device QA checklist (Sec. 26), incl. Email↔Google login & real UPI receipt shares | QA |
+| **P1** | Confirm Play Store Console versionCode `100` is unused on target track & submit `PACKAGE_USAGE_STATS` justification | Owner / Play Release |
+| **P2** | *(Deferred)* Configure UPI signing certificate pins when ready to evaluate auto-verification | Owner / Security |
+| **P2** | *(Deferred)* Apply HNCM cloud migration if cloud push is enabled in a future release | Backend |
 
 ---
 
 ## 29. Important Technical Notes
 
-- **Audit Integrity:** Every table count, RPC name, trigger count, storage policy, test result, and `payment_config` flag in this file was queried live on 2026-12-28 with zero source modifications.
-- **No Duplicate Documentation:** Existing `/PRODUCTION.md` was updated in place. Existing companion docs (`BACKEND.md`, `DEEP_LINKS.md`, `docs/HNCM_SDK_AND_INTEGRATION.md`) were left untouched; defer to `/PRODUCTION.md` as the current unified baseline where older docs differ.
-- **Changelog Summary (vs. 2026-12-26 snapshot):** Public tables grew from `26` → `63`; unit/Robolectric tests grew from `31` → `106` (16 suites); H-SPVRS v2 (6 official apps, bundled ML Kit `16.0.1`, 9-stage preprocessor, processing overlay, Room v2 migration), Top 100 Overall capsule leaderboard, Friday AI KB platform, and DUS were all added and verified.
+- **Audit & Implementation Integrity:** All live database metrics, RPC checks, test counts (`109/109`), and debug/release merged manifest metadata (`versionName = "1.0.0"`, `versionCode = 100`) were verified on 2026-12-28.
+- **No Duplicate Documentation:** Existing `/PRODUCTION.md` was updated in place.
+- **Management Console Isolation:** The separate Management Console repository was never accessed or modified.
+- **Changelog Summary (v1.0.0 Readiness Pass):** Public tables `63` → `64` (`account_deletion_requests`), tracked migrations `25` → `29` (`20261228000007..000010`), exposed completed match room creds `4` → `0`, tests `106` → `109` (16 suites), `versionName` `"1.0.0-alpha"` → `"1.0.0"` (`versionCode = 100`), destructive Room fallback removed.

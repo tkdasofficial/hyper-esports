@@ -45,6 +45,7 @@ interface SupabaseAuthApi {
         gameUid: String
     ): AuthResult<RemoteProfile>
     suspend fun isUsernameAvailable(accessToken: String, username: String): AuthResult<Boolean>
+    suspend fun requestAccountDeletion(accessToken: String, reason: String? = null): AuthResult<String>
 }
 
 /**
@@ -305,6 +306,41 @@ class SupabaseAuthService(
             }
         }
 
+    override suspend fun requestAccountDeletion(
+        accessToken: String,
+        reason: String?
+    ): AuthResult<String> = withContext(Dispatchers.IO) {
+        val payload = JSONObject()
+            .put("p_reason", reason?.trim()?.takeIf { it.isNotEmpty() } ?: JSONObject.NULL)
+            .toString()
+            .toRequestBody(jsonMediaType)
+
+        val request = baseRequest("$baseUrl/rest/v1/rpc/request_account_deletion")
+            .header("Authorization", "Bearer $accessToken")
+            .post(payload)
+            .build()
+
+        execute(request) { code, rawBody ->
+            when {
+                code == 401 -> AuthResult.Failure(AuthError.SessionExpired())
+                code in 200..299 -> {
+                    val msg = runCatching {
+                        JSONObject(rawBody).optString("message", "").takeIf { it.isNotBlank() }
+                    }.getOrNull() ?: "Account deletion request submitted."
+                    AuthResult.Success(msg)
+                }
+                else -> {
+                    val serverMsg = runCatching {
+                        JSONObject(rawBody).optString("message", "").takeIf { it.isNotBlank() }
+                    }.getOrNull()
+                    AuthResult.Failure(
+                        AuthError.ServerError(serverMsg ?: "Could not submit account deletion request. Please try again.")
+                    )
+                }
+            }
+        }
+    }
+
     private suspend fun patchProfile(
         accessToken: String,
         userId: String,
@@ -469,6 +505,16 @@ class SupabaseAuthService(
 
             msg.contains("nonce") ->
                 AuthError.GoogleConfigurationError("Google sign-in security check failed (nonce mismatch). Please try again.")
+
+            errorCode in setOf("identity_already_exists", "email_exists", "user_already_exists") ||
+                msg.contains("already linked") || msg.contains("different identity") ->
+                AuthError.IdentityConflict()
+
+            errorCode == "manual_linking_disabled" ->
+                AuthError.IdentityConflict("Sign in using the verified method originally registered for this email.")
+
+            errorCode == "email_not_confirmed" || msg.contains("email not confirmed") ->
+                AuthError.IdentityConflict("Please verify your email address using the 8-digit code before signing in.")
 
             msg.contains("signup") && msg.contains("disabled") ->
                 AuthError.ServerError("New account sign-ups are currently disabled.")

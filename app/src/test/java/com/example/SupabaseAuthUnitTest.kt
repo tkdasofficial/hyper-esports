@@ -40,6 +40,8 @@ class SupabaseAuthUnitTest {
         var lastGoogleNonce: String? = null
         var signOutCalled: Boolean = false
         var refreshCalled: Boolean = false
+        var deleteAccountResult: AuthResult<String> = AuthResult.Success("Account deletion request submitted.")
+        var lastDeleteReason: String? = null
 
         override suspend fun sendEmailOtp(email: String): AuthResult<Unit> {
             lastEmailSent = email
@@ -129,6 +131,11 @@ class SupabaseAuthUnitTest {
 
         override suspend fun isUsernameAvailable(accessToken: String, username: String): AuthResult<Boolean> =
             AuthResult.Success(usernameAvailable)
+
+        override suspend fun requestAccountDeletion(accessToken: String, reason: String?): AuthResult<String> {
+            lastDeleteReason = reason
+            return deleteAccountResult
+        }
     }
 
     private fun sampleSession(
@@ -349,5 +356,56 @@ class SupabaseAuthUnitTest {
         assertEquals("Dec 2026", p.memberSince)
         assertEquals("hyper_ace", p.username)
         assertEquals("HX_ACE", p.ign)
+    }
+
+    @Test
+    fun unifiedIdentity_emailOtpThenGoogle_andGoogleThenEmailOtp_resolveSameCanonicalUid() = runTest {
+        val store = FakeSessionStorage()
+        val api = FakeSupabaseApi()
+        val canonicalUid = "canonical-uid-99"
+        val email = "verified@hyper.gg"
+        val canonicalProfile = sampleProfile(canonicalUid, email, AuthProvider.EMAIL, step = 3)
+        val repo = SupabaseAuthRepository(api, store, {}, {}, { 1_000_000_000L })
+
+        // Flow 1: Email/OTP signup -> Google login -> same canonical UID
+        api.verifyOtpResult = AuthResult.Success(sampleSession(canonicalUid, email, AuthProvider.EMAIL))
+        api.profileResult = AuthResult.Success(canonicalProfile)
+        val otpBundle = repo.verifyEmailOtp(email, "12345678")
+        assertTrue(otpBundle is AuthResult.Success)
+        assertEquals(canonicalUid, (otpBundle as AuthResult.Success).data.session.userId)
+
+        api.googleResult = AuthResult.Success(sampleSession(canonicalUid, email, AuthProvider.GOOGLE))
+        val googleBundle = repo.signInWithGoogle("jwt", "nonce", "Aarav")
+        assertTrue(googleBundle is AuthResult.Success)
+        assertEquals(canonicalUid, (googleBundle as AuthResult.Success).data.session.userId)
+        assertEquals(canonicalUid, googleBundle.data.profile.id)
+
+        // Flow 2: Google signup -> Email/OTP login -> same canonical UID
+        repo.signOut()
+        val secondGoogle = repo.signInWithGoogle("jwt", "nonce", "Aarav")
+        assertTrue(secondGoogle is AuthResult.Success)
+        assertEquals(canonicalUid, (secondGoogle as AuthResult.Success).data.profile.id)
+
+        val secondOtp = repo.verifyEmailOtp(email, "87654321")
+        assertTrue(secondOtp is AuthResult.Success)
+        assertEquals(canonicalUid, (secondOtp as AuthResult.Success).data.profile.id)
+    }
+
+    @Test
+    fun requestAccountDeletion_returnsSuccess_andClearsSessionOnExpiredToken() = runTest {
+        val store = FakeSessionStorage()
+        val api = FakeSupabaseApi()
+        val session = sampleSession("uid-del", "del@hyper.gg", AuthProvider.EMAIL)
+        store.save(session)
+        val repo = SupabaseAuthRepository(api, store, {}, {}, { 1_000_000_000L })
+
+        val ok = repo.requestAccountDeletion("No longer playing")
+        assertTrue(ok is AuthResult.Success)
+        assertEquals("No longer playing", api.lastDeleteReason)
+
+        api.deleteAccountResult = AuthResult.Failure(AuthError.SessionExpired())
+        val expired = repo.requestAccountDeletion("Retry")
+        assertTrue(expired is AuthResult.Failure && expired.error is AuthError.SessionExpired)
+        assertNull(store.load())
     }
 }

@@ -856,6 +856,9 @@ private fun HyperAppShell(
                                     popUpTo(0) { inclusive = true }
                                 }
                             }
+                        },
+                        onRequestAccountDeletion = { reason, onDeleted ->
+                            viewModel.requestAccountDeletion(reason = reason, onDeleted = onDeleted)
                         }
                     )
                 }

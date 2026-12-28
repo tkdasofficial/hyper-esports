@@ -249,6 +249,65 @@ class HyperAutoRemindersTest {
         assertEquals("Near Match", postedNotifications.single().title)
     }
 
+    @Test
+    fun reminderDatabase_preservesRecordsAcrossReopen_withoutDestructiveFallback() = runTest {
+        val dbName = "test_reminders_persistence_${System.nanoTime()}.db"
+        try {
+            val firstDb = ReminderDatabase.buildDatabase(context, name = dbName, allowMainThreadQueries = true)
+            val scheduledEntity = ReminderEntity(
+                reminderId = "tour_t100_TOURNAMENT_JOIN_30M",
+                eventType = ReminderEventType.TOURNAMENT_JOIN_30M,
+                relatedEntityId = "t100",
+                scheduledAtEpochMillis = fakeNow + 45L * 60L * 1000L,
+                state = ReminderState.SCHEDULED,
+                title = "Persistence Cup",
+                description = "Match starts in 30 minutes.",
+                channelId = "tournament_reminders",
+                deepLinkUri = "com.heaven.hyperesports://tournament/t100",
+                lastKnownStatus = "UPCOMING",
+                createdAtEpochMillis = fakeNow - 10_000L,
+                updatedAtEpochMillis = fakeNow - 5_000L
+            )
+            val cancelledEntity = scheduledEntity.copy(
+                reminderId = "tour_t101_TOURNAMENT_JOIN_10M",
+                relatedEntityId = "t101",
+                state = ReminderState.CANCELLED,
+                title = "Cancelled Cup"
+            )
+            firstDb.reminderDao().upsert(scheduledEntity)
+            firstDb.reminderDao().upsert(cancelledEntity)
+            firstDb.close()
+
+            // Reopen simulating app upgrade / process restart using production builder (no destructive fallback)
+            val reopenedDb = ReminderDatabase.buildDatabase(context, name = dbName, allowMainThreadQueries = true)
+            val keptScheduled = reopenedDb.reminderDao().getById(scheduledEntity.reminderId)
+            val keptCancelled = reopenedDb.reminderDao().getById(cancelledEntity.reminderId)
+            assertNotNull(keptScheduled)
+            assertEquals(scheduledEntity, keptScheduled)
+            assertNotNull(keptCancelled)
+            assertEquals(ReminderState.CANCELLED, keptCancelled?.state)
+
+            // Boot / package-replaced recovery keeps cancelled record untouched and reschedules future once
+            val recoveryEngine = HyperAutoRemindersEngine(
+                context = context,
+                dao = reopenedDb.reminderDao(),
+                scheduler = ReminderScheduler(context),
+                notifier = { true },
+                nowProvider = { fakeNow }
+            )
+            recoveryEngine.recoverAfterBoot()
+            recoveryEngine.recoverAfterBoot()
+            assertEquals(ReminderState.SCHEDULED, reopenedDb.reminderDao().getById(scheduledEntity.reminderId)?.state)
+            assertEquals(ReminderState.CANCELLED, reopenedDb.reminderDao().getById(cancelledEntity.reminderId)?.state)
+            assertEquals(2, reopenedDb.reminderDao().getByEventTypes(
+                listOf(ReminderEventType.TOURNAMENT_JOIN_30M, ReminderEventType.TOURNAMENT_JOIN_10M)
+            ).size)
+            reopenedDb.close()
+        } finally {
+            context.deleteDatabase(dbName)
+        }
+    }
+
     private fun sampleTournament(
         id: String,
         startsAt: Long,

@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.BatterySaver
 import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -37,12 +38,15 @@ import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,13 +77,14 @@ import com.example.ui.components.HyperSwitch
 import com.example.ui.components.HyperTopBar
 import com.example.ui.theme.HyperTheme
 import com.example.ui.viewmodel.HyperUiState
+import kotlinx.coroutines.launch
 
 /**
  * Settings screen matching the web blueprint:
  * - Beveled APPEARANCE selector (`System`, `Light`, `Dark`)
  * - Grouped NOTIFICATIONS toggles with blueprint monochrome switches
  * - Grouped SECURITY toggles
- * - ACCOUNT & LEGAL links + Log Out button
+ * - ACCOUNT & LEGAL links + Delete Account request + Log Out button
  */
 @Composable
 fun SettingsScreen(
@@ -92,9 +97,16 @@ fun SettingsScreen(
     onOpenSupport: () -> Unit,
     onOpenTerms: () -> Unit,
     onOpenPrivacy: () -> Unit,
-    onLogoutConfirmed: () -> Unit
+    onLogoutConfirmed: () -> Unit,
+    onRequestAccountDeletion: suspend (String?, () -> Unit) -> Result<String> = { _, _ ->
+        Result.failure(IllegalStateException("Account deletion unavailable."))
+    }
 ) {
     var showLogoutDialog by remember { mutableStateOf(false) }
+    var showDeleteAccountDialog by remember { mutableStateOf(false) }
+    var isDeletingAccount by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var systemNotificationsEnabled by remember {
@@ -326,6 +338,14 @@ fun SettingsScreen(
                             SettingsBlueprintNavRow(Icons.Filled.Description, "Terms & Conditions", onOpenTerms)
                             HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.elevatedSurface)
                             SettingsBlueprintNavRow(Icons.Filled.PrivacyTip, "Privacy Policy", onOpenPrivacy)
+                            HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.elevatedSurface)
+                            SettingsBlueprintNavRow(
+                                icon = Icons.Filled.DeleteForever,
+                                label = "Request Account Deletion",
+                                subtitle = "Remove profile data after 30 days (ledger retained)",
+                                onClick = { if (!isDeletingAccount) showDeleteAccountDialog = true },
+                                modifier = Modifier.testTag("settings_delete_account_button")
+                            )
                         }
                     }
                 }
@@ -366,6 +386,13 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(12.dp))
                 }
             }
+
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(16.dp)
+            )
         }
     }
 
@@ -379,6 +406,31 @@ fun SettingsScreen(
                 onLogoutConfirmed()
             },
             onDismiss = { showLogoutDialog = false }
+        )
+    }
+
+    if (showDeleteAccountDialog) {
+        HyperConfirmDialog(
+            title = "Request Account Deletion",
+            message = "Your account will be marked for deletion and signed out. Personal profile data is scheduled for removal/anonymization after 30 days. Financial and legal transaction records are securely retained as required by law. Active tournaments, pending orders, or withdrawals must be completed first.",
+            confirmText = if (isDeletingAccount) "Submitting..." else "Request Deletion",
+            onConfirm = {
+                if (isDeletingAccount) return@HyperConfirmDialog
+                showDeleteAccountDialog = false
+                isDeletingAccount = true
+                scope.launch {
+                    val result = onRequestAccountDeletion("User requested via Settings") {
+                        onLogoutConfirmed()
+                    }
+                    isDeletingAccount = false
+                    result.onFailure { err ->
+                        snackbarHostState.showSnackbar(
+                            err.message ?: "Could not submit account deletion request."
+                        )
+                    }
+                }
+            },
+            onDismiss = { showDeleteAccountDialog = false }
         )
     }
 }
@@ -430,10 +482,11 @@ private fun SettingsBlueprintNavRow(
     icon: ImageVector,
     label: String,
     onClick: () -> Unit,
-    subtitle: String? = null
+    subtitle: String? = null,
+    modifier: Modifier = Modifier
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .height(if (subtitle != null) 62.dp else 54.dp)
             .clickable(onClick = onClick)

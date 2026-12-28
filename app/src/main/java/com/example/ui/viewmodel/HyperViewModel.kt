@@ -2373,6 +2373,24 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(statusBannerMessage = null) }
     }
 
+    suspend fun requestAccountDeletion(
+        reason: String? = null,
+        onDeleted: () -> Unit
+    ): Result<String> {
+        return when (val res = authRepo.requestAccountDeletion(reason)) {
+            is AuthResult.Success -> {
+                logout(onDeleted)
+                Result.success(res.data)
+            }
+            is AuthResult.Failure -> {
+                if (res.error is AuthError.SessionExpired) {
+                    logout(onDeleted)
+                }
+                Result.failure(IllegalStateException(res.error.userMessage))
+            }
+        }
+    }
+
     fun logout(onLoggedOut: () -> Unit) {
         otpTimerJob?.cancel()
         aiReplyJob?.cancel()

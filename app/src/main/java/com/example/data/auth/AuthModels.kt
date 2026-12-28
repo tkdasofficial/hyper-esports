@@ -77,6 +77,8 @@ sealed class AuthError(val userMessage: String) {
     data class GoogleConfigurationError(val detail: String = "Google Sign-In could not be completed. Verify Google OAuth setup and try again.") : AuthError(detail)
     data class SessionExpired(val detail: String = "Your session has expired. Please sign in again.") : AuthError(detail)
     data class UsernameTaken(val detail: String = "Username is already taken.") : AuthError(detail)
+    data class IdentityConflict(val detail: String = "This email is already linked to another sign-in identity. Sign in with the original verified method.") : AuthError(detail)
+    data class AccountPendingDeletion(val detail: String = "This account is currently scheduled for deletion. Contact support if you wish to restore it.") : AuthError(detail)
     data class ServerError(val detail: String = "Authentication failed. Please try again.") : AuthError(detail)
 }
 

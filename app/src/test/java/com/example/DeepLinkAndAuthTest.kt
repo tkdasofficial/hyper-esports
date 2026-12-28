@@ -110,6 +110,15 @@ class DeepLinkAndAuthTest {
 
         val expiredOtp = svc.mapAuthError(403, """{"error_code":"otp_expired","msg":"Token has expired or is invalid"}""", true)
         assertTrue(expiredOtp is AuthError.ExpiredOtp)
+
+        val conflict = svc.mapAuthError(422, """{"error_code":"identity_already_exists","msg":"Identity is already linked"}""", false)
+        assertTrue(conflict is AuthError.IdentityConflict)
+
+        val manualLinking = svc.mapAuthError(422, """{"error_code":"manual_linking_disabled","msg":"Manual linking disabled"}""", false)
+        assertTrue(manualLinking is AuthError.IdentityConflict)
+
+        val unconfirmed = svc.mapAuthError(400, """{"error_code":"email_not_confirmed","msg":"Email not confirmed"}""", false)
+        assertTrue(unconfirmed is AuthError.IdentityConflict)
     }
 
     // --- Profile Sync Retry & Rollback Tests ---
@@ -145,6 +154,7 @@ class DeepLinkAndAuthTest {
             override suspend fun updateGameProfile(accessToken: String, userId: String, ign: String, gameUid: String) = AuthResult.Success(sampleProfile)
             override suspend fun updateFullProfile(accessToken: String, userId: String, legalName: String, username: String, dateOfBirth: String, ign: String, gameUid: String) = AuthResult.Success(sampleProfile)
             override suspend fun isUsernameAvailable(accessToken: String, username: String) = AuthResult.Success(true)
+            override suspend fun requestAccountDeletion(accessToken: String, reason: String?) = AuthResult.Success("ok")
         }
 
         val repo = SupabaseAuthRepository(api, store, {}, {}, { 1_000_000_000L })
@@ -177,6 +187,7 @@ class DeepLinkAndAuthTest {
             override suspend fun updateGameProfile(accessToken: String, userId: String, ign: String, gameUid: String) = AuthResult.Failure(AuthError.ServerError())
             override suspend fun updateFullProfile(accessToken: String, userId: String, legalName: String, username: String, dateOfBirth: String, ign: String, gameUid: String) = AuthResult.Failure(AuthError.ServerError())
             override suspend fun isUsernameAvailable(accessToken: String, username: String) = AuthResult.Success(true)
+            override suspend fun requestAccountDeletion(accessToken: String, reason: String?) = AuthResult.Success("ok")
         }
 
         val repo = SupabaseAuthRepository(api, store, {}, { cleared = true }, { 1_000_000_000L })
