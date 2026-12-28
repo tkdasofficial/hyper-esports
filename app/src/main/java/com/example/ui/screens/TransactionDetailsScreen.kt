@@ -27,19 +27,14 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.ReceiptLong
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -55,9 +50,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.payment.PaymentDisplayState
 import com.example.data.payment.PaymentOrder
 import com.example.data.payment.PaymentOrderStatus
-import com.example.data.payment.UpiAppDetector
 import com.example.ui.components.ChamferedFrameSurface
 import com.example.ui.components.HyperGroupedCard
 import com.example.ui.components.HyperPrimaryButton
@@ -69,15 +64,15 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 
 /**
- * H-SPVRS Transaction Details screen with strict status-based actions:
- * - Successful / Credited: verification details & timestamps (no resubmission).
- * - Expired: `Restart Payment` (same Order ID, fresh 2-min attempt) AND
- *   `Submit Payment Evidence` (NO Gallery picker — launches installed UPI app so user
- *   shares the receipt back via Android Sharesheet; notes Support Assistant fallback).
- * - Manual Review Pending / Under Review: submission timestamp & SLA (duplicate blocked).
- * - Rejected: admin rejection reason & `Contact Support Assistant` (NO restart/resubmit).
+ * H-SPVRS Transaction Details screen with strict single-session rules:
+ * - Active (unexpired): `Open Active Payment Session`.
+ * - Expired: Displays `Payment Session Expired` (no Restart, no Retry, no Resume,
+ *   no direct evidence submission). Notes session expiry != payment failure and
+ *   offers `Ask Friday Support Assistant` for paid-but-not-credited investigations.
+ * - Pending / Under Review: verification in progress / manual review SLA.
+ * - Successful: wallet credit details & timestamps.
+ * - Rejected: rejection reason & `Ask Friday Support Assistant`.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TransactionDetailsScreen(
     order: PaymentOrder?,
@@ -85,15 +80,9 @@ fun TransactionDetailsScreen(
     onBack: () -> Unit,
     onRefreshOrder: (String) -> Unit,
     onOpenActivePaymentOrder: (PaymentOrder) -> Unit,
-    onRestartOrder: suspend (String) -> Result<PaymentOrder>,
     onOpenSupportAssistant: (String?) -> Unit
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
-    var showUpiShareGuideSheet by remember { mutableStateOf(false) }
-
-    val discovery = remember(context) { UpiAppDetector.discover(context) }
 
     LaunchedEffect(order?.id) {
         order?.id?.let(onRefreshOrder)
@@ -133,6 +122,7 @@ fun TransactionDetailsScreen(
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
+                    val displayState = order.displayState()
                     // Hero Status Card
                     item {
                         ChamferedFrameSurface(
@@ -151,21 +141,21 @@ fun TransactionDetailsScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    val icon = when {
-                                        order.status.isFinalSuccess -> Icons.Filled.CheckCircle
-                                        order.status == PaymentOrderStatus.REJECTED -> Icons.Filled.ErrorOutline
-                                        order.status.isInReview -> Icons.Filled.HourglassTop
-                                        order.status == PaymentOrderStatus.EXPIRED -> Icons.Filled.Schedule
-                                        else -> Icons.Filled.ReceiptLong
+                                    val icon = when (displayState) {
+                                        PaymentDisplayState.SUCCESS -> Icons.Filled.CheckCircle
+                                        PaymentDisplayState.REJECTED -> Icons.Filled.ErrorOutline
+                                        PaymentDisplayState.PENDING, PaymentDisplayState.MANUAL_REVIEW -> Icons.Filled.HourglassTop
+                                        PaymentDisplayState.EXPIRED -> Icons.Filled.Schedule
+                                        PaymentDisplayState.ACTIVE -> Icons.Filled.ReceiptLong
                                     }
-                                    val tint = when {
-                                        order.status == PaymentOrderStatus.REJECTED -> MaterialTheme.colorScheme.error
-                                        order.status.isFinalSuccess -> MaterialTheme.colorScheme.onSurface
+                                    val tint = when (displayState) {
+                                        PaymentDisplayState.REJECTED, PaymentDisplayState.EXPIRED -> MaterialTheme.colorScheme.error
+                                        PaymentDisplayState.SUCCESS -> MaterialTheme.colorScheme.onSurface
                                         else -> HyperTheme.colors.supportingText
                                     }
                                     Icon(
                                         imageVector = icon,
-                                        contentDescription = order.status.displayLabel,
+                                        contentDescription = displayState.title,
                                         tint = tint,
                                         modifier = Modifier.size(26.dp)
                                     )
@@ -179,7 +169,7 @@ fun TransactionDetailsScreen(
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
                                         Text(
-                                            text = order.status.displayLabel,
+                                            text = displayState.title,
                                             style = MaterialTheme.typography.labelMedium.copy(
                                                 fontWeight = FontWeight.Bold
                                             ),
@@ -233,7 +223,7 @@ fun TransactionDetailsScreen(
                                     }
                                 }
 
-                                if (order.status.isInReview) {
+                                if (displayState == PaymentDisplayState.EXPIRED) {
                                     Surface(
                                         shape = RoundedCornerShape(12.dp),
                                         color = HyperTheme.colors.deepSurface,
@@ -241,7 +231,27 @@ fun TransactionDetailsScreen(
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Text(
-                                            text = "Your evidence is queued for manual verification. Estimated SLA: ${order.slaLabel ?: "24–48 hours"}. Duplicate submissions are blocked.",
+                                            text = "Payment Session Expired is a session status — it does not prove your UPI transaction failed. Each order allows one payment session and cannot be restarted.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = HyperTheme.colors.supportingText,
+                                            modifier = Modifier.padding(12.dp)
+                                        )
+                                    }
+                                }
+
+                                if (displayState == PaymentDisplayState.PENDING || displayState == PaymentDisplayState.MANUAL_REVIEW) {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = HyperTheme.colors.deepSurface,
+                                        border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = if (displayState == PaymentDisplayState.PENDING) {
+                                                "Verification is in progress. Already submitted evidence continues processing even if the session window ends."
+                                            } else {
+                                                "Your payment is under manual review. Estimated SLA: ${order.slaLabel ?: "24–48 hours"}. Duplicate submissions are blocked."
+                                            },
                                             style = MaterialTheme.typography.bodySmall,
                                             color = HyperTheme.colors.supportingText,
                                             modifier = Modifier.padding(12.dp)
@@ -267,53 +277,47 @@ fun TransactionDetailsScreen(
                         }
                     }
 
-                    // Status-Specific Action Buttons
+                    // Status-Specific Action Buttons (One Order = One Session = One Attempt)
                     item {
-                        when {
-                            order.status.isPayableNow -> {
+                        when (displayState) {
+                            PaymentDisplayState.ACTIVE -> {
                                 HyperPrimaryButton(
-                                    text = "Resume Payment Order",
+                                    text = "Open Active Payment Session",
                                     leadingIcon = Icons.Filled.Schedule,
                                     onClick = { onOpenActivePaymentOrder(order) },
                                     modifier = Modifier.fillMaxWidth(),
                                     testTag = "tx_details_resume_button"
                                 )
                             }
-                            order.status == PaymentOrderStatus.EXPIRED -> {
+                            PaymentDisplayState.EXPIRED -> {
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = HyperTheme.colors.cardSurface,
+                                        border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = "Paid successfully through UPI but wallet credit is missing? Do not pay again. Ask Friday Support Assistant with Order ${order.orderCode} to submit your receipt and open a manual investigation ticket.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.padding(12.dp)
+                                        )
+                                    }
                                     HyperPrimaryButton(
-                                        text = if (isBusy) "Restarting..." else "Restart Payment",
-                                        leadingIcon = Icons.Filled.Refresh,
+                                        text = "Ask Friday Support Assistant",
+                                        leadingIcon = Icons.AutoMirrored.Filled.HelpOutline,
                                         enabled = !isBusy,
-                                        onClick = {
-                                            scope.launch {
-                                                val res = onRestartOrder(order.id)
-                                                res.onSuccess { restarted ->
-                                                    onOpenActivePaymentOrder(restarted)
-                                                }.onFailure {
-                                                    snackbarHostState.showSnackbar(
-                                                        it.message ?: "Unable to restart payment order."
-                                                    )
-                                                }
-                                            }
-                                        },
+                                        onClick = { onOpenSupportAssistant(order.id) },
                                         modifier = Modifier.fillMaxWidth(),
-                                        testTag = "tx_details_restart_button"
-                                    )
-                                    // Route B2: NO Gallery picker here! Opens UPI app share flow only.
-                                    HyperSecondaryButton(
-                                        text = "Submit Payment Evidence",
-                                        leadingIcon = Icons.Filled.Share,
-                                        onClick = { showUpiShareGuideSheet = true },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        testTag = "tx_details_submit_evidence_button"
+                                        testTag = "tx_details_contact_support_button"
                                     )
                                 }
                             }
-                            order.status == PaymentOrderStatus.REJECTED -> {
+                            PaymentDisplayState.REJECTED -> {
                                 // Strictly NO restart or resubmission for rejected orders
                                 HyperPrimaryButton(
-                                    text = "Contact Support Assistant",
+                                    text = "Ask Friday Support Assistant",
                                     leadingIcon = Icons.AutoMirrored.Filled.HelpOutline,
                                     onClick = { onOpenSupportAssistant(order.id) },
                                     modifier = Modifier.fillMaxWidth(),
@@ -459,91 +463,6 @@ fun TransactionDetailsScreen(
                     hostState = snackbarHostState,
                     modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp)
                 )
-            }
-        }
-    }
-
-    // Expired order "Submit Payment Evidence" sheet: STRICTLY NO gallery upload!
-    if (showUpiShareGuideSheet && order != null) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { showUpiShareGuideSheet = false },
-            sheetState = sheetState,
-            containerColor = HyperTheme.colors.cardSurface
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .padding(bottom = 26.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    text = "Share Receipt from UPI App",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "Open the UPI app you paid with, locate the transaction for ₹${String.format(Locale.US, "%.2f", order.amount)}, and tap Share → Hyper eSports.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = HyperTheme.colors.supportingText
-                )
-
-                if (discovery.allInstalledApps.isEmpty()) {
-                    Text(
-                        text = "No installed UPI apps detected on this device.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = HyperTheme.colors.mutedText
-                    )
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        items(discovery.allInstalledApps, key = { it.packageName }) { app ->
-                            MoreUpiAppRow(
-                                app = app,
-                                onClick = {
-                                    showUpiShareGuideSheet = false
-                                    val ok = UpiAppDetector.launchAppHome(context, app.packageName)
-                                    if (!ok) {
-                                        scope.launch {
-                                            snackbarHostState.showSnackbar("Could not open ${app.label}.")
-                                        }
-                                    }
-                                }
-                            )
-                        }
-                    }
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = HyperTheme.colors.deepSurface,
-                    border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "App doesn't support sharing receipts? Ask our Support Assistant to submit your receipt for manual review (24–48 hrs).",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = HyperTheme.colors.supportingText
-                        )
-                        HyperSecondaryButton(
-                            text = "Open Support Assistant",
-                            leadingIcon = Icons.AutoMirrored.Filled.HelpOutline,
-                            onClick = {
-                                showUpiShareGuideSheet = false
-                                onOpenSupportAssistant(order.id)
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            testTag = "expired_evidence_open_support_button"
-                        )
-                    }
-                }
             }
         }
     }

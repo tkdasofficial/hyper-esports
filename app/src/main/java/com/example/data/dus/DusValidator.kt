@@ -172,6 +172,26 @@ object DusValidator {
             }
         }
 
+        val legalMetaObj = obj.optJSONObject("legal_pages")
+        val legalMeta = buildMap {
+            if (legalMetaObj != null) {
+                for (allowedType in listOf("TERMS_OF_SERVICE", "PRIVACY_POLICY")) {
+                    val entry = legalMetaObj.optJSONObject(allowedType) ?: continue
+                    put(
+                        allowedType,
+                        DusLegalPageMeta(
+                            pageType = allowedType,
+                            version = entry.optString("version", "1.0").ifBlank { "1.0" },
+                            revision = entry.optInt("revision", 1).coerceAtLeast(1),
+                            isPublished = entry.optBoolean("is_published", false),
+                            publishedAt = entry.optString("published_at", "").takeIf { it.isNotBlank() && it != "null" },
+                            updatedAt = entry.optString("updated_at", "").takeIf { it.isNotBlank() && it != "null" }
+                        )
+                    )
+                }
+            }
+        }
+
         return DusClientConfig(
             schemaVersion = obj.optString("schema_version", DUS_CLIENT_SCHEMA_VERSION),
             minAppSchemaVersion = minSchema,
@@ -192,6 +212,7 @@ object DusValidator {
             allowedRoutes = serverRoutes,
             supportedComponents = serverComponents,
             featureFlags = flags,
+            legalPages = legalMeta,
             isFromCache = fromCache
         )
     }

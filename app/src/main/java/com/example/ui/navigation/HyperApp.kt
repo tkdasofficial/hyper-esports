@@ -627,7 +627,6 @@ private fun HyperAppShell(
                             }
                         },
                         onOrderExpired = viewModel::markOrderExpiredLocally,
-                        onRestartOrder = viewModel::restartPaymentOrder,
                         onRecordUpiSelection = viewModel::recordUpiSelection,
                         onRefreshOrder = viewModel::fetchOrderDetails
                     )
@@ -651,7 +650,6 @@ private fun HyperAppShell(
                                 launchSingleTop = true
                             }
                         },
-                        onRestartOrder = viewModel::restartPaymentOrder,
                         onOpenSupportAssistant = { targetOrderId ->
                             viewModel.setPendingSupportOrderId(targetOrderId)
                             navController.navigate(HyperRoutes.AI_SUPPORT_CHAT) {
@@ -924,11 +922,25 @@ private fun HyperAppShell(
                 }
 
                 composable(HyperRoutes.TERMS) {
-                    TermsScreen(onBack = { navController.popBackStack() })
+                    TermsScreen(
+                        legalStateFlow = viewModel.legalPageStates,
+                        onRefresh = { viewModel.refreshLegalPage("TERMS_OF_SERVICE") },
+                        onBack = { navController.popBackStack() },
+                        onOpenSupport = {
+                            navController.navigate(HyperRoutes.SUPPORT) { launchSingleTop = true }
+                        }
+                    )
                 }
 
                 composable(HyperRoutes.PRIVACY) {
-                    PrivacyPolicyScreen(onBack = { navController.popBackStack() })
+                    PrivacyPolicyScreen(
+                        legalStateFlow = viewModel.legalPageStates,
+                        onRefresh = { viewModel.refreshLegalPage("PRIVACY_POLICY") },
+                        onBack = { navController.popBackStack() },
+                        onOpenSupport = {
+                            navController.navigate(HyperRoutes.SUPPORT) { launchSingleTop = true }
+                        }
+                    )
                 }
             }
         }
@@ -987,7 +999,7 @@ private fun HyperAppShell(
     val shareDraft = state.incomingShareDraft
     if (state.isAuthenticated && shareDraft != null) {
         val eligibleOrders = remember(state.paymentOrders) {
-            state.paymentOrders.filter { it.status.canSubmitShareEvidence }
+            state.paymentOrders.filter { it.status.canSubmitShareEvidence && !it.isExpiredLocally() }
         }
         PaymentEvidenceReceiverSheet(
             draft = shareDraft,
@@ -995,6 +1007,7 @@ private fun HyperAppShell(
             preselectedOrderId = state.preselectedShareOrderId,
             onDismiss = viewModel::dismissIncomingShare,
             onOpenFridaySupport = { targetOrderId ->
+                viewModel.dismissIncomingShare()
                 viewModel.setPendingSupportOrderId(targetOrderId)
                 navController.navigate(HyperRoutes.AI_SUPPORT_CHAT) {
                     launchSingleTop = true

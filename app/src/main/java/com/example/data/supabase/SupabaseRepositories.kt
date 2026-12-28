@@ -1259,16 +1259,22 @@ class SupabaseLegalRepository(
                 val content = obj.optString("content", "").trim()
                 if (content.isEmpty() || !obj.optBoolean("is_published", false)) {
                     SupabaseResult.Success(null)
+                } else if (content.toByteArray(Charsets.UTF_8).size > com.example.data.dus.DUS_MAX_PAYLOAD_BYTES) {
+                    SupabaseResult.Failure("Legal document exceeds the supported size limit.")
                 } else {
+                    val rawUpdatedAt = obj.optString("updated_at", "")
+                        .takeIf { it.isNotBlank() && it != "null" }
                     SupabaseResult.Success(
                         com.example.data.model.LegalPage(
                             pageType = obj.optString("page_type", pageType),
                             title = obj.optString("title", "Legal Document"),
                             content = content,
-                            version = obj.optString("version", "1.0"),
+                            version = obj.optString("version", "1.0").ifBlank { "1.0" },
                             publishedAt = obj.optString("published_at", "")
                                 .takeIf { it.isNotBlank() && it != "null" }
-                                ?.let { SupabaseDateFormatter.formatDate(it) }
+                                ?.let { SupabaseDateFormatter.formatDate(it) },
+                            revision = obj.optInt("revision", 1).coerceAtLeast(1),
+                            updatedAt = rawUpdatedAt
                         )
                     )
                 }

@@ -290,6 +290,7 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
     private val supportRepo: SupportRepository = SupabaseSupportRepository(restClient, currentUserIdProvider)
     private val aiChatRepo: AiChatRepository = SupabaseAiChatRepository(restClient, currentUserIdProvider)
     private val dusRepo = DusRepository(application.applicationContext, restClient, { authRepo.getValidSessionToken() })
+    private val legalRepo = com.example.data.supabase.SupabaseLegalRepository(restClient)
     private val paymentRepo = SupabasePaymentRepository(application.applicationContext, restClient, currentUserIdProvider)
     private val performanceProfile: PerformanceProfile =
         (application as? com.example.HyperApplication)?.performanceProfile
@@ -301,6 +302,9 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(HyperUiState())
     val uiState: StateFlow<HyperUiState> = _uiState.asStateFlow()
+
+    private val _legalPageStates = MutableStateFlow<Map<String, com.example.ui.screens.LegalUiState>>(emptyMap())
+    val legalPageStates: StateFlow<Map<String, com.example.ui.screens.LegalUiState>> = _legalPageStates.asStateFlow()
 
     private var otpTimerJob: Job? = null
     private var aiReplyJob: Job? = null
@@ -684,12 +688,71 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update { it.copy(supportBootstrap = boot) }
                 shouldBumpRevision = true
             }
-            if (tables.any { it in setOf("dynamic_ui_configurations", "dynamic_feature_flags", "dynamic_workflows") }) {
+            if (tables.any { it in setOf("dynamic_ui_configurations", "dynamic_feature_flags", "dynamic_workflows", "legal_pages") }) {
+                val previousLegalMeta = _uiState.value.dusConfig.legalPages
                 val latestDus = dusRepo.fetchLatestConfig()
                 _uiState.update { it.copy(dusConfig = latestDus) }
+                if ("legal_pages" in tables || latestDus.legalPages != previousLegalMeta) {
+                    refreshLegalPage("TERMS_OF_SERVICE")
+                    refreshLegalPage("PRIVACY_POLICY")
+                }
                 shouldBumpRevision = true
             }
             if (shouldBumpRevision) bumpSyncedRevision()
+        }
+    }
+
+    fun refreshLegalPage(pageType: String) {
+        val normalized = pageType.trim().uppercase(Locale.US)
+        if (normalized != "TERMS_OF_SERVICE" && normalized != "PRIVACY_POLICY") return
+
+        viewModelScope.launch {
+            val currentMap = _legalPageStates.value
+            val currentState = currentMap[normalized]
+            val cachedPage = dusRepo.loadCachedLegalPage(normalized)
+            val fallbackPage = (currentState as? com.example.ui.screens.LegalUiState.Published)?.page ?: cachedPage
+
+            if (currentState !is com.example.ui.screens.LegalUiState.Published) {
+                val seed = if (cachedPage != null) {
+                    com.example.ui.screens.LegalUiState.Published(page = cachedPage, isOfflineFallback = false)
+                } else {
+                    com.example.ui.screens.LegalUiState.Loading
+                }
+                _legalPageStates.update { it + (normalized to seed) }
+            }
+
+            when (val res = legalRepo.fetchPublishedPage(normalized)) {
+                is SupabaseResult.Success -> {
+                    val page = res.data
+                    if (page == null) {
+                        // Authoritative backend confirmation: unpublished or empty -> clear active cache
+                        dusRepo.clearActiveCachedLegalPage(normalized)
+                        _legalPageStates.update { it + (normalized to com.example.ui.screens.LegalUiState.Empty) }
+                    } else {
+                        dusRepo.saveCachedLegalPage(page)
+                        _legalPageStates.update {
+                            it + (normalized to com.example.ui.screens.LegalUiState.Published(
+                                page = page.copy(isFromCache = false),
+                                isOfflineFallback = false,
+                                syncError = null
+                            ))
+                        }
+                    }
+                }
+                is SupabaseResult.Failure -> {
+                    // Never overwrite valid cached content on failed fetch
+                    val nextState = if (fallbackPage != null) {
+                        com.example.ui.screens.LegalUiState.Published(
+                            page = fallbackPage.copy(isFromCache = true),
+                            isOfflineFallback = true,
+                            syncError = res.message
+                        )
+                    } else {
+                        com.example.ui.screens.LegalUiState.Error(res.message)
+                    }
+                    _legalPageStates.update { it + (normalized to nextState) }
+                }
+            }
         }
     }
 
@@ -1557,7 +1620,7 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
 
     private val evidenceProcessingLock = java.util.concurrent.atomic.AtomicBoolean(false)
 
-    // --- H-SPVRS Payment Orders, Restart & Android Sharesheet Evidence ---
+    // --- H-SPVRS Payment Orders (Single Session / No Restart) & Android Sharesheet Evidence ---
     suspend fun createPaymentOrder(amount: Int): Result<PaymentOrder> {
         _uiState.update { it.copy(isPaymentBusy = true) }
         val res = paymentRepo.createOrder(amount)
@@ -1580,16 +1643,6 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             paymentRepo.fetchOrderDetails(orderId)
         }
-    }
-
-    suspend fun restartPaymentOrder(orderId: String): Result<PaymentOrder> {
-        _uiState.update { it.copy(isPaymentBusy = true) }
-        val res = paymentRepo.restartExpiredOrder(orderId)
-        _uiState.update { it.copy(isPaymentBusy = false) }
-        res.onSuccess { order ->
-            prefsStore.saveActivePaymentLink(order.id, order.activeAttemptId)
-        }
-        return res
     }
 
     fun markOrderExpiredLocally(orderId: String) {

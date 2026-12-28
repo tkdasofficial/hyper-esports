@@ -166,18 +166,18 @@ class LeaderboardAndWalletAuditUnitTest {
     }
 
     @Test
-    fun qrCode_restartedAttemptGeneratesDistinctDecodedReference() {
-        val attempt1 = UpiUriBuilder.buildPayUri("hyper.merchant@okicici", "Hyper eSports", 100.0, "ORD-900-A1")!!
-        val attempt2 = UpiUriBuilder.buildPayUri("hyper.merchant@okicici", "Hyper eSports", 100.0, "ORD-900-A2")!!
+    fun qrCode_distinctOrdersGenerateDistinctSingleAttemptReferences() {
+        val order1 = UpiUriBuilder.buildPayUri("hyper.merchant@okicici", "Hyper eSports", 100.0, "ORD-900-A1")!!
+        val order2 = UpiUriBuilder.buildPayUri("hyper.merchant@okicici", "Hyper eSports", 100.0, "ORD-901-A1")!!
 
-        val decoded1 = QrCodeGenerator.decodeBitMatrix(QrCodeGenerator.encodeBitMatrix(attempt1, 320)!!)
-        val decoded2 = QrCodeGenerator.decodeBitMatrix(QrCodeGenerator.encodeBitMatrix(attempt2, 320)!!)
+        val decoded1 = QrCodeGenerator.decodeBitMatrix(QrCodeGenerator.encodeBitMatrix(order1, 320)!!)
+        val decoded2 = QrCodeGenerator.decodeBitMatrix(QrCodeGenerator.encodeBitMatrix(order2, 320)!!)
 
-        assertEquals(attempt1, decoded1)
-        assertEquals(attempt2, decoded2)
+        assertEquals(order1, decoded1)
+        assertEquals(order2, decoded2)
         assertNotEquals(decoded1, decoded2)
         assertTrue(decoded1!!.contains("tr=ORD-900-A1"))
-        assertTrue(decoded2!!.contains("tr=ORD-900-A2"))
+        assertTrue(decoded2!!.contains("tr=ORD-901-A1"))
     }
 
     // --- PART 2: TIMER, 2-MINUTE EXPIRY & STATUS RULES ---
@@ -199,25 +199,20 @@ class LeaderboardAndWalletAuditUnitTest {
             expiresAtEpochMs = start + 120_000L,
             serverOffsetMs = 0L
         )
-        assertEquals(120, order.remainingSeconds(nowLocalMs = start))
-        assertFalse(order.isExpiredLocally(nowLocalMs = start + 119_000L))
+        assertEquals(120, order.remainingSeconds(nowLocalMs = start, nowElapsedRealtimeMs = null))
+        assertFalse(order.isExpiredLocally(nowLocalMs = start + 119_000L, nowElapsedRealtimeMs = null))
         // Simulate returning from background after 2 minutes elapsed
-        assertEquals(0, order.remainingSeconds(nowLocalMs = start + 125_000L))
-        assertTrue(order.isExpiredLocally(nowLocalMs = start + 125_000L))
+        assertEquals(0, order.remainingSeconds(nowLocalMs = start + 125_000L, nowElapsedRealtimeMs = null))
+        assertTrue(order.isExpiredLocally(nowLocalMs = start + 125_000L, nowElapsedRealtimeMs = null))
     }
 
     @Test
-    fun paymentOrder_restartAllowedOnlyForExpiredNotTerminalOrReviewStates() {
-        assertTrue(PaymentOrderStatus.EXPIRED.canRestart)
-        assertFalse(PaymentOrderStatus.ACTIVE.canRestart)
-        assertFalse(PaymentOrderStatus.RESTARTED.canRestart)
-        assertFalse(PaymentOrderStatus.MANUAL_REVIEW_PENDING.canRestart)
-        assertFalse(PaymentOrderStatus.EVIDENCE_SUBMITTED.canRestart)
-        assertFalse(PaymentOrderStatus.UNDER_REVIEW.canRestart)
-        assertFalse(PaymentOrderStatus.VERIFIED.canRestart)
-        assertFalse(PaymentOrderStatus.CREDITED.canRestart)
-        assertFalse(PaymentOrderStatus.REJECTED.canRestart)
-        assertFalse(PaymentOrderStatus.CANCELLED.canRestart)
+    fun paymentOrder_onlyActiveIsPayableAndOnlyExpiredOpensFridayInvestigation() {
+        for (status in PaymentOrderStatus.entries) {
+            assertEquals(status == PaymentOrderStatus.ACTIVE, status.isPayableNow)
+            assertEquals(status == PaymentOrderStatus.ACTIVE, status.canSubmitShareEvidence)
+            assertEquals(status == PaymentOrderStatus.EXPIRED, status.canSubmitAiGalleryEvidence)
+        }
     }
 
     // --- PART 2: WITHDRAWAL & WALLET VALIDATION ---

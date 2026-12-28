@@ -98,6 +98,94 @@ class DusRepository(
         }
     }
 
+    fun loadCachedLegalPage(pageType: String): com.example.data.model.LegalPage? {
+        val normalized = normalizeLegalType(pageType) ?: return null
+        val rawPrimary = prefs.getString(legalCacheKey(normalized), null) ?: return null
+        val primary = parseCachedLegalPage(rawPrimary, normalized)
+        if (primary != null) return primary
+        // Recover from backup snapshot only when primary cache entry is present but corrupted
+        return parseCachedLegalPage(prefs.getString(legalBackupKey(normalized), null), normalized)
+    }
+
+    fun loadBackupLegalPage(pageType: String): com.example.data.model.LegalPage? {
+        val normalized = normalizeLegalType(pageType) ?: return null
+        return parseCachedLegalPage(prefs.getString(legalBackupKey(normalized), null), normalized)
+    }
+
+    /**
+     * Atomically caches a validated, non-empty published legal page and retains a
+     * separate backup snapshot for recovery. Never stores blank or oversized payloads.
+     */
+    fun saveCachedLegalPage(page: com.example.data.model.LegalPage): Boolean {
+        val normalized = normalizeLegalType(page.pageType) ?: return false
+        val trimmedContent = page.content.trim()
+        if (trimmedContent.isEmpty()) return false
+        if (trimmedContent.toByteArray(Charsets.UTF_8).size > DUS_MAX_PAYLOAD_BYTES) return false
+
+        val json = JSONObject()
+            .put("page_type", normalized)
+            .put("title", page.title.ifBlank { "Legal Document" })
+            .put("content", trimmedContent)
+            .put("version", page.version.ifBlank { "1.0" })
+            .put("revision", page.revision.coerceAtLeast(1))
+            .put("published_at", page.publishedAt ?: JSONObject.NULL)
+            .put("updated_at", page.updatedAt ?: JSONObject.NULL)
+            .toString()
+
+        val editor = prefs.edit()
+        // Before overwriting with a new revision, keep the previous valid copy as backup
+        val currentRaw = prefs.getString(legalCacheKey(normalized), null)
+        if (currentRaw != null && parseCachedLegalPage(currentRaw, normalized) != null) {
+            val prevRev = parseCachedLegalPage(currentRaw, normalized)?.revision ?: 0
+            if (prevRev != page.revision) {
+                editor.putString(legalBackupKey(normalized), currentRaw)
+            }
+        } else {
+            editor.putString(legalBackupKey(normalized), json)
+        }
+        editor.putString(legalCacheKey(normalized), json).apply()
+        return true
+    }
+
+    /**
+     * Removes the active published legal page cache ONLY when the backend explicitly
+     * confirms the page is unpublished or has no published content. Retains the backup
+     * snapshot separately for recovery/audit without exposing unpublished text in UI.
+     */
+    fun clearActiveCachedLegalPage(pageType: String) {
+        val normalized = normalizeLegalType(pageType) ?: return
+        prefs.edit().remove(legalCacheKey(normalized)).apply()
+    }
+
+    private fun parseCachedLegalPage(
+        raw: String?,
+        expectedType: String
+    ): com.example.data.model.LegalPage? {
+        if (raw.isNullOrBlank()) return null
+        if (raw.toByteArray(Charsets.UTF_8).size > DUS_MAX_PAYLOAD_BYTES + 2048) return null
+        val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return null
+        val content = obj.optString("content", "").trim()
+        if (content.isEmpty()) return null
+        return com.example.data.model.LegalPage(
+            pageType = obj.optString("page_type", expectedType).ifBlank { expectedType },
+            title = obj.optString("title", "Legal Document").ifBlank { "Legal Document" },
+            content = content,
+            version = obj.optString("version", "1.0").ifBlank { "1.0" },
+            publishedAt = obj.optString("published_at", "").takeIf { it.isNotBlank() && it != "null" },
+            revision = obj.optInt("revision", 1).coerceAtLeast(1),
+            updatedAt = obj.optString("updated_at", "").takeIf { it.isNotBlank() && it != "null" },
+            isFromCache = true
+        )
+    }
+
+    private fun normalizeLegalType(raw: String?): String? {
+        val upper = raw?.trim()?.uppercase().orEmpty()
+        return if (upper == "TERMS_OF_SERVICE" || upper == "PRIVACY_POLICY") upper else null
+    }
+
+    private fun legalCacheKey(type: String): String = "legal_page_active_$type"
+    private fun legalBackupKey(type: String): String = "legal_page_backup_$type"
+
     companion object {
         private const val PREFS_NAME = "hyper_dus_cache"
         private const val KEY_CACHED_CONFIG = "published_config_json"

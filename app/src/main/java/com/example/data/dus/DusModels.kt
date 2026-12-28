@@ -13,6 +13,16 @@ data class DusStarterCard(
 )
 
 @Immutable
+data class DusLegalPageMeta(
+    val pageType: String,
+    val version: String,
+    val revision: Int,
+    val isPublished: Boolean,
+    val publishedAt: String? = null,
+    val updatedAt: String? = null
+)
+
+@Immutable
 data class DusClientConfig(
     val schemaVersion: String = DUS_CLIENT_SCHEMA_VERSION,
     val minAppSchemaVersion: String = DUS_CLIENT_SCHEMA_VERSION,
@@ -26,6 +36,7 @@ data class DusClientConfig(
     val allowedRoutes: Set<String> = DusValidator.DEFAULT_ALLOWED_ROUTES,
     val supportedComponents: Set<String> = DusValidator.SUPPORTED_COMPONENTS,
     val featureFlags: Map<String, Boolean> = emptyMap(),
+    val legalPages: Map<String, DusLegalPageMeta> = emptyMap(),
     val isFromCache: Boolean = false
 ) {
     fun isFlagEnabled(key: String, default: Boolean = true): Boolean =

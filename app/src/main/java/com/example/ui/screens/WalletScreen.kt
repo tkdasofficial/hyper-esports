@@ -576,17 +576,20 @@ private fun PaymentOrderRow(
     order: PaymentOrder,
     onClick: () -> Unit
 ) {
-    val icon = when {
-        order.status.isFinalSuccess -> Icons.Filled.CheckCircle
-        order.status == PaymentOrderStatus.REJECTED -> Icons.Filled.ErrorOutline
-        order.status.isInReview -> Icons.Filled.HourglassTop
-        order.status == PaymentOrderStatus.EXPIRED -> Icons.Filled.Schedule
-        else -> Icons.Filled.QrCode2
+    val displayState = order.displayState()
+    val icon = when (displayState) {
+        com.example.data.payment.PaymentDisplayState.SUCCESS -> Icons.Filled.CheckCircle
+        com.example.data.payment.PaymentDisplayState.REJECTED -> Icons.Filled.ErrorOutline
+        com.example.data.payment.PaymentDisplayState.PENDING,
+        com.example.data.payment.PaymentDisplayState.MANUAL_REVIEW -> Icons.Filled.HourglassTop
+        com.example.data.payment.PaymentDisplayState.EXPIRED -> Icons.Filled.Schedule
+        com.example.data.payment.PaymentDisplayState.ACTIVE -> Icons.Filled.QrCode2
     }
-    val statusTint = when {
-        order.status == PaymentOrderStatus.REJECTED -> MaterialTheme.colorScheme.error
-        order.status.isFinalSuccess -> MaterialTheme.colorScheme.onSurface
-        order.status.isPayableNow -> MaterialTheme.colorScheme.onSurface
+    val statusTint = when (displayState) {
+        com.example.data.payment.PaymentDisplayState.REJECTED,
+        com.example.data.payment.PaymentDisplayState.EXPIRED -> MaterialTheme.colorScheme.error
+        com.example.data.payment.PaymentDisplayState.SUCCESS,
+        com.example.data.payment.PaymentDisplayState.ACTIVE -> MaterialTheme.colorScheme.onSurface
         else -> HyperTheme.colors.supportingText
     }
     Row(
@@ -608,7 +611,7 @@ private fun PaymentOrderRow(
         ) {
             Icon(
                 imageVector = icon,
-                contentDescription = order.status.displayLabel,
+                contentDescription = displayState.title,
                 tint = statusTint,
                 modifier = Modifier.size(17.dp)
             )
@@ -654,7 +657,7 @@ private fun PaymentOrderRow(
                 maxLines = 1
             )
             Text(
-                text = order.status.displayLabel.uppercase(Locale.US),
+                text = displayState.title.uppercase(Locale.US),
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontSize = 8.5.sp,
                     fontWeight = FontWeight.Bold,
@@ -708,7 +711,7 @@ private fun AddFundsCarouselSheet(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Choose an amount to generate your secure 2-minute UPI payment order. Balance is credited only after manual verification.",
+                    text = "Choose an amount to create a payment order with one session and one attempt. Sessions cannot be restarted. Balance is credited only after verification.",
                     style = MaterialTheme.typography.bodySmall,
                     color = HyperTheme.colors.mutedText
                 )

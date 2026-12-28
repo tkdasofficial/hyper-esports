@@ -281,7 +281,8 @@ class SupabaseRealtimeClient(
             "tournament_activity_logs",
             "dynamic_ui_configurations",
             "dynamic_feature_flags",
-            "dynamic_workflows"
+            "dynamic_workflows",
+            "legal_pages"
         )
 
         private fun defaultWebSocketClient(): OkHttpClient = OkHttpClient.Builder()

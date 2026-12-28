@@ -173,10 +173,11 @@ class HspvrsOcrAndOverlayRobolectricTest {
     }
 
     @Test
-    fun roomV2_preservesRestartedAttemptAndLastUpiPackageAcrossReopen() {
+    fun roomV2_preservesLegacyHistoricalOrderAndLastUpiPackageAcrossReopen() {
+        // Verifies pre-existing historical rows (including legacy "restarted" status) remain readable for audit continuity.
         runBlocking {
             val context = ApplicationProvider.getApplicationContext<Context>()
-            val dbName = "hspvrs_restart_continuity_test.db"
+            val dbName = "hspvrs_legacy_continuity_test.db"
             context.deleteDatabase(dbName)
 
             val db1 = Room.databaseBuilder(context, PaymentContinuityDatabase::class.java, dbName)

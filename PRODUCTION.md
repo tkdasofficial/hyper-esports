@@ -158,7 +158,7 @@ All **22 route constants** in `HyperRoutes` (`ui/navigation/HyperApp.kt`) plus t
 9. **Add Money Order Creation:** `wallet` → tap `Add Funds` → Usage Access check dialog (if not granted) → select preset amount (`₹20`–`₹1,000`) or custom (`₹10`–`₹10,000`) → `create_payment_order` returns Order ID + 120s expiry → `payment_order` screen renders QR + UPI app buttons.
 10. **UPI Payment & Sharesheet Evidence Submission:** User pays in official UPI app (`record_payment_attempt_upi_app`) → shares receipt to Hyper eSports via Android Sharesheet (`ACTION_SEND`) → `DeepLinkHandler` opens `PaymentEvidenceReceiverSheet` → `PaymentProcessingOverlay` locks UI → 9-stage preprocessor + bundled ML Kit OCR extracts UTR/amount/receiver/timestamp → uploads file to private `payment-evidence` bucket → calls `submit_payment_evidence`, `record_payment_evidence_analysis`, and `evaluate_and_finalize_payment_evidence`.
 11. **Auto-Verification vs Manual Review:** Backend evaluates exact amount, receiver match, UTR, duplicate hash/UTR, app registry cert pin, and `auto_verification_enabled`. Currently `auto_verification_enabled = false` and `signing_cert_sha256` is empty on all 6 apps, so all submissions safely route to `MANUAL_REVIEW_PENDING` (`24–48 hours` SLA).
-12. **Expired Order Recovery:** In `transaction_details/{orderId}`, expired orders allow either `Restart Payment` (same Order ID, fresh 120s attempt via `restart_payment_order`) OR `Submit Payment Evidence` (launches installed UPI app to share receipt back; **gallery picker intentionally blocked**). Rejected orders block both and show `Contact Support Assistant`.
+12. **Expired Order Session & Friday Escalation (Single Session / No Restart):** Every payment order enforces `One Order = One Session = One Attempt` with zero restart/retry/resume/expiry-extension capability (`restart_payment_order` disabled and revoked; DB triggers block `attempt_number <> 1`, duplicate attempts, expiry extension, and reactivation). Expired sessions display `Payment Session Expired` (session status, **not** proof of UPI failure), disable QR/UPI payment initiation and direct `share_receipt` submission, and offer `Ask Friday Support Assistant` to open a manual investigation support ticket (`ai_assisted_gallery`, `ticket_type = 'payment_evidence'`) while keeping the session `expired`. Friday never independently approves payments or credits wallets. Rejected orders also prohibit restart/resubmission and link to Friday Support Assistant.
 13. **Wallet Withdrawal:** `wallet` → tap `Withdraw` (disabled if wallet restricted) → enter amount (`₹50`–`₹50,000`) & payout details → confirm dialog → `request_wallet_withdrawal` creates pending transaction → staff reviews/pays manually via `console_review_wallet_transaction`.
 14. **Team Create & Management:** `profile` → `Teams` → `create_team` (optional logo to `team-logos`) → invite players / accept join requests / transfer leadership / disband via `my_team` & `team_settings`.
 15. **Overall Top 100 Leaderboard:** `leaderboard` → `get_leaderboard` → displays up to 100 horizontal capsule cards sorted by points DESC (`PTS  N`) + fixed personal card (`N/A` / `PTS  0` if unranked).
@@ -375,8 +375,8 @@ Zero dangerous storage, Accessibility, Notification Listener, or `MANAGE_EXTERNA
 ## 21. Realtime and Synchronization
 
 - **Transport:** `SupabaseRealtimeClient` uses OkHttp WebSocket (`realtime:public`, 25s heartbeat, exponential backoff capped at 30s).
-- **Live Publication Count:** **27** tables in `supabase_realtime`.
-- **Android Subscribed Count:** **22** tables in `SupabaseRealtimeClient.SUBSCRIBED_TABLES`.
+- **Live Publication Count:** **28** tables in `supabase_realtime`.
+- **Android Subscribed Count:** **23** tables in `SupabaseRealtimeClient.SUBSCRIBED_TABLES` (includes `legal_pages`).
 - **Exact 5 Published Tables Not Subscribed by Android:** `ai_escalations`, `game_maps`, `game_match_configurations`, `game_match_types`, `game_scoring_configs` (consumed by Management Console or fetched on demand).
 
 ---
@@ -388,7 +388,7 @@ Zero dangerous storage, Accessibility, Notification Listener, or `MANAGE_EXTERNA
 | # | Feature | Primary Status | Evidence / Current Behavior / Gap |
 | :- | :--- | :--- | :--- |
 | 1 | Project Build (`:app` + `:heaven-native-cloud-messaging`) | `WORKING` | Debug & release Kotlin compile (`compileReleaseKotlin`, `processReleaseMainManifest`, `compile_applet`) succeeded. |
-| 2 | Unit & Robolectric Test Suite | `WORKING` | 16 suites / **109 tests passed** (0 fail, 0 err, 0 skip). |
+| 2 | Unit & Robolectric Test Suite | `WORKING` | 17 suites / **121 tests passed** (0 fail, 0 err, 0 skip). |
 | 3 | Email / Password & OTP Auth | `PARTIALLY WORKING` | UI, `SupabaseAuthService`, 11 auth unit tests pass; live SMTP/OTP delivery unverified on device. |
 | 4 | Google Sign-In (`CredentialManager`) | `UNVERIFIED` | Implemented in `NativeGoogleSignInHelper`; requires physical device + OAuth SHA-1 verification. |
 | 5 | Identity Linking / Duplicate-Account Protection | `PARTIALLY WORKING` | `0` duplicate emails live; verified account links both `email` + `google`; `idx_profiles_email_lower_unique` + `IdentityConflict` mapping + tests live; physical-device dual-flow test pending. |
@@ -418,9 +418,9 @@ Zero dangerous storage, Accessibility, Notification Listener, or `MANAGE_EXTERNA
 | 29 | Hyper Auto Reminders | `PARTIALLY WORKING` | Destructive fallback **removed** + reopen/recovery test passes (7/7); OEM Doze physical-device test pending. |
 | 30 | HNCM Cloud Messaging Backend | `BLOCKED` | Explicitly deferred/excluded for this release; local fallback active. |
 | 31 | Settings & Theme Mode | `WORKING` | System/Light/Dark + DataStore + `user_preferences` (4/4 profiles). |
-| 32 | Legal Pages (Terms & Privacy) | `BLOCKED` | Both rows exist in `legal_pages` with `is_published = false` and `content_len = 0` (owner copy required). |
-| 33 | Dynamic Update System (DUS) | `WORKING` | 1 config, 7 flags, 5 workflows live; `DusValidatorTest` 7/7 pass. |
-| 34 | Supabase Realtime Sync (22/27 tables) | `WORKING` | WebSocket client, backoff, heartbeat; 5 console/lookup tables intentionally excluded. |
+| 32 | Legal Pages (Terms & Privacy) | `BLOCKED` | DUS integration, static headers, SafeMarkdown links, offline cache/backup, versioning/rollback RPCs, and realtime live; owner copy still required (`is_published = false`, `content_len = 0`, app displays `No content available`). |
+| 33 | Dynamic Update System (DUS) | `WORKING` | 1 config, 7 flags, 5 workflows live; `legal_pages` metadata & realtime synced; `DusValidatorTest` 7/7 + `LegalPagesDsuRobolectricTest` 8/8 pass. |
+| 34 | Supabase Realtime Sync (23/28 tables) | `WORKING` | WebSocket client, backoff, heartbeat (now includes `legal_pages`); 5 console/lookup tables intentionally excluded. |
 | 35 | Verified HTTPS App Links | `BLOCKED` | `AndroidManifest.xml` host is placeholder `YOUR_OFFICIAL_DOMAIN` (owner domain required). |
 | 36 | Custom Scheme Deep Links | `WORKING` | `com.heaven.hyperesports://` + 13 `DeepLinkAndAuthTest` tests pass. |
 | 37 | Private Storage Buckets & Policies | `WORKING` | 5 buckets, 16 policies verified live. |
@@ -467,11 +467,14 @@ Zero dangerous storage, Accessibility, Notification Listener, or `MANAGE_EXTERNA
 
 ## 25. Automated Testing Results
 
-Executed on **2026-12-28** after all v1.0.0 fixes:
+Executed on **2026-12-28** after the DUS Legal Pages integration (Terms of Service & Privacy Policy) and H-SPVRS single-session correction:
 
-- **Command:** `./gradlew :app:testDebugUnitTest :app:processReleaseMainManifest :app:compileReleaseKotlin --no-daemon` → **`BUILD SUCCESSFUL`**.
-- **Tests:** **16 suites / 109 tests / 0 failures / 0 errors / 0 skipped**.
+- **Command:** `./gradlew :app:testDebugUnitTest` → **`BUILD SUCCESSFUL`**.
+- **Tests:** **17 suites / 121 tests / 0 failures / 0 errors / 0 skipped**.
 - **Debug Compilation:** `compile_applet` → **`Build succeeded - the applet is compiled`**.
+- **Live Supabase (`mkestgzcyybofaxwcteh`) Checks:**
+  - Migration `supabase/migrations/20261228000011_hspvrs_single_session_no_restart.sql` applied via `supabase db query --remote --yes --file`. Verified `multi_attempt_orders = 0`, `auth_can_exec_restart = false`, `anon_can_exec_restart = false`, both single-session triggers active, and 8-assertion rolled-back self-test passed.
+  - Migration `supabase/migrations/20261228000012_legal_pages_dsu_versioning.sql` applied via `supabase db query --remote --yes --file` (**note:** neither `20261228000011` nor `20261228000012` is recorded in `supabase_migrations.schema_migrations` yet because 5 earlier migrations are missing from remote tracking history). Verified `legal_pages` in `supabase_realtime`, both rows at `revision = 1` (`is_published = false`, `content_len = 0`) with baseline snapshots in `legal_page_versions` (RLS enabled), `anon` executes `get_dus_client_config` & `get_published_legal_page`, `anon` blocked from all 4 staff RPCs (`console_upsert_legal_page`, `console_set_legal_page_published`, `console_get_legal_page_versions`, `console_rollback_legal_page`), `authenticated` staff can execute rollback RPC, and 6-part rolled-back `DO $$ ... $$` self-test passed (empty/unpublished returns `NULL`, invalid page type rejected with `22023`, published rev returns content & updates DUS `legal_pages` metadata, unpublish returns `NULL`).
 - **Merged Manifest Metadata (both debug & release):** `android:versionName="1.0.0"`, `android:versionCode="100"`.
 - **Signed Release APK/AAB:** **BLOCKED** — `my-upload-key.jks` and signing secrets are not present in this environment.
 
@@ -482,18 +485,19 @@ Executed on **2026-12-28** after all v1.0.0 fixes:
 | `DusValidatorTest` | 7 | 0 | 0 | 0 |
 | `ExampleRobolectricTest` | 1 | 0 | 0 | 0 |
 | `ExampleUnitTest` | 1 | 0 | 0 | 0 |
-| `HspvrsAndSupportUnitTest` | 9 | 0 | 0 | 0 |
-| `HspvrsFinalRulesUnitTest` | 9 | 0 | 0 | 0 |
+| `HspvrsAndSupportUnitTest` | 10 | 0 | 0 | 0 |
+| `HspvrsFinalRulesUnitTest` | 10 | 0 | 0 | 0 |
 | `HspvrsMigrationAndIntegrityRobolectricTest` | 3 | 0 | 0 | 0 |
 | `HspvrsOcrAndOverlayRobolectricTest` | 6 | 0 | 0 | 0 |
 | `HspvrsVerificationEnginesUnitTest` | 9 | 0 | 0 | 0 |
 | `HyperAutoRemindersTest` | 7 | 0 | 0 | 0 |
 | `LeaderboardAndWalletAuditUnitTest` | 12 | 0 | 0 | 0 |
-| `PaymentContinuityAndLeaderboardRobolectricTest` | 8 | 0 | 0 | 0 |
+| `LegalPagesDsuRobolectricTest` | 8 | 0 | 0 | 0 |
+| `PaymentContinuityAndLeaderboardRobolectricTest` | 10 | 0 | 0 | 0 |
 | `SafeMarkdownParserTest` | 6 | 0 | 0 | 0 |
 | `SlotsAndSupportUnitTest` | 4 | 0 | 0 | 0 |
 | `SupabaseAuthUnitTest` | 11 | 0 | 0 | 0 |
-| **Total** | **109** | **0** | **0** | **0** |
+| **Total** | **121** | **0** | **0** | **0** |
 
 ---
 
@@ -504,7 +508,7 @@ Run on physical Android devices (API 26–35+) prior to public Play Store rollou
 1. End-to-end **Email OTP → Google Sign-In** and **Google Sign-In → Email OTP** flows confirming same canonical UID.
 2. Live **Request Account Deletion** flow (confirm blocked while enrolled/pending, succeeds when clean, signs out, retains ledger).
 3. Real-money (₹10–₹20) UPI deposit from **all 6 official apps** → Android Sharesheet → ML Kit OCR accuracy & process-kill recovery.
-4. Expired order recovery (`Restart Payment` same Order ID; `Submit Payment Evidence` blocks Gallery picker).
+4. Expired order behavior (displays `Payment Session Expired`, hides QR/UPI & Restart/Retry/Resume buttons, blocks direct share evidence, and opens Friday Support Assistant manual investigation ticket without reactivating the session or crediting the wallet).
 5. Wallet withdrawal request → manual payout → ledger update & notification.
 6. Multi-user Team lifecycle & paid Solo/Duo/Squad registration concurrency.
 7. Completed match room credential redaction & dispute submission.
@@ -533,7 +537,7 @@ Run on physical Android devices (API 26–35+) prior to public Play Store rollou
 | Version Name / Code | **`1.0.0`** / **`100`** (verified in both debug & release merged manifests) |
 | Release Signing | **BLOCKED** — `my-upload-key.jks` & passwords unavailable in workspace |
 | Release APK/AAB | **BLOCKED** — release Kotlin & manifest compile, signed artifact requires owner keystore |
-| Automated Tests | **`109/109` Passed** (16 suites, 0 failures, 0 errors, 0 skipped) |
+| Automated Tests | **`121/121` Passed** (17 suites, 0 failures, 0 errors, 0 skipped) |
 | Manual Testing | **Pending** — physical-device QA checklist (Sec. 26) required before launch |
 
 ---
@@ -554,7 +558,7 @@ Run on physical Android devices (API 26–35+) prior to public Play Store rollou
 
 ## 29. Important Technical Notes
 
-- **Audit & Implementation Integrity:** All live database metrics, RPC checks, test counts (`109/109`), and debug/release merged manifest metadata (`versionName = "1.0.0"`, `versionCode = 100`) were verified on 2026-12-28.
+- **Audit & Implementation Integrity:** All live database metrics, RPC checks, test counts (`121/121`), and debug/release merged manifest metadata (`versionName = "1.0.0"`, `versionCode = 100`) were verified on 2026-12-28.
 - **No Duplicate Documentation:** Existing `/PRODUCTION.md` was updated in place.
 - **Management Console Isolation:** The separate Management Console repository was never accessed or modified.
-- **Changelog Summary (v1.0.0 Readiness Pass):** Public tables `63` → `64` (`account_deletion_requests`), tracked migrations `25` → `29` (`20261228000007..000010`), exposed completed match room creds `4` → `0`, tests `106` → `109` (16 suites), `versionName` `"1.0.0-alpha"` → `"1.0.0"` (`versionCode = 100`), destructive Room fallback removed.
+- **Changelog Summary (v1.0.0 Readiness Pass, H-SPVRS Single-Session Fix & DUS Legal Pages):** Public tables `63` → `65` (`account_deletion_requests`, `legal_page_versions`), tracked migrations `25` → `29` (`20261228000007..000010`), plus live migrations `20261228000011_hspvrs_single_session_no_restart.sql` and `20261228000012_legal_pages_dsu_versioning.sql` (applied via `supabase db query --remote --yes --file`; **not yet recorded in `schema_migrations`** due to 5 earlier unrecorded local migrations). Integrated Terms of Service and Privacy Policy with DUS: static centered header (`Back` / `"Terms of Service"` or `"Privacy Policy"` / `Support`) outside DUS control, `No content available` empty state, safe Markdown rendering with validated `https://` & `mailto:` links, backupable offline caching in `hyper_dus_cache` (recovers on corruption, clears active cache only on confirmed unpublish, never overwrites valid cache on failed fetch), `legal_pages` added to `supabase_realtime` (`23/28` tables subscribed), `console_set_legal_page_published`, `console_get_legal_page_versions`, and `console_rollback_legal_page` RPCs added. Tests `106` → `109` → `113` → **`121`** (17 suites).

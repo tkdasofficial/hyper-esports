@@ -14,15 +14,16 @@ data class ParsedTimestamp(
 /**
  * Independent UTC-normalized timestamp verification layer.
  *
- * Compares the three primary timestamps:
+ * Keeps all five timestamps distinct:
  *   1. PAYMENT_ORDER_CREATED_AT
- *   2. PAYMENT_TRANSACTION_AT
- *   3. EVIDENCE_SUBMITTED_AT
- * plus `order_expires_at` and `server_time` (when supplied).
+ *   2. PAYMENT_SESSION_EXPIRES_AT
+ *   3. PAYMENT_TRANSACTION_AT
+ *   4. EVIDENCE_SUBMITTED_AT
+ *   5. SERVER_VERIFIED_AT (`server_time`, authoritative clock)
  *
- * Supports delayed confirmation within a grace window for genuine UPI payments initiated
- * before expiry, flags pre-order payments, future timestamps (beyond clock-skew tolerance),
- * and missing/unparseable timestamps explicitly for manual review.
+ * A transaction completed before session expiry stays MATCHED even if evidence
+ * processing finishes later. Delayed confirmation within the grace window is
+ * marked WITHIN_ALLOWED_WINDOW; pre-order or future timestamps are flagged.
  */
 object TimestampVerificationEngine {
 

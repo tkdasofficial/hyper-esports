@@ -26,14 +26,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.dus.DusValidator
 import com.example.ui.theme.HyperTheme
 
 sealed interface MarkdownBlock {
@@ -50,7 +54,8 @@ data class MarkdownSpan(
     val text: String,
     val bold: Boolean = false,
     val italic: Boolean = false,
-    val code: Boolean = false
+    val code: Boolean = false,
+    val linkUrl: String? = null
 )
 
 /**
@@ -210,9 +215,26 @@ object SafeMarkdownParser {
         return blocks
     }
 
+    private val MD_LINK_REGEX = Regex("^\\[([^\\]]+)]\\(([^)]+)\\)")
+    private val BARE_SAFE_LINK_REGEX = Regex("^(https://[^\\s<>)\"]+)|(mailto:[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,})")
+
+    fun sanitizeLinkUrl(rawUrl: String): String? {
+        val url = rawUrl.trim()
+        if (url.isEmpty() || url.length > 512) return null
+        if (DusValidator.isSafeExternalUrl(url)) return url
+        if (url.startsWith("mailto:", ignoreCase = true)) {
+            val email = url.substringAfter(':').trim()
+            if (Regex("^[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}$").matches(email)) {
+                return "mailto:$email"
+            }
+        }
+        return null
+    }
+
     /**
-     * Parses inline `**bold**`, `*italic*`, and `` `code` `` spans cleanly, stripping
-     * any unmatched/malformed delimiters so raw Markdown syntax never leaks.
+     * Parses inline `**bold**`, `*italic*`, `` `code` ``, `[label](https://...)`,
+     * and safe bare `https://` / `mailto:` links cleanly, stripping unsafe schemes
+     * and unmatched/malformed delimiters so raw Markdown syntax never leaks.
      */
     fun parseInline(raw: String): List<MarkdownSpan> {
         val text = raw.replace("__", "**")
@@ -228,7 +250,27 @@ object SafeMarkdownParser {
 
         var i = 0
         while (i < text.length) {
+            val remaining = text.substring(i)
+            val mdLink = if (text[i] == '[') MD_LINK_REGEX.find(remaining) else null
+            val bareLink = if (text[i] == 'h' || text[i] == 'm') BARE_SAFE_LINK_REGEX.find(remaining) else null
+
             when {
+                mdLink != null -> {
+                    flush()
+                    val label = mdLink.groupValues[1].trim()
+                    val safeUrl = sanitizeLinkUrl(mdLink.groupValues[2])
+                    if (label.isNotEmpty()) {
+                        spans += MarkdownSpan(text = label, linkUrl = safeUrl)
+                    }
+                    i += mdLink.value.length
+                }
+                bareLink != null -> {
+                    flush()
+                    val rawMatch = bareLink.value.trimEnd('.', ',', ';', ':')
+                    val safeUrl = sanitizeLinkUrl(rawMatch)
+                    spans += MarkdownSpan(text = rawMatch, linkUrl = safeUrl)
+                    i += rawMatch.length
+                }
                 text.startsWith("**", i) -> {
                     val close = text.indexOf("**", i + 2)
                     if (close > i + 2) {
@@ -605,24 +647,42 @@ private fun buildInlineAnnotated(
 ): AnnotatedString = buildAnnotatedString {
     val spans = SafeMarkdownParser.parseInline(raw)
     spans.forEach { span ->
-        val style = when {
-            span.code -> SpanStyle(
-                fontFamily = FontFamily.Monospace,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                background = codeBg,
-                color = codeFg
+        if (span.linkUrl != null) {
+            val safeUrl = span.linkUrl
+            pushLink(
+                LinkAnnotation.Url(
+                    url = safeUrl,
+                    styles = TextLinkStyles(
+                        style = SpanStyle(
+                            color = codeFg,
+                            fontWeight = FontWeight.SemiBold,
+                            textDecoration = TextDecoration.Underline
+                        )
+                    )
+                )
             )
-            span.bold -> SpanStyle(fontWeight = FontWeight.Bold)
-            span.italic -> SpanStyle(fontStyle = FontStyle.Italic)
-            else -> null
-        }
-        if (style != null) {
-            pushStyle(style)
             append(span.text)
             pop()
         } else {
-            append(span.text)
+            val style = when {
+                span.code -> SpanStyle(
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    background = codeBg,
+                    color = codeFg
+                )
+                span.bold -> SpanStyle(fontWeight = FontWeight.Bold)
+                span.italic -> SpanStyle(fontStyle = FontStyle.Italic)
+                else -> null
+            }
+            if (style != null) {
+                pushStyle(style)
+                append(span.text)
+                pop()
+            } else {
+                append(span.text)
+            }
         }
     }
     if (appendCursor) {

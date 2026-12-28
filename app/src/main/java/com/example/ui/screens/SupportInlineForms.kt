@@ -391,12 +391,12 @@ fun InlinePaymentEvidenceReviewCard(
     FormCardShell(
         icon = Icons.Filled.Description,
         title = "Payment Evidence Review",
-        subtitle = if (submitted) "Queued for review" else "For expired orders only · Estimated review: 24–48 hours."
+        subtitle = if (submitted) "Support ticket opened" else "For expired sessions where payment succeeded · 24–48 hrs manual review."
     ) {
         when {
-            submitted -> SubmittedBanner("Payment evidence submitted for manual review (24–48 hrs). Wallet credits only after admin approval.")
+            submitted -> SubmittedBanner("Manual investigation support ticket opened. Your payment session remains expired; an admin will verify your receipt before any wallet credit.")
             eligibleExpiredOrders.isEmpty() -> Text(
-                text = "You have no expired payment orders eligible for gallery upload right now. For active orders, share your receipt directly from your UPI app.",
+                text = "You have no expired payment sessions awaiting investigation right now. For active sessions, share your receipt directly from your UPI app before expiry.",
                 style = MaterialTheme.typography.bodySmall,
                 color = HyperTheme.colors.supportingText
             )
@@ -437,7 +437,7 @@ fun InlinePaymentEvidenceReviewCard(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "Expired · ${order.createdAtLabel}",
+                                    text = "Payment Session Expired · ${order.createdAtLabel}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = HyperTheme.colors.mutedText
                                 )

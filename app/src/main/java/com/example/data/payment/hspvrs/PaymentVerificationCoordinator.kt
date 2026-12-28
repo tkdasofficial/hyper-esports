@@ -106,7 +106,7 @@ class PaymentVerificationCoordinator(
         val orderCreatedMs = (targetOrder?.createdAtIso ?: targetOrder?.createdAtLabel)
             ?.let { SupabaseDateFormatter.parseIsoToMillis(it) }
         val orderExpiresMs = targetOrder?.expiresAtEpochMs?.takeIf { it > 0L }
-        val serverTimeMs = targetOrder?.serverOffsetMs?.let { evidenceSubmittedAtUtcMs + it }
+        val serverTimeMs = targetOrder?.currentServerEpochMs(nowLocalMs = evidenceSubmittedAtUtcMs)
 
         val timestamp = TimestampVerificationEngine.verify(
             orderCreatedAtUtcMs = orderCreatedMs,

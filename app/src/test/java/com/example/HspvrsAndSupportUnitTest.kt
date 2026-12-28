@@ -87,16 +87,12 @@ class HspvrsAndSupportUnitTest {
     @Test
     fun paymentOrderStatus_enforcesStrictRoutePermissions() {
         assertTrue(PaymentOrderStatus.ACTIVE.isPayableNow)
-        assertTrue(PaymentOrderStatus.RESTARTED.isPayableNow)
+        assertFalse(PaymentOrderStatus.RESTARTED.isPayableNow)
         assertFalse(PaymentOrderStatus.EXPIRED.isPayableNow)
 
-        assertTrue(PaymentOrderStatus.EXPIRED.canRestart)
-        assertFalse(PaymentOrderStatus.REJECTED.canRestart)
-        assertFalse(PaymentOrderStatus.MANUAL_REVIEW_PENDING.canRestart)
-
         assertTrue(PaymentOrderStatus.ACTIVE.canSubmitShareEvidence)
-        assertTrue(PaymentOrderStatus.RESTARTED.canSubmitShareEvidence)
-        assertTrue(PaymentOrderStatus.EXPIRED.canSubmitShareEvidence)
+        assertFalse(PaymentOrderStatus.RESTARTED.canSubmitShareEvidence)
+        assertFalse(PaymentOrderStatus.EXPIRED.canSubmitShareEvidence)
         assertFalse(PaymentOrderStatus.REJECTED.canSubmitShareEvidence)
         assertFalse(PaymentOrderStatus.CREDITED.canSubmitShareEvidence)
 
@@ -111,7 +107,7 @@ class HspvrsAndSupportUnitTest {
     }
 
     @Test
-    fun paymentOrder_remainingSecondsHonorsServerOffset() {
+    fun paymentOrder_remainingSecondsHonorsServerOffsetAndMonotonicAnchor() {
         val now = 1_700_000_000_000L
         val activeOrder = PaymentOrder(
             id = "o1",
@@ -123,9 +119,74 @@ class HspvrsAndSupportUnitTest {
             expiresAtEpochMs = now + 90_000L,
             serverOffsetMs = 30_000L // server clock 30s ahead -> only 60s remaining
         )
-        assertEquals(60, activeOrder.remainingSeconds(nowLocalMs = now))
-        assertFalse(activeOrder.isExpiredLocally(nowLocalMs = now))
-        assertTrue(activeOrder.isExpiredLocally(nowLocalMs = now + 61_000L))
+        assertEquals(60, activeOrder.remainingSeconds(nowLocalMs = now, nowElapsedRealtimeMs = null))
+        assertFalse(activeOrder.isExpiredLocally(nowLocalMs = now, nowElapsedRealtimeMs = null))
+        assertTrue(activeOrder.isExpiredLocally(nowLocalMs = now + 61_000L, nowElapsedRealtimeMs = null))
+
+        // Monotonic uptime anchor resists device wall-clock rollback or forward jumps
+        val anchored = activeOrder.copy(
+            serverTimeAtFetchMs = now,
+            fetchedAtElapsedRealtimeMs = 10_000L,
+            expiresAtEpochMs = now + 120_000L
+        )
+        // Wall clock rolled back by 1 hour, but 30s of monotonic uptime elapsed -> 90s remain
+        assertEquals(
+            90,
+            anchored.remainingSeconds(
+                nowLocalMs = now - 3_600_000L,
+                nowElapsedRealtimeMs = 40_000L
+            )
+        )
+        // Wall clock pushed forward by 1 hour, but only 10s of monotonic uptime elapsed -> 110s remain
+        assertEquals(
+            110,
+            anchored.remainingSeconds(
+                nowLocalMs = now + 3_600_000L,
+                nowElapsedRealtimeMs = 20_000L
+            )
+        )
+        // Monotonic uptime crosses expiry -> expired even if device clock moved backwards
+        assertTrue(
+            anchored.isExpiredLocally(
+                nowLocalMs = now - 3_600_000L,
+                nowElapsedRealtimeMs = 131_000L
+            )
+        )
+    }
+
+    @Test
+    fun paymentDisplayState_andDecisionCodeMapping_coverAllSixStates() {
+        val now = 1_700_000_000_000L
+        fun orderWith(status: PaymentOrderStatus, expiresAtMs: Long = now + 60_000L) = PaymentOrder(
+            id = "o-${status.wireValue}",
+            orderCode = "ORD-1",
+            amount = 100.0,
+            receiverName = "Receiver",
+            status = status,
+            expiresAtIso = "",
+            expiresAtEpochMs = expiresAtMs
+        )
+
+        assertEquals(com.example.data.payment.PaymentDisplayState.ACTIVE, orderWith(PaymentOrderStatus.ACTIVE).displayState(now, null))
+        assertEquals(com.example.data.payment.PaymentDisplayState.EXPIRED, orderWith(PaymentOrderStatus.ACTIVE, now - 1_000L).displayState(now, null))
+        assertEquals(com.example.data.payment.PaymentDisplayState.EXPIRED, orderWith(PaymentOrderStatus.EXPIRED).displayState(now, null))
+        assertEquals(com.example.data.payment.PaymentDisplayState.EXPIRED, orderWith(PaymentOrderStatus.RESTARTED).displayState(now, null))
+        assertEquals(com.example.data.payment.PaymentDisplayState.PENDING, orderWith(PaymentOrderStatus.EVIDENCE_SUBMITTED).displayState(now, null))
+        assertEquals(com.example.data.payment.PaymentDisplayState.MANUAL_REVIEW, orderWith(PaymentOrderStatus.MANUAL_REVIEW_PENDING).displayState(now, null))
+        assertEquals(com.example.data.payment.PaymentDisplayState.MANUAL_REVIEW, orderWith(PaymentOrderStatus.UNDER_REVIEW).displayState(now, null))
+        assertEquals(com.example.data.payment.PaymentDisplayState.SUCCESS, orderWith(PaymentOrderStatus.VERIFIED).displayState(now, null))
+        assertEquals(com.example.data.payment.PaymentDisplayState.SUCCESS, orderWith(PaymentOrderStatus.CREDITED).displayState(now, null))
+        assertEquals(com.example.data.payment.PaymentDisplayState.REJECTED, orderWith(PaymentOrderStatus.REJECTED).displayState(now, null))
+        assertEquals(com.example.data.payment.PaymentDisplayState.REJECTED, orderWith(PaymentOrderStatus.CANCELLED).displayState(now, null))
+
+        assertEquals(
+            com.example.data.payment.HspvrsDecisionCode.SESSION_EXPIRED,
+            com.example.data.payment.HspvrsDecisionCode.fromWire("SESSION_EXPIRED")
+        )
+        assertEquals(
+            com.example.data.payment.HspvrsDecisionCode.SESSION_EXPIRED,
+            com.example.data.payment.HspvrsDecisionCode.fromWire("EXPIRED_RESTART_REQUIRED")
+        )
     }
 
     @Test

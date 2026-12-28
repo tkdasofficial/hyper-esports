@@ -283,7 +283,7 @@ class HspvrsFinalRulesUnitTest {
         assertEquals(SourceVerificationState.SOURCE_VERIFICATION_FAILED, notInstalled.state)
     }
 
-    // ---------- 4. Decision Matrix Contract (Case A / B / C / Expiry / Restart / Duplicates / Idempotency) ----------
+    // ---------- 4. Decision Matrix Contract (Case A / B / C / Single-Session Expiry / Duplicates / Idempotency) ----------
 
     private fun evaluateDecisionContract(
         order: PaymentOrder,
@@ -294,7 +294,10 @@ class HspvrsFinalRulesUnitTest {
         duplicateUtr: Boolean = false,
         duplicateHash: Boolean = false,
         walletRestricted: Boolean = false,
-        alreadyCredited: Boolean = false
+        alreadyCredited: Boolean = false,
+        evidenceRoute: com.example.data.payment.PaymentEvidenceRoute = com.example.data.payment.PaymentEvidenceRoute.SHARE_RECEIPT,
+        evidenceSubmittedBeforeExpiry: Boolean = false,
+        txCompletedBeforeExpiry: Boolean = false
     ): HspvrsDecisionCode {
         if (alreadyCredited) return HspvrsDecisionCode.SUCCESSFUL
         if (!sourceInActiveRegistry || sourceState in setOf(
@@ -306,8 +309,14 @@ class HspvrsFinalRulesUnitTest {
         ) {
             return HspvrsDecisionCode.REJECTED
         }
-        if (order.status == PaymentOrderStatus.EXPIRED || order.isExpiredLocally()) {
-            return HspvrsDecisionCode.EXPIRED_RESTART_REQUIRED
+        val sessionExpired = order.status == PaymentOrderStatus.EXPIRED || order.isExpiredLocally()
+        if (sessionExpired) {
+            if (evidenceRoute == com.example.data.payment.PaymentEvidenceRoute.AI_ASSISTED_GALLERY) {
+                return HspvrsDecisionCode.MANUAL_REVIEW_PENDING
+            }
+            if (!evidenceSubmittedBeforeExpiry && !txCompletedBeforeExpiry) {
+                return HspvrsDecisionCode.SESSION_EXPIRED
+            }
         }
         if (sourceState != SourceVerificationState.SOURCE_VERIFIED ||
             !autoVerificationEnabled ||
@@ -322,7 +331,7 @@ class HspvrsFinalRulesUnitTest {
     }
 
     @Test
-    fun decisionMatrix_enforcesCaseA_CaseB_CaseC_Expiry_Duplicates_And_Idempotency() {
+    fun decisionMatrix_enforcesCaseA_CaseB_CaseC_SingleSessionExpiry_Duplicates_And_Idempotency() {
         val activeOrder = testOrder(status = PaymentOrderStatus.ACTIVE)
         val expiredOrder = testOrder(status = PaymentOrderStatus.EXPIRED, expiresAtEpochMs = System.currentTimeMillis() - 5_000L)
 
@@ -332,10 +341,49 @@ class HspvrsFinalRulesUnitTest {
             evaluateDecisionContract(activeOrder, SourceVerificationState.SOURCE_UNAUTHORIZED, false, true, true)
         )
 
-        // Expiry guard -> EXPIRED_RESTART_REQUIRED (not manual review)
+        // New share_receipt evidence after expiry without pre-expiry tx/submission -> SESSION_EXPIRED (no restart)
         assertEquals(
-            HspvrsDecisionCode.EXPIRED_RESTART_REQUIRED,
+            HspvrsDecisionCode.SESSION_EXPIRED,
             evaluateDecisionContract(expiredOrder, SourceVerificationState.SOURCE_VERIFIED, true, true, true)
+        )
+
+        // Evidence submitted before expiry, processed after expiry -> continues processing (not rejected as expired)
+        assertEquals(
+            HspvrsDecisionCode.SUCCESSFUL,
+            evaluateDecisionContract(
+                expiredOrder,
+                SourceVerificationState.SOURCE_VERIFIED,
+                true,
+                true,
+                true,
+                evidenceSubmittedBeforeExpiry = true
+            )
+        )
+
+        // UPI transaction completed before expiry, verified after expiry -> continues processing
+        assertEquals(
+            HspvrsDecisionCode.SUCCESSFUL,
+            evaluateDecisionContract(
+                expiredOrder,
+                SourceVerificationState.SOURCE_VERIFIED,
+                true,
+                true,
+                true,
+                txCompletedBeforeExpiry = true
+            )
+        )
+
+        // Friday escalation (ai_assisted_gallery) on expired order -> MANUAL_REVIEW_PENDING (never auto-credited)
+        assertEquals(
+            HspvrsDecisionCode.MANUAL_REVIEW_PENDING,
+            evaluateDecisionContract(
+                expiredOrder,
+                SourceVerificationState.SOURCE_VERIFIED,
+                true,
+                true,
+                true,
+                evidenceRoute = com.example.data.payment.PaymentEvidenceRoute.AI_ASSISTED_GALLERY
+            )
         )
 
         // Case B1: Auto OFF -> MANUAL_REVIEW_PENDING
@@ -384,17 +432,37 @@ class HspvrsFinalRulesUnitTest {
     }
 
     @Test
-    fun restartedOrder_preservesOrderIdAndLastUpiPackage() {
-        val restarted = testOrder(
+    fun timestampEngine_keepsPreExpiryTransactionMatchedWhenVerifiedAfterExpiry() {
+        val created = 1_750_000_000_000L
+        val expires = created + 120_000L
+        val txAt = created + 90_000L // paid before session expiry
+        val evidenceSubmittedAt = expires + 60_000L // submitted 1 min after expiry
+        val serverVerifiedAt = expires + 300_000L // verified 5 min after expiry
+
+        val res = TimestampVerificationEngine.verify(
+            orderCreatedAtUtcMs = created,
+            orderExpiresAtUtcMs = expires,
+            transactionAtUtcMs = txAt,
+            evidenceSubmittedAtUtcMs = evidenceSubmittedAt,
+            serverTimeUtcMs = serverVerifiedAt
+        )
+        assertEquals(TimestampVerificationState.MATCHED, res.state)
+    }
+
+    @Test
+    fun legacyRestartedOrder_isNotPayableAndDisplaysExpiredWhilePreservingAuditFields() {
+        val legacy = testOrder(
             status = PaymentOrderStatus.RESTARTED,
             lastUpiPackage = "com.phonepe.app",
             restartedFromAt = "2026-12-28T10:05:00Z",
             attemptNumber = 2
         )
-        assertEquals("HYP-100", restarted.orderCode)
-        assertEquals("HYP-100-A2", restarted.activeAttemptCode)
-        assertEquals("com.phonepe.app", restarted.effectiveLastUpiPackage)
-        assertTrue(restarted.status.isPayableNow)
+        assertEquals("HYP-100", legacy.orderCode)
+        assertEquals("HYP-100-A2", legacy.activeAttemptCode)
+        assertEquals("com.phonepe.app", legacy.effectiveLastUpiPackage)
+        assertFalse(legacy.status.isPayableNow)
+        assertFalse(legacy.status.canSubmitShareEvidence)
+        assertEquals(com.example.data.payment.PaymentDisplayState.EXPIRED, legacy.displayState())
     }
 
     @Test

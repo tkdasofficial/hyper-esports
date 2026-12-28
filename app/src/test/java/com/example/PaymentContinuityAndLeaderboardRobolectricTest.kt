@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.model.LeaderboardCategory
@@ -187,10 +188,10 @@ class PaymentContinuityAndLeaderboardRobolectricTest {
         composeRule.onNodeWithText("@tusharkantidas").assertDoesNotExist()
     }
 
-    // --- PAYMENT ORDER COMPOSE UI TESTS ---
+    // --- PAYMENT ORDER & TRANSACTION DETAILS COMPOSE UI TESTS ---
 
     @Test
-    fun paymentOrderUi_rejectedOrderDoesNotShowRestartButton() {
+    fun paymentOrderUi_rejectedOrderDoesNotShowRestartButtonOrQr() {
         val rejected = PaymentOrder(
             id = "o-rej",
             orderCode = "HYP-REJ",
@@ -209,17 +210,17 @@ class PaymentContinuityAndLeaderboardRobolectricTest {
                     onBack = {},
                     onOpenHelp = {},
                     onOrderExpired = {},
-                    onRestartOrder = { Result.failure(IllegalStateException("nope")) },
                     onRecordUpiSelection = { _, _ -> }
                 )
             }
         }
         composeRule.onNodeWithTag("payment_order_restart_button").assertDoesNotExist()
         composeRule.onNodeWithTag("payment_order_qr_card").assertDoesNotExist()
+        composeRule.onNodeWithText("Payment Rejected").assertIsDisplayed()
     }
 
     @Test
-    fun paymentOrderUi_expiredOrderShowsRestartButtonAndHidesQr() {
+    fun paymentOrderUi_expiredOrderShowsSupportButtonAndNoRestartOrQr() {
         val expired = PaymentOrder(
             id = "o-exp",
             orderCode = "HYP-EXP",
@@ -237,14 +238,47 @@ class PaymentContinuityAndLeaderboardRobolectricTest {
                     onBack = {},
                     onOpenHelp = {},
                     onOrderExpired = {},
-                    onRestartOrder = { Result.success(expired) },
                     onRecordUpiSelection = { _, _ -> }
                 )
             }
         }
-        composeRule.onNodeWithText("Order Expired").assertIsDisplayed()
-        composeRule.onNodeWithTag("payment_order_restart_button").assertIsDisplayed()
+        composeRule.onNodeWithText("Payment Session Expired").assertIsDisplayed()
+        composeRule.onNodeWithTag("payment_order_contact_support_button")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("payment_order_restart_button").assertDoesNotExist()
         composeRule.onNodeWithTag("payment_order_qr_card").assertDoesNotExist()
+        composeRule.onNodeWithText("Retry Payment").assertDoesNotExist()
+        composeRule.onNodeWithText("Resume Payment").assertDoesNotExist()
+    }
+
+    @Test
+    fun transactionDetailsUi_expiredOrderShowsFridaySupportWithoutRestartOrShare() {
+        val expired = PaymentOrder(
+            id = "o-tx-exp",
+            orderCode = "HYP-TXEXP",
+            amount = 150.0,
+            receiverName = "Hyper eSports",
+            status = PaymentOrderStatus.EXPIRED,
+            expiresAtIso = "",
+            expiresAtEpochMs = 0L
+        )
+        composeRule.setContent {
+            HyperEsportsTheme {
+                com.example.ui.screens.TransactionDetailsScreen(
+                    order = expired,
+                    isBusy = false,
+                    onBack = {},
+                    onRefreshOrder = {},
+                    onOpenActivePaymentOrder = {},
+                    onOpenSupportAssistant = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("Payment Session Expired").assertIsDisplayed()
+        composeRule.onNodeWithTag("tx_details_contact_support_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("tx_details_restart_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("tx_details_submit_evidence_button").assertDoesNotExist()
     }
 
     @Test
@@ -269,7 +303,6 @@ class PaymentContinuityAndLeaderboardRobolectricTest {
                     onBack = {},
                     onOpenHelp = {},
                     onOrderExpired = {},
-                    onRestartOrder = { Result.success(restored) },
                     onRecordUpiSelection = { _, _ -> },
                     onRefreshOrder = { refreshedOrderId = it }
                 )
@@ -278,5 +311,32 @@ class PaymentContinuityAndLeaderboardRobolectricTest {
         composeRule.waitForIdle()
         assertNotNull(refreshedOrderId)
         assertEquals("o-restore", refreshedOrderId)
+    }
+
+    @Test
+    fun paymentOrderUi_pendingReviewAndSuccessStatesRenderExpectedCopy() {
+        val pending = PaymentOrder(
+            id = "o-pend",
+            orderCode = "HYP-PEND",
+            amount = 100.0,
+            receiverName = "Hyper eSports",
+            status = PaymentOrderStatus.EVIDENCE_SUBMITTED,
+            expiresAtIso = "",
+            expiresAtEpochMs = 0L
+        )
+        composeRule.setContent {
+            HyperEsportsTheme {
+                PaymentOrderScreen(
+                    order = pending,
+                    isBusy = false,
+                    onBack = {},
+                    onOpenHelp = {},
+                    onOrderExpired = {},
+                    onRecordUpiSelection = { _, _ -> }
+                )
+            }
+        }
+        composeRule.onNodeWithText("Verification in Progress").assertIsDisplayed()
+        composeRule.onNodeWithTag("payment_order_qr_card").assertDoesNotExist()
     }
 }

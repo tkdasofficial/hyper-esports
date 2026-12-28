@@ -44,7 +44,6 @@ class SupabasePaymentRepository(
     private val dao by lazy { PaymentContinuityDatabase.getInstance(context).dao() }
     private val dbScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val pendingCreateKeys = ConcurrentHashMap<Int, String>()
-    private val pendingRestartKeys = ConcurrentHashMap<String, String>()
 
     private val _entryConfig = MutableStateFlow(PaymentEntryConfig())
     val entryConfig: StateFlow<PaymentEntryConfig> = _entryConfig.asStateFlow()
@@ -308,35 +307,6 @@ class SupabasePaymentRepository(
         }
     }
 
-    suspend fun restartExpiredOrder(
-        orderId: String,
-        idempotencyKey: String? = null
-    ): Result<PaymentOrder> {
-        val uid = currentUserIdProvider()?.takeIf { it.isNotBlank() }
-            ?: return Result.failure(IllegalStateException("Please sign in."))
-        val effectiveKey = idempotencyKey ?: pendingRestartKeys.getOrPut(orderId) { UUID.randomUUID().toString() }
-        val params = JSONObject()
-            .put("p_order_id", orderId)
-            .put("p_idempotency_key", effectiveKey)
-        return when (val res = client.rpcObject("restart_payment_order", params)) {
-            is SupabaseResult.Success -> {
-                pendingRestartKeys.remove(orderId)
-                val obj = res.data ?: return Result.failure(IllegalStateException("Empty restart response."))
-                val order = parseOrder(obj) ?: return Result.failure(IllegalStateException("Invalid restart response."))
-                _activeOrder.value = order
-                _orders.value = listOf(order) + _orders.value.filterNot { it.id == order.id }
-                persistOrderAndAttempts(uid, order)
-                Result.success(order)
-            }
-            is SupabaseResult.Failure -> {
-                if (!isTransientFailure(res.message)) {
-                    pendingRestartKeys.remove(orderId)
-                }
-                Result.failure(IllegalStateException(res.message))
-            }
-        }
-    }
-
     suspend fun recordSelectedUpiApp(attemptId: String, packageName: String) {
         val params = JSONObject()
             .put("p_attempt_id", attemptId)
@@ -355,6 +325,14 @@ class SupabasePaymentRepository(
     ): Result<EvidenceSubmissionResult> = withContext(Dispatchers.IO) {
         val uid = currentUserIdProvider()?.takeIf { it.isNotBlank() }
             ?: return@withContext Result.failure(IllegalStateException("Please sign in first."))
+
+        if (route == PaymentEvidenceRoute.SHARE_RECEIPT && order.isExpiredLocally()) {
+            return@withContext Result.failure(
+                IllegalStateException(
+                    "Payment Session Expired. Direct evidence submission is disabled for expired sessions. If you already paid, contact Friday Support Assistant with Order ${order.orderCode}."
+                )
+            )
+        }
 
         var uploadedPath: String? = null
         if (evidenceItem != null) {
@@ -576,7 +554,6 @@ class SupabasePaymentRepository(
     suspend fun clearForLogout() {
         val uid = currentUserIdProvider()
         pendingCreateKeys.clear()
-        pendingRestartKeys.clear()
         _orders.value = emptyList()
         _activeOrder.value = null
         _reconciliations.value = emptyList()
@@ -657,7 +634,9 @@ class SupabasePaymentRepository(
         val expiresEpoch = SupabaseDateFormatter.parseIsoToMillis(expiresRaw) ?: System.currentTimeMillis()
         val serverTimeRaw = obj.optString("server_time", "")
         val serverEpoch = SupabaseDateFormatter.parseIsoToMillis(serverTimeRaw)
-        val serverOffset = if (serverEpoch != null) serverEpoch - System.currentTimeMillis() else 0L
+        val localNow = System.currentTimeMillis()
+        val serverOffset = if (serverEpoch != null) serverEpoch - localNow else 0L
+        val fetchedElapsed = runCatching { android.os.SystemClock.elapsedRealtime() }.getOrNull()?.takeIf { it > 0L }
 
         val attemptsArr = obj.optJSONArray("attempts") ?: JSONArray()
         val attempts = buildList {
@@ -729,6 +708,8 @@ class SupabasePaymentRepository(
             expiresAtIso = expiresRaw,
             expiresAtEpochMs = expiresEpoch,
             serverOffsetMs = serverOffset,
+            serverTimeAtFetchMs = serverEpoch,
+            fetchedAtElapsedRealtimeMs = if (serverEpoch != null) fetchedElapsed else null,
             restartedFromAt = obj.optString("restarted_from_at", "").takeIf { it.isNotBlank() && it != "null" }
                 ?.let { SupabaseDateFormatter.formatDateTime(it) },
             slaLabel = obj.optString("sla_label", "").takeIf { it.isNotBlank() && it != "null" },

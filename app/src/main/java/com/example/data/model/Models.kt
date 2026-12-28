@@ -459,7 +459,10 @@ data class LegalPage(
     val title: String,
     val content: String,
     val version: String,
-    val publishedAt: String?
+    val publishedAt: String?,
+    val revision: Int = 1,
+    val updatedAt: String? = null,
+    val isFromCache: Boolean = false
 )
 
 data class GameCatalogItem(

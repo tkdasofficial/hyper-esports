@@ -5,30 +5,39 @@ import com.example.data.payment.hspvrs.HspvrsPipelineResult
 import com.example.data.payment.hspvrs.PaymentSourceResult
 import com.example.data.payment.hspvrs.ReconciliationStatus
 
+enum class PaymentDisplayState(
+    val code: String,
+    val title: String
+) {
+    ACTIVE("ACTIVE", "Active Payment Session"),
+    EXPIRED("EXPIRED", "Payment Session Expired"),
+    PENDING("PENDING", "Verification in Progress"),
+    MANUAL_REVIEW("MANUAL_REVIEW", "Under Review"),
+    SUCCESS("SUCCESS", "Successful Wallet Credit"),
+    REJECTED("REJECTED", "Payment Rejected")
+}
+
 enum class PaymentOrderStatus(
     val wireValue: String,
     val displayLabel: String
 ) {
     CREATED("created", "Created"),
     ACTIVE("active", "Active"),
-    EXPIRED("expired", "Expired"),
-    RESTARTED("restarted", "Restarted"),
-    EVIDENCE_SUBMITTED("evidence_submitted", "Evidence Submitted"),
-    MANUAL_REVIEW_PENDING("manual_review_pending", "Manual Review Pending"),
+    EXPIRED("expired", "Payment Session Expired"),
+    RESTARTED("restarted", "Legacy Restarted"),
+    EVIDENCE_SUBMITTED("evidence_submitted", "Verification in Progress"),
+    MANUAL_REVIEW_PENDING("manual_review_pending", "Under Review"),
     UNDER_REVIEW("under_review", "Under Review"),
-    VERIFIED("verified", "Verified"),
+    VERIFIED("verified", "Successful"),
     REJECTED("rejected", "Rejected"),
     CANCELLED("cancelled", "Cancelled"),
     CREDITED("credited", "Successful");
 
     val isPayableNow: Boolean
-        get() = this == ACTIVE || this == RESTARTED
-
-    val canRestart: Boolean
-        get() = this == EXPIRED
+        get() = this == ACTIVE
 
     val canSubmitShareEvidence: Boolean
-        get() = this == ACTIVE || this == RESTARTED || this == EXPIRED
+        get() = this == ACTIVE
 
     val canSubmitAiGalleryEvidence: Boolean
         get() = this == EXPIRED
@@ -109,6 +118,8 @@ data class PaymentOrder(
     val expiresAtIso: String,
     val expiresAtEpochMs: Long,
     val serverOffsetMs: Long = 0L,
+    val serverTimeAtFetchMs: Long? = null,
+    val fetchedAtElapsedRealtimeMs: Long? = null,
     val restartedFromAt: String? = null,
     val slaLabel: String? = null,
     val rejectionReason: String? = null,
@@ -127,20 +138,62 @@ data class PaymentOrder(
     val attempts: List<PaymentAttempt> = emptyList(),
     val evidence: List<PaymentEvidenceRecord> = emptyList()
 ) {
-    /** Best-known UPI package used for this order (never requires paying again after restart). */
+    /** Best-known UPI package used for this order (kept for audit and support context). */
     val effectiveLastUpiPackage: String?
         get() = lastUpiPackage?.takeIf { it.isNotBlank() }
             ?: attempts.firstOrNull { !it.selectedUpiPackage.isNullOrBlank() }?.selectedUpiPackage
     val amountInr: Int get() = amount.toInt()
 
-    fun remainingSeconds(nowLocalMs: Long = System.currentTimeMillis()): Int {
-        val estimatedServerNow = nowLocalMs + serverOffsetMs
+    /**
+     * Authoritative estimated server timestamp using a monotonic uptime anchor when available,
+     * so device wall-clock changes cannot extend or shorten the payment session countdown.
+     */
+    fun currentServerEpochMs(
+        nowLocalMs: Long = System.currentTimeMillis(),
+        nowElapsedRealtimeMs: Long? = safeElapsedRealtimeMs()
+    ): Long {
+        val anchorServer = serverTimeAtFetchMs
+        val anchorElapsed = fetchedAtElapsedRealtimeMs
+        if (anchorServer != null && anchorElapsed != null && nowElapsedRealtimeMs != null && nowElapsedRealtimeMs >= anchorElapsed) {
+            return anchorServer + (nowElapsedRealtimeMs - anchorElapsed)
+        }
+        return nowLocalMs + serverOffsetMs
+    }
+
+    fun remainingSeconds(
+        nowLocalMs: Long = System.currentTimeMillis(),
+        nowElapsedRealtimeMs: Long? = safeElapsedRealtimeMs()
+    ): Int {
+        val estimatedServerNow = currentServerEpochMs(nowLocalMs, nowElapsedRealtimeMs)
         val diff = expiresAtEpochMs - estimatedServerNow
         return ((diff + 999L) / 1000L).toInt().coerceAtLeast(0)
     }
 
-    fun isExpiredLocally(nowLocalMs: Long = System.currentTimeMillis()): Boolean =
-        status == PaymentOrderStatus.EXPIRED || (status.isPayableNow && remainingSeconds(nowLocalMs) <= 0)
+    fun isExpiredLocally(
+        nowLocalMs: Long = System.currentTimeMillis(),
+        nowElapsedRealtimeMs: Long? = safeElapsedRealtimeMs()
+    ): Boolean =
+        status == PaymentOrderStatus.EXPIRED ||
+            (status == PaymentOrderStatus.RESTARTED && remainingSeconds(nowLocalMs, nowElapsedRealtimeMs) <= 0) ||
+            (status.isPayableNow && remainingSeconds(nowLocalMs, nowElapsedRealtimeMs) <= 0)
+
+    fun displayState(
+        nowLocalMs: Long = System.currentTimeMillis(),
+        nowElapsedRealtimeMs: Long? = safeElapsedRealtimeMs()
+    ): PaymentDisplayState = when {
+        status.isFinalSuccess -> PaymentDisplayState.SUCCESS
+        status == PaymentOrderStatus.REJECTED || status == PaymentOrderStatus.CANCELLED -> PaymentDisplayState.REJECTED
+        status == PaymentOrderStatus.MANUAL_REVIEW_PENDING || status == PaymentOrderStatus.UNDER_REVIEW -> PaymentDisplayState.MANUAL_REVIEW
+        status == PaymentOrderStatus.EVIDENCE_SUBMITTED -> PaymentDisplayState.PENDING
+        isExpiredLocally(nowLocalMs, nowElapsedRealtimeMs) -> PaymentDisplayState.EXPIRED
+        status == PaymentOrderStatus.RESTARTED -> PaymentDisplayState.EXPIRED
+        else -> PaymentDisplayState.ACTIVE
+    }
+
+    private companion object {
+        fun safeElapsedRealtimeMs(): Long? =
+            runCatching { android.os.SystemClock.elapsedRealtime() }.getOrNull()?.takeIf { it > 0L }
+    }
 }
 
 @Immutable
@@ -171,13 +224,18 @@ data class IncomingShareDraft(
 enum class HspvrsDecisionCode(val wireValue: String) {
     REJECTED("REJECTED"),
     MANUAL_REVIEW_PENDING("MANUAL_REVIEW_PENDING"),
-    EXPIRED_RESTART_REQUIRED("EXPIRED_RESTART_REQUIRED"),
+    SESSION_EXPIRED("SESSION_EXPIRED"),
     SUCCESSFUL("SUCCESSFUL");
 
     companion object {
-        fun fromWire(value: String?): HspvrsDecisionCode =
-            entries.firstOrNull { it.wireValue.equals(value?.trim(), ignoreCase = true) }
+        fun fromWire(value: String?): HspvrsDecisionCode {
+            val normalized = value?.trim()
+            if (normalized.equals("EXPIRED_RESTART_REQUIRED", ignoreCase = true)) {
+                return SESSION_EXPIRED
+            }
+            return entries.firstOrNull { it.wireValue.equals(normalized, ignoreCase = true) }
                 ?: MANUAL_REVIEW_PENDING
+        }
     }
 }
 

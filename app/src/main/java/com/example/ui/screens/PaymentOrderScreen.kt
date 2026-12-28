@@ -29,10 +29,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.CircularProgressIndicator
@@ -74,6 +75,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
 import com.example.data.payment.InstalledUpiApp
+import com.example.data.payment.PaymentDisplayState
 import com.example.data.payment.PaymentOrder
 import com.example.data.payment.PaymentOrderStatus
 import com.example.data.payment.QrCodeGenerator
@@ -109,7 +111,6 @@ fun PaymentOrderScreen(
     onBack: () -> Unit,
     onOpenHelp: () -> Unit,
     onOrderExpired: (String) -> Unit,
-    onRestartOrder: suspend (String) -> Result<PaymentOrder>,
     onRecordUpiSelection: (attemptId: String, packageName: String) -> Unit,
     onRefreshOrder: (String) -> Unit = {}
 ) {
@@ -193,10 +194,9 @@ fun PaymentOrderScreen(
         isGeneratingQr = false
     }
 
-    val isExpired = order == null ||
-        order.status == PaymentOrderStatus.EXPIRED ||
-        (order.status.isPayableNow && remainingSeconds <= 0)
-    val isPayable = order != null && order.status.isPayableNow && remainingSeconds > 0
+    val displayState = order?.displayState() ?: PaymentDisplayState.EXPIRED
+    val isExpired = order == null || displayState == PaymentDisplayState.EXPIRED
+    val isPayable = order != null && displayState == PaymentDisplayState.ACTIVE && remainingSeconds > 0
 
     Box(
         modifier = Modifier
@@ -296,10 +296,13 @@ fun PaymentOrderScreen(
 
                                 val mins = remainingSeconds / 60
                                 val secs = remainingSeconds % 60
-                                val timerText = when {
-                                    isExpired -> "Order Expired"
-                                    !isPayable -> order.status.displayLabel
-                                    else -> "Expires in ${String.format(Locale.US, "%02d:%02d", mins, secs)}"
+                                val timerText = when (displayState) {
+                                    PaymentDisplayState.EXPIRED -> "EXPIRED"
+                                    PaymentDisplayState.PENDING -> "PENDING"
+                                    PaymentDisplayState.MANUAL_REVIEW -> "MANUAL REVIEW"
+                                    PaymentDisplayState.SUCCESS -> "SUCCESS"
+                                    PaymentDisplayState.REJECTED -> "REJECTED"
+                                    PaymentDisplayState.ACTIVE -> "Expires in ${String.format(Locale.US, "%02d:%02d", mins, secs)}"
                                 }
                                 Surface(
                                     shape = CircleShape,
@@ -353,78 +356,16 @@ fun PaymentOrderScreen(
                         }
                     }
 
-                    // Restarted attempt guidance: NEVER prompt the user to pay twice.
-                    if (isPayable && !order.restartedFromAt.isNullOrBlank()) {
-                        item {
-                            val lastPkg = order.effectiveLastUpiPackage
-                            val lastAppLabel = remember(lastPkg, discovery) {
-                                lastPkg?.let { pkg ->
-                                    discovery.allInstalledApps.firstOrNull { it.packageName == pkg }?.label
-                                        ?: com.example.data.payment.hspvrs.PaymentSourceDetector
-                                            .DEFAULT_FALLBACK_REGISTRY
-                                            .firstOrNull { it.packageName == pkg }?.displayName
-                                }
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = HyperTheme.colors.elevatedSurface,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f)),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("payment_order_restarted_share_card")
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Text(
-                                        text = "Already paid? Do NOT pay again",
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = if (lastAppLabel != null) {
-                                            "Open $lastAppLabel, select your completed payment for ₹${String.format(Locale.US, "%.2f", order.amount)}, and share the receipt to Hyper eSports. Only scan the QR below if you haven't paid yet."
-                                        } else {
-                                            "Open your UPI app history, select your completed payment for ₹${String.format(Locale.US, "%.2f", order.amount)}, and share the receipt to Hyper eSports. Only scan the QR below if you haven't paid yet."
-                                        },
-                                        style = MaterialTheme.typography.bodySmall.copy(lineHeight = 17.sp),
-                                        color = HyperTheme.colors.supportingText
-                                    )
-                                    if (!lastPkg.isNullOrBlank()) {
-                                        HyperPrimaryButton(
-                                            text = "Open ${lastAppLabel ?: "UPI App"} to Share Receipt",
-                                            leadingIcon = Icons.AutoMirrored.Filled.OpenInNew,
-                                            enabled = !isBusy,
-                                            onClick = {
-                                                val ok = UpiAppDetector.launchAppHome(context, lastPkg)
-                                                if (!ok) {
-                                                    scope.launch {
-                                                        snackbarHostState.showSnackbar(
-                                                            "Could not open ${lastAppLabel ?: "your UPI app"}. Please open it from your launcher to share the receipt."
-                                                        )
-                                                    }
-                                                }
-                                            },
-                                            modifier = Modifier.fillMaxWidth(),
-                                            testTag = "payment_order_open_last_upi_button"
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Dynamic 1:1 Scannable QR Code OR Expired Recovery Action
+                    // Dynamic 1:1 Scannable QR Code OR Expired / Status Card
                     item {
                         if (isExpired) {
                             Surface(
                                 shape = RoundedCornerShape(18.dp),
                                 color = HyperTheme.colors.cardSurface,
-                                border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
-                                modifier = Modifier.fillMaxWidth()
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("payment_order_expired_card")
                             ) {
                                 Column(
                                     modifier = Modifier
@@ -433,39 +374,59 @@ fun PaymentOrderScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Text(
-                                        text = "This payment window has ended",
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurface
+                                    Icon(
+                                        imageVector = Icons.Filled.Schedule,
+                                        contentDescription = "Payment Session Expired",
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(28.dp)
                                     )
                                     Text(
-                                        text = "If you have not paid yet, restart this order for a fresh 2-minute window. If you already paid, share your receipt from your UPI app or open Transaction Details.",
+                                        text = "Payment Session Expired",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                    Text(
+                                        text = "Each order allows one payment session and cannot be restarted. Session expiry does not mean your UPI payment failed.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = HyperTheme.colors.supportingText,
                                         textAlign = TextAlign.Center
                                     )
-                                    if (order.status.canRestart || (order.status.isPayableNow && remainingSeconds <= 0)) {
-                                        HyperPrimaryButton(
-                                            text = if (isBusy) "Restarting..." else "Restart Payment",
-                                            leadingIcon = Icons.Filled.Refresh,
-                                            enabled = !isBusy,
-                                            onClick = {
-                                                scope.launch {
-                                                    val res = onRestartOrder(order.id)
-                                                    res.onFailure {
-                                                        snackbarHostState.showSnackbar(
-                                                            it.message ?: "Unable to restart payment."
-                                                        )
-                                                    }
-                                                }
-                                            },
-                                            modifier = Modifier.fillMaxWidth(),
-                                            testTag = "payment_order_restart_button"
-                                        )
-                                    }
+                                    Text(
+                                        text = "Already paid via UPI but wallet credit is missing? Do not pay again—contact Friday Support Assistant with Order ${order.orderCode} to open a manual investigation ticket.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    HyperPrimaryButton(
+                                        text = "Ask Friday Support Assistant",
+                                        leadingIcon = Icons.AutoMirrored.Filled.HelpOutline,
+                                        enabled = !isBusy,
+                                        onClick = onOpenHelp,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        testTag = "payment_order_contact_support_button"
+                                    )
                                 }
                             }
                         } else if (!isPayable) {
+                            val stateIcon = when (displayState) {
+                                PaymentDisplayState.SUCCESS -> Icons.Filled.CheckCircle
+                                PaymentDisplayState.REJECTED -> Icons.Filled.ErrorOutline
+                                PaymentDisplayState.PENDING, PaymentDisplayState.MANUAL_REVIEW -> Icons.Filled.HourglassTop
+                                else -> Icons.Filled.Schedule
+                            }
+                            val stateBody = when (displayState) {
+                                PaymentDisplayState.PENDING ->
+                                    "Verification is in progress. Your receipt is being processed by the backend."
+                                PaymentDisplayState.MANUAL_REVIEW ->
+                                    "Your payment is under manual review. Estimated SLA: ${order.slaLabel ?: "24–48 hours"}."
+                                PaymentDisplayState.SUCCESS ->
+                                    "Your wallet has been credited successfully${order.creditedTransactionId?.let { " (Tx ${it.take(10).uppercase(Locale.US)})" }.orEmpty()}."
+                                PaymentDisplayState.REJECTED ->
+                                    order.rejectionReason?.takeIf { it.isNotBlank() }
+                                        ?: "This payment order was rejected. Contact Friday Support Assistant if you need help."
+                                else ->
+                                    "This payment order cannot accept new payments. Check Transaction Details for current status."
+                            }
                             Surface(
                                 shape = RoundedCornerShape(18.dp),
                                 color = HyperTheme.colors.cardSurface,
@@ -481,22 +442,40 @@ fun PaymentOrderScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
+                                    Icon(
+                                        imageVector = stateIcon,
+                                        contentDescription = displayState.title,
+                                        tint = if (displayState == PaymentDisplayState.REJECTED) {
+                                            MaterialTheme.colorScheme.error
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                        modifier = Modifier.size(26.dp)
+                                    )
                                     Text(
-                                        text = order.status.displayLabel,
+                                        text = displayState.title,
                                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = if (order.status == PaymentOrderStatus.REJECTED) {
+                                        color = if (displayState == PaymentDisplayState.REJECTED) {
                                             MaterialTheme.colorScheme.error
                                         } else {
                                             MaterialTheme.colorScheme.onSurface
                                         }
                                     )
                                     Text(
-                                        text = order.rejectionReason?.takeIf { it.isNotBlank() }
-                                            ?: "This payment order cannot accept new payments. Check Transaction Details for current status.",
+                                        text = stateBody,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = HyperTheme.colors.supportingText,
                                         textAlign = TextAlign.Center
                                     )
+                                    if (displayState == PaymentDisplayState.REJECTED) {
+                                        HyperPrimaryButton(
+                                            text = "Ask Friday Support Assistant",
+                                            leadingIcon = Icons.AutoMirrored.Filled.HelpOutline,
+                                            onClick = onOpenHelp,
+                                            modifier = Modifier.fillMaxWidth(),
+                                            testTag = "payment_order_contact_support_button"
+                                        )
+                                    }
                                 }
                             }
                         } else {
@@ -584,7 +563,7 @@ fun PaymentOrderScreen(
                                                     onOrderExpired(order.id)
                                                     scope.launch {
                                                         snackbarHostState.showSnackbar(
-                                                            "This payment window has expired. Restart the order to pay."
+                                                            "Payment Session Expired. This order cannot accept new payments."
                                                         )
                                                     }
                                                 } else {
@@ -632,7 +611,11 @@ fun PaymentOrderScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
-                                    text = "After completing payment, share the receipt directly from your UPI app to Hyper eSports. Balance is credited only after verification.",
+                                    text = if (isExpired) {
+                                        "Friday cannot approve payments or credit wallets. All missing-credit cases are investigated manually by an authorized admin."
+                                    } else {
+                                        "Each order has one payment session and one attempt. After completing payment, share the receipt directly from your UPI app to Hyper eSports before expiry."
+                                    },
                                     style = MaterialTheme.typography.bodySmall.copy(lineHeight = 17.sp),
                                     color = HyperTheme.colors.supportingText
                                 )

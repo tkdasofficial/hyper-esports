@@ -301,12 +301,25 @@ fun PaymentEvidenceReceiverSheet(
                     color = HyperTheme.colors.deepSurface,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = "No active or expired payment orders found awaiting evidence.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = HyperTheme.colors.supportingText,
-                        modifier = Modifier.padding(12.dp)
-                    )
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "No active payment sessions found awaiting a shared receipt. If you already paid on an expired session and your wallet was not credited, ask Friday Support Assistant for manual investigation.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = HyperTheme.colors.supportingText
+                        )
+                        HyperSecondaryButton(
+                            text = "Ask Friday Support Assistant",
+                            onClick = {
+                                onDismiss()
+                                onOpenFridaySupport(preselectedOrderId)
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            testTag = "share_empty_open_friday_button"
+                        )
+                    }
                 }
             } else {
                 LazyColumn(
