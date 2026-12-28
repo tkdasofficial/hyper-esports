@@ -26,6 +26,18 @@ enum class FieldStatus {
     UNREADABLE
 }
 
+enum class OcrProcessingStatus(val wireValue: String, val userLabel: String) {
+    OCR_SUCCESS("OCR_SUCCESS", "Text Extracted"),
+    PARTIAL("PARTIAL", "Partial Text Extracted"),
+    OCR_FAILED("OCR_FAILED", "Text Unreadable"),
+    NOT_RUN("NOT_RUN", "Not Run");
+
+    companion object {
+        fun fromWire(value: String?): OcrProcessingStatus =
+            entries.firstOrNull { it.wireValue.equals(value?.trim(), ignoreCase = true) } ?: NOT_RUN
+    }
+}
+
 @Immutable
 data class ExtractedField<T>(
     val value: T? = null,
@@ -158,6 +170,7 @@ data class PaymentSourceResult(
 data class ExtractedReceiptData(
     val appFamily: ReceiptAppFamily = ReceiptAppFamily.GENERIC,
     val ocrEngine: String = "none",
+    val ocrStatus: OcrProcessingStatus = OcrProcessingStatus.NOT_RUN,
     val rawText: String? = null,
     val direction: ExtractedField<TransactionDirection> = ExtractedField(status = FieldStatus.MISSING),
     val amount: ExtractedField<Double> = ExtractedField(status = FieldStatus.MISSING),
@@ -165,6 +178,9 @@ data class ExtractedReceiptData(
     val utrNumber: ExtractedField<String> = ExtractedField(status = FieldStatus.MISSING),
     val upiTransactionId: ExtractedField<String> = ExtractedField(status = FieldStatus.MISSING),
     val bankReference: ExtractedField<String> = ExtractedField(status = FieldStatus.MISSING),
+    val extraReferences: List<String> = emptyList(),
+    val transactionDate: ExtractedField<String> = ExtractedField(status = FieldStatus.MISSING),
+    val transactionTime: ExtractedField<String> = ExtractedField(status = FieldStatus.MISSING),
     val transactionTimeRaw: ExtractedField<String> = ExtractedField(status = FieldStatus.MISSING),
     val transactionTimeUtcMs: ExtractedField<Long> = ExtractedField(status = FieldStatus.MISSING),
     val timezoneHint: String? = null,

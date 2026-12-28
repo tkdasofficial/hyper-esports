@@ -4,12 +4,29 @@ import java.net.URLEncoder
 import java.util.Locale
 
 /**
- * Builds canonical NPCI-compliant `upi://pay` URIs so the dynamic QR code and every
- * direct UPI app launch carry the exact same receiver, amount, and transaction reference.
+ * Builds and validates canonical NPCI-compliant `upi://pay` URIs so the dynamic QR code
+ * and every direct UPI app launch carry the exact same receiver, amount, and transaction ref.
+ *
+ * Receiver details are ALWAYS supplied by the backend-created PaymentOrder — never hardcoded.
  */
 object UpiUriBuilder {
 
     private val UPI_ID_REGEX = Regex("^[a-zA-Z0-9._\\-]{2,256}@[a-zA-Z][a-zA-Z0-9.\\-]{1,64}$")
+
+    fun isValidUpiId(upiId: String?): Boolean {
+        val clean = upiId?.trim().orEmpty()
+        return clean.isNotEmpty() && UPI_ID_REGEX.matches(clean)
+    }
+
+    fun isValidPayUri(uri: String?): Boolean {
+        val clean = uri?.trim().orEmpty()
+        if (!clean.startsWith("upi://pay?", ignoreCase = true)) return false
+        return clean.contains("pa=", ignoreCase = true) &&
+            clean.contains("am=", ignoreCase = true) &&
+            clean.contains("cu=INR", ignoreCase = true) &&
+            !clean.contains('\n') &&
+            !clean.contains('\r')
+    }
 
     fun buildPayUri(
         upiId: String,
@@ -19,7 +36,7 @@ object UpiUriBuilder {
         note: String = "Hyper eSports Wallet"
     ): String? {
         val cleanUpi = upiId.trim()
-        val cleanName = receiverName.trim()
+        val cleanName = receiverName.replace(Regex("[\\r\\n\\t]+"), " ").trim().take(60)
         val cleanRef = transactionRef.trim().replace(Regex("[^A-Za-z0-9\\-_]"), "").take(35)
         if (!UPI_ID_REGEX.matches(cleanUpi)) return null
         if (cleanName.isBlank()) return null
@@ -27,7 +44,7 @@ object UpiUriBuilder {
         if (cleanRef.isBlank()) return null
 
         val formattedAmount = String.format(Locale.US, "%.2f", amount)
-        val cleanNote = note.trim().take(50).ifBlank { "Hyper eSports" }
+        val cleanNote = note.replace(Regex("[\\r\\n\\t]+"), " ").trim().take(50).ifBlank { "Hyper eSports" }
 
         return buildString {
             append("upi://pay?")

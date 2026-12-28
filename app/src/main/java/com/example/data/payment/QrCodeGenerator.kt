@@ -85,4 +85,58 @@ object QrCodeGenerator {
             QRCodeReader().decode(bitmap).text
         }.getOrNull()
     }
+
+    /**
+     * Saves the order's UPI QR code bitmap to the user's Pictures/Hyper eSports folder using
+     * zero-permission MediaStore (API 29+) or app-specific external Pictures fallback.
+     */
+    suspend fun saveQrToGallery(
+        context: android.content.Context,
+        bitmap: Bitmap,
+        orderCode: String
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val safeCode = orderCode.replace(Regex("[^A-Za-z0-9\\-_]"), "").ifBlank { "ORDER" }
+        val fileName = "HyperEsports_QR_${safeCode}_${System.currentTimeMillis() / 1000L}.png"
+        runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                val values = android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                    put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
+                    put(
+                        android.provider.MediaStore.Images.Media.RELATIVE_PATH,
+                        android.os.Environment.DIRECTORY_PICTURES + "/Hyper eSports"
+                    )
+                    put(android.provider.MediaStore.Images.Media.IS_PENDING, 1)
+                }
+                val resolver = context.contentResolver
+                val uri = resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                    ?: error("Unable to create gallery entry for QR code.")
+                try {
+                    resolver.openOutputStream(uri)?.use { out ->
+                        if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
+                            error("Failed to encode QR image.")
+                        }
+                    } ?: error("Unable to open gallery output stream.")
+                    values.clear()
+                    values.put(android.provider.MediaStore.Images.Media.IS_PENDING, 0)
+                    resolver.update(uri, values, null, null)
+                } catch (err: Throwable) {
+                    runCatching { resolver.delete(uri, null, null) }
+                    throw err
+                }
+                "Pictures/Hyper eSports/$fileName"
+            } else {
+                val baseDir = context.getExternalFilesDir(android.os.Environment.DIRECTORY_PICTURES)
+                    ?: context.filesDir
+                val dir = java.io.File(baseDir, "Hyper eSports").apply { mkdirs() }
+                val outFile = java.io.File(dir, fileName)
+                outFile.outputStream().use { out ->
+                    if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
+                        error("Failed to encode QR image.")
+                    }
+                }
+                outFile.absolutePath
+            }
+        }
+    }
 }

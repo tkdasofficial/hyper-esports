@@ -360,15 +360,17 @@ class SupabasePaymentRepository(
             }
         }
 
+        val effectiveTextPayload = textPayload?.trim()?.takeIf { it.isNotEmpty() }
+            ?: preliminaryAnalysis?.extracted?.rawText?.trim()?.takeIf { it.isNotEmpty() }
         val params = JSONObject()
             .put("p_order_id", order.id)
             .put("p_attempt_id", order.activeAttemptId ?: JSONObject.NULL)
             .put("p_route", route.wireValue)
             .put("p_storage_path", uploadedPath ?: JSONObject.NULL)
-            .put("p_mime_type", evidenceItem?.mimeType ?: if (!textPayload.isNullOrBlank()) "text/plain" else JSONObject.NULL)
+            .put("p_mime_type", evidenceItem?.mimeType ?: if (!effectiveTextPayload.isNullOrBlank()) "text/plain" else JSONObject.NULL)
             .put("p_size_bytes", evidenceItem?.sizeBytes ?: JSONObject.NULL)
             .put("p_sha256_hash", evidenceItem?.sha256Hex ?: JSONObject.NULL)
-            .put("p_text_payload", textPayload?.trim()?.take(2000)?.takeIf { it.isNotEmpty() } ?: JSONObject.NULL)
+            .put("p_text_payload", effectiveTextPayload?.take(2000) ?: JSONObject.NULL)
             .put("p_user_utr", userUtr?.trim()?.uppercase()?.takeIf { it.isNotEmpty() } ?: JSONObject.NULL)
             .put("p_user_message", userMessage?.trim()?.take(1000)?.takeIf { it.isNotEmpty() } ?: JSONObject.NULL)
 
@@ -378,12 +380,12 @@ class SupabasePaymentRepository(
                 val obj = res.data ?: return@withContext Result.failure(IllegalStateException("Empty submission response."))
                 val evidenceId = obj.optString("evidence_id", "")
                 if (evidenceItem != null) {
-                    PaymentEvidenceStorage.deleteFile(evidenceItem.localPath)
+                    PaymentEvidenceStorage.cleanupItem(evidenceItem)
                     if (pendingId != null) runCatching { dao.deletePendingEvidence(pendingId) }
                 }
                 var finalDecision: HspvrsFinalDecision? = null
                 if (preliminaryAnalysis != null && evidenceId.isNotBlank() && evidenceId != "null") {
-                    finalDecision = if (route == PaymentEvidenceRoute.SHARE_RECEIPT) {
+                    finalDecision = if (order.status.isPayableNow) {
                         evaluateAndFinalizeEvidence(
                             evidenceId = evidenceId,
                             orderId = order.id,
@@ -406,7 +408,7 @@ class SupabasePaymentRepository(
                 val effectiveStatus = finalDecision?.orderStatus
                     ?: PaymentOrderStatus.fromWire(obj.optString("status", "manual_review_pending"))
                 val effectiveMessage = finalDecision?.message
-                    ?: obj.optString("message", "Submitted for manual verification.")
+                    ?: obj.optString("message", "Submitted for manual verification. Your wallet will be credited only after authorized admin approval.")
                 Result.success(
                     EvidenceSubmissionResult(
                         orderId = obj.optString("order_id", order.id),
@@ -415,7 +417,7 @@ class SupabasePaymentRepository(
                         evidenceId = evidenceId,
                         supportTicketCode = obj.optString("support_ticket_code", "")
                             .takeIf { it.isNotBlank() && it != "null" },
-                        slaLabel = obj.optString("sla_label", if (route == PaymentEvidenceRoute.AI_ASSISTED_GALLERY) "24–48 hours" else "24 hours"),
+                        slaLabel = obj.optString("sla_label", if (order.status == PaymentOrderStatus.EXPIRED) "24–48 hours" else "24 hours"),
                         message = effectiveMessage,
                         finalDecision = finalDecision
                     )
@@ -501,16 +503,25 @@ class SupabasePaymentRepository(
         }
         val extractedJson = JSONObject().apply {
             put("app_family", analysis.extracted.appFamily.name)
+            put("ocr_status", analysis.extracted.ocrStatus.wireValue)
+            analysis.extracted.rawText?.take(16_000)?.let { put("raw_ocr_text", it) }
             analysis.extracted.direction.value?.let { put("direction", it.name) }
             analysis.extracted.amount.value?.let { put("amount", it) }
             analysis.extracted.currency.value?.let { put("currency", it) }
             analysis.extracted.utrNumber.value?.let { put("utr_number", it) }
             analysis.extracted.upiTransactionId.value?.let { put("upi_transaction_id", it) }
             analysis.extracted.bankReference.value?.let { put("bank_reference", it) }
+            if (analysis.extracted.extraReferences.isNotEmpty()) {
+                put("extra_references", JSONArray(analysis.extracted.extraReferences))
+            }
+            analysis.extracted.payerName.value?.let { put("payer_name", it) }
+            analysis.extracted.payerUpiId.value?.let { put("payer_upi_id", it) }
             analysis.extracted.beneficiaryUpiId.value?.let { put("beneficiary_upi_id", it) }
             analysis.extracted.beneficiaryMaskedSuffix.value?.let { put("beneficiary_masked_suffix", it) }
             analysis.extracted.beneficiaryName.value?.let { put("beneficiary_name", it) }
             analysis.extracted.paymentStatus.value?.let { put("payment_status", it.name) }
+            analysis.extracted.transactionDate.value?.let { put("transaction_date", it) }
+            analysis.extracted.transactionTime.value?.let { put("transaction_time", it) }
             analysis.extracted.transactionTimeRaw.value?.let { put("transaction_time_raw", it) }
             analysis.extracted.timezoneHint?.let { put("timezone_hint", it) }
         }

@@ -711,7 +711,7 @@ private fun AddFundsCarouselSheet(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Choose an amount to create a payment order with one session and one attempt. Sessions cannot be restarted. Balance is credited only after verification.",
+                    text = "Choose an amount to create a payment order with one session and one attempt. Sessions cannot be restarted. Wallet balance is credited only after manual admin approval.",
                     style = MaterialTheme.typography.bodySmall,
                     color = HyperTheme.colors.mutedText
                 )

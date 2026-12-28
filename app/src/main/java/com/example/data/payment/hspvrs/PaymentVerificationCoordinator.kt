@@ -26,10 +26,11 @@ class PaymentVerificationCoordinator(
         knownDuplicateHashes: Set<String> = emptySet(),
         knownUsedUtrs: Set<String> = emptySet(),
         userEnteredUtr: String? = null,
-        evidenceSubmittedAtUtcMs: Long = System.currentTimeMillis()
+        evidenceSubmittedAtUtcMs: Long = System.currentTimeMillis(),
+        ocrFilePath: String? = localFilePath
     ): HspvrsPipelineResult {
         val ocrOutput = ocrProcessor.extractText(
-            localFilePath = localFilePath,
+            localFilePath = ocrFilePath ?: localFilePath,
             mimeType = mimeType,
             sharedTextPayload = sharedTextPayload
         )
@@ -57,10 +58,11 @@ class PaymentVerificationCoordinator(
         knownDuplicateHashes: Set<String> = emptySet(),
         knownUsedUtrs: Set<String> = emptySet(),
         userEnteredUtr: String? = null,
-        evidenceSubmittedAtUtcMs: Long = System.currentTimeMillis()
+        evidenceSubmittedAtUtcMs: Long = System.currentTimeMillis(),
+        ocrFilePath: String? = localFilePath
     ): HspvrsPipelineResult {
         val ocrOutput = ocrProcessor.extractTextAsync(
-            localFilePath = localFilePath,
+            localFilePath = ocrFilePath ?: localFilePath,
             mimeType = mimeType,
             sharedTextPayload = sharedTextPayload
         )

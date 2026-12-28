@@ -19,9 +19,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -40,30 +41,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.rememberAsyncImagePainter
 import com.example.data.payment.EvidenceSubmissionResult
 import com.example.data.payment.IncomingShareDraft
 import com.example.data.payment.PaymentOrder
+import com.example.ui.components.ExtractedReceiptSummaryCard
 import com.example.ui.components.HyperPrimaryButton
 import com.example.ui.components.HyperSecondaryButton
 import com.example.ui.components.HyperTextField
+import com.example.ui.components.ReceiptFilePreviewCard
 import com.example.ui.theme.HyperTheme
 import kotlinx.coroutines.launch
-import java.io.File
 import java.util.Locale
 
 /**
  * Displayed when a user shares a payment receipt (image, PDF, or text) into Hyper eSports
  * via the Android Sharesheet (`ACTION_SEND` / `ACTION_SEND_MULTIPLE`).
  *
- * Strictly requires authenticated order selection & explicit submission. Never auto-credits.
+ * 100% manual verification: strictly requires authenticated order selection & explicit submission.
+ * Never auto-approves payments or credits wallets.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -103,6 +104,7 @@ fun PaymentEvidenceReceiverSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 26.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -123,7 +125,7 @@ fun PaymentEvidenceReceiverSheet(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Balance updates only after backend verification completes",
+                        text = "Wallet is credited only after authorized admin approval",
                         style = MaterialTheme.typography.labelSmall,
                         color = HyperTheme.colors.mutedText
                     )
@@ -153,23 +155,6 @@ fun PaymentEvidenceReceiverSheet(
                             style = MaterialTheme.typography.labelSmall,
                             color = HyperTheme.colors.supportingText
                         )
-                        if (draft.extractedAmountHint != null || !draft.extractedStatusHint.isNullOrBlank()) {
-                            val parts = buildList {
-                                draft.extractedAmountHint?.let {
-                                    add("Detected: ₹${String.format(Locale.US, "%.2f", it)}")
-                                }
-                                draft.extractedStatusHint?.takeIf { it.isNotBlank() }?.let {
-                                    add("Status: $it")
-                                }
-                            }
-                            if (parts.isNotEmpty()) {
-                                Text(
-                                    text = parts.joinToString(" · "),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                    color = HyperTheme.colors.mutedText
-                                )
-                            }
-                        }
                         if (!source.state.isEligibleForStandardSubmit) {
                             HyperSecondaryButton(
                                 text = "Need help? Open Support Assistant",
@@ -186,60 +171,10 @@ fun PaymentEvidenceReceiverSheet(
                 }
             }
 
-            // Receipt preview
+            // Receipt preview + compression metadata
             val primary = draft.primaryFile
             if (primary != null) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = HyperTheme.colors.deepSurface,
-                    border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        if (primary.mimeType.startsWith("image/")) {
-                            Image(
-                                painter = rememberAsyncImagePainter(model = File(primary.localPath)),
-                                contentDescription = "Shared receipt preview",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(56.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                            )
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .size(56.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(HyperTheme.colors.elevatedSurface),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Description,
-                                    contentDescription = "PDF receipt",
-                                    tint = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = primary.displayName,
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${primary.mimeType.substringAfter('/').uppercase(Locale.US)} · ${formatKb(primary.sizeBytes)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = HyperTheme.colors.mutedText
-                            )
-                        }
-                    }
-                }
+                ReceiptFilePreviewCard(item = primary)
             } else if (!draft.textPayload.isNullOrBlank()) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
@@ -256,6 +191,11 @@ fun PaymentEvidenceReceiverSheet(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+            }
+
+            // Clean structured ML Kit extraction summary (never raw OCR dump)
+            draft.preliminaryAnalysis?.extracted?.let { extracted ->
+                ExtractedReceiptSummaryCard(extracted = extracted)
             }
 
             if (errorMsg != null) {
@@ -410,7 +350,7 @@ fun PaymentEvidenceReceiverSheet(
                     testTag = "share_cancel_button"
                 )
                 HyperPrimaryButton(
-                    text = if (isSubmitting) "Submitting..." else "Submit Proof",
+                    text = if (isSubmitting) "Submitting..." else "Submit for Manual Verification",
                     enabled = !isSubmitting && draft.hasValidContent && selectedOrderId != null,
                     onClick = {
                         val order = eligibleOrders.find { it.id == selectedOrderId } ?: return@HyperPrimaryButton
@@ -428,7 +368,7 @@ fun PaymentEvidenceReceiverSheet(
                             }
                         }
                     },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1.4f),
                     testTag = "share_submit_button"
                 )
             }
@@ -436,7 +376,3 @@ fun PaymentEvidenceReceiverSheet(
         }
     }
 }
-
-private fun formatKb(bytes: Int): String =
-    if (bytes >= 1024 * 1024) String.format(Locale.US, "%.1f MB", bytes / (1024f * 1024f))
-    else "${(bytes / 1024).coerceAtLeast(1)} KB"

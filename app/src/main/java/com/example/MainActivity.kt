@@ -78,6 +78,7 @@ class MainActivity : ComponentActivity() {
                 intent.action = Intent.ACTION_MAIN
                 intent.removeExtra(Intent.EXTRA_STREAM)
                 intent.removeExtra(Intent.EXTRA_TEXT)
+                intent.clipData = null
             }
             else -> {
                 val uri = intent.data ?: return

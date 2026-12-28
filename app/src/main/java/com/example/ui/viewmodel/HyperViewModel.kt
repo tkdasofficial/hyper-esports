@@ -1698,7 +1698,9 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (res.isSuccess) {
             notificationRepo.refresh()
-            if (route == PaymentEvidenceRoute.SHARE_RECEIPT) {
+            if (route == PaymentEvidenceRoute.SHARE_RECEIPT ||
+                (route == PaymentEvidenceRoute.AI_ASSISTED_GALLERY && _uiState.value.incomingShareDraft != null)
+            ) {
                 _uiState.update { it.copy(incomingShareDraft = null, preselectedShareOrderId = null) }
             }
             val finalStatus = res.getOrNull()?.status
@@ -1707,6 +1709,104 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         return res
+    }
+
+    @Volatile
+    private var lastShareFingerprint: String? = null
+    @Volatile
+    private var lastShareAtMs: Long = 0L
+
+    /**
+     * Unified evidence processing pipeline for Gallery-selected screenshots on active orders.
+     * Reuses the exact same adaptive image compressor, magic-byte validator, and two-pass
+     * Google ML Kit extraction pipeline as Android Sharesheet ingestion.
+     */
+    suspend fun processGalleryEvidenceForOrder(
+        order: PaymentOrder,
+        uri: Uri
+    ): Result<IncomingShareDraft> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        if (!order.status.canSubmitGalleryEvidence || order.isExpiredLocally()) {
+            return@withContext Result.failure(
+                IllegalStateException("Payment Session Expired. Gallery uploads are only available for active orders or via Friday Support Assistant.")
+            )
+        }
+        if (!evidenceProcessingLock.compareAndSet(false, true)) {
+            return@withContext Result.failure(
+                IllegalStateException("Receipt processing is already in progress.")
+            )
+        }
+        try {
+            _uiState.update {
+                it.copy(
+                    evidenceProcessingState = EvidenceProcessingState.Processing(
+                        stageLabel = "Optimizing screenshot…",
+                        orderCode = order.orderCode,
+                        attemptCode = order.activeAttemptCode
+                    )
+                )
+            }
+            val appCtx = getApplication<Application>()
+            val ingested = when (
+                val res = PaymentEvidenceStorage.ingestFromUri(
+                    context = appCtx,
+                    uri = uri,
+                    maxBytes = PaymentEvidenceStorage.MAX_PAYMENT_EVIDENCE_BYTES,
+                    allowedMimes = PaymentEvidenceStorage.PAYMENT_ALLOWED_MIMES
+                )
+            ) {
+                is EvidenceValidationResult.Valid -> res.item
+                is EvidenceValidationResult.Invalid -> {
+                    return@withContext Result.failure(IllegalArgumentException(res.reason))
+                }
+            }
+
+            _uiState.update {
+                it.copy(
+                    evidenceProcessingState = EvidenceProcessingState.Processing(
+                        stageLabel = "Extracting receipt details…",
+                        orderCode = order.orderCode,
+                        attemptCode = order.activeAttemptCode
+                    )
+                )
+            }
+
+            val sourceResult = com.example.data.payment.hspvrs.PaymentSourceResult(
+                state = com.example.data.payment.hspvrs.SourceVerificationState.SOURCE_UNVERIFIED,
+                matchedAppName = "Gallery Screenshot",
+                reason = "Screenshot selected from Gallery. Submitted payments always go through manual admin verification."
+            )
+            val knownUsedUtrs = _uiState.value.paymentOrders
+                .flatMap { it.evidence }
+                .mapNotNull { it.userUtr }
+                .toSet()
+
+            val pipeline = PaymentVerificationCoordinator().analyzeEvidenceAsync(
+                source = sourceResult,
+                localFilePath = ingested.localPath,
+                mimeType = ingested.mimeType,
+                sha256Hex = ingested.sha256Hex,
+                sharedTextPayload = null,
+                targetOrder = order,
+                knownUsedUtrs = knownUsedUtrs,
+                ocrFilePath = ingested.ocrSourcePath ?: ingested.localPath
+            )
+
+            val utrHint = pipeline.extracted.bestReference
+            Result.success(
+                IncomingShareDraft(
+                    items = listOf(ingested),
+                    textPayload = null,
+                    extractedUtrHint = utrHint,
+                    extractedAmountHint = pipeline.extracted.amount.value,
+                    extractedStatusHint = pipeline.extracted.paymentStatus.value?.name,
+                    sourceResult = sourceResult,
+                    preliminaryAnalysis = pipeline
+                )
+            )
+        } finally {
+            evidenceProcessingLock.set(false)
+            _uiState.update { it.copy(evidenceProcessingState = EvidenceProcessingState.Idle) }
+        }
     }
 
     fun handleIncomingShareIntent(intent: Intent?, referrerUri: Uri? = null) {
@@ -1724,7 +1824,12 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
                     @Suppress("DEPRECATION")
                     intent.getParcelableExtra(Intent.EXTRA_STREAM)
                 }
-                if (single != null) add(single)
+                if (single != null) {
+                    add(single)
+                } else {
+                    val clipUri = intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+                    if (clipUri != null) add(clipUri)
+                }
             } else {
                 val list = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
@@ -1732,11 +1837,32 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
                     @Suppress("DEPRECATION")
                     intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
                 }
-                if (list != null) addAll(list.take(3))
+                if (!list.isNullOrEmpty()) {
+                    addAll(list.take(3))
+                } else {
+                    val clip = intent.clipData
+                    if (clip != null) {
+                        for (i in 0 until clip.itemCount.coerceAtMost(3)) {
+                            clip.getItemAt(i)?.uri?.let { add(it) }
+                        }
+                    }
+                }
             }
         }
         if (uris.isEmpty() && sharedText == null) return
+
+        // Guard against duplicate share intent replay (e.g. configuration change or rapid double-send)
+        val fingerprint = "${action}|${uris.joinToString(",")}|${sharedText.orEmpty().take(120)}"
+        val nowMs = System.currentTimeMillis()
+        if (_uiState.value.incomingShareDraft != null &&
+            fingerprint == lastShareFingerprint &&
+            (nowMs - lastShareAtMs) < 3_000L
+        ) {
+            return
+        }
         if (!evidenceProcessingLock.compareAndSet(false, true)) return
+        lastShareFingerprint = fingerprint
+        lastShareAtMs = nowMs
 
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             try {
@@ -1817,7 +1943,8 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
                     sha256Hex = primary?.sha256Hex,
                     sharedTextPayload = sharedText,
                     targetOrder = activeOrder,
-                    knownUsedUtrs = knownUsedUtrs
+                    knownUsedUtrs = knownUsedUtrs,
+                    ocrFilePath = primary?.ocrSourcePath ?: primary?.localPath
                 )
 
                 val utrHint = pipeline.extracted.bestReference ?: sharedText?.let { UpiUriBuilder.extractUtrHint(it) }
@@ -1851,7 +1978,8 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissIncomingShare() {
         val current = _uiState.value.incomingShareDraft
-        current?.items?.forEach { PaymentEvidenceStorage.deleteFile(it.localPath) }
+        current?.items?.forEach { PaymentEvidenceStorage.cleanupItem(it) }
+        lastShareFingerprint = null
         _uiState.update { it.copy(incomingShareDraft = null, preselectedShareOrderId = null) }
     }
 

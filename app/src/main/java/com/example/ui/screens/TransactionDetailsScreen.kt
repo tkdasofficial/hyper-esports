@@ -248,9 +248,9 @@ fun TransactionDetailsScreen(
                                     ) {
                                         Text(
                                             text = if (displayState == PaymentDisplayState.PENDING) {
-                                                "Verification is in progress. Already submitted evidence continues processing even if the session window ends."
+                                                "Your payment evidence has been submitted and is awaiting manual admin review. Wallet balance is credited only after authorized admin approval."
                                             } else {
-                                                "Your payment is under manual review. Estimated SLA: ${order.slaLabel ?: "24–48 hours"}. Duplicate submissions are blocked."
+                                                "Your payment is under manual review. Wallet balance is credited only after authorized admin approval. Estimated SLA: ${order.slaLabel ?: "24–48 hours"}."
                                             },
                                             style = MaterialTheme.typography.bodySmall,
                                             color = HyperTheme.colors.supportingText,

@@ -537,7 +537,7 @@ Run on physical Android devices (API 26–35+) prior to public Play Store rollou
 | Version Name / Code | **`1.0.0`** / **`100`** (verified in both debug & release merged manifests) |
 | Release Signing | **BLOCKED** — `my-upload-key.jks` & passwords unavailable in workspace |
 | Release APK/AAB | **BLOCKED** — release Kotlin & manifest compile, signed artifact requires owner keystore |
-| Automated Tests | **`121/121` Passed** (17 suites, 0 failures, 0 errors, 0 skipped) |
+| Automated Tests | **`135/135` Passed** (18 suites, 0 failures, 0 errors, 0 skipped) |
 | Manual Testing | **Pending** — physical-device QA checklist (Sec. 26) required before launch |
 
 ---
@@ -561,4 +561,46 @@ Run on physical Android devices (API 26–35+) prior to public Play Store rollou
 - **Audit & Implementation Integrity:** All live database metrics, RPC checks, test counts (`121/121`), and debug/release merged manifest metadata (`versionName = "1.0.0"`, `versionCode = 100`) were verified on 2026-12-28.
 - **No Duplicate Documentation:** Existing `/PRODUCTION.md` was updated in place.
 - **Management Console Isolation:** The separate Management Console repository was never accessed or modified.
-- **Changelog Summary (v1.0.0 Readiness Pass, H-SPVRS Single-Session Fix, DSU Legal Pages & Terminology):** Public tables `63` → `65` (`account_deletion_requests`, `legal_page_versions`), tracked migrations `25` → `29` (`20261228000007..000010`), plus live migrations `20261228000011_hspvrs_single_session_no_restart.sql` and `20261228000012_legal_pages_dsu_versioning.sql` (applied via `supabase db query --remote --yes --file`; **not yet recorded in `schema_migrations`** due to 5 earlier unrecorded local migrations). Integrated Terms of Service and Privacy Policy with DSU (**Dynamic System Updates**): static centered header (`Back` / `"Terms of Service"` or `"Privacy Policy"` / `Support`) outside DSU control, `No content available` empty state, safe Markdown rendering with validated `https://` & `mailto:` links, backupable offline caching in `hyper_dus_cache` (preserved for upgrade compatibility; recovers on corruption, clears active cache only on confirmed unpublish, never overwrites valid cache on failed fetch), `legal_pages` added to `supabase_realtime` (`23/28` tables subscribed), `console_set_legal_page_published`, `console_get_legal_page_versions`, and `console_rollback_legal_page` RPCs added. Standardized Android code, tests, and documentation from `DUS` / `Dynamic Update System` to **DSU — Dynamic System Updates** while preserving live backend RPC names (`get_dus_client_config`, `console_*_dus_*`), feature flag key (`dus_enabled`), JSON wire key (`dus_envelope`), and `hyper_dus_cache` storage name for compatibility. Tests `106` → `109` → `113` → **`121`** (17 suites).
+- **Changelog Summary (v1.0.0 Readiness Pass, H-SPVRS Single-Session Fix, DSU Legal Pages & Terminology):** Public tables `63` → `65` (`account_deletion_requests`, `legal_page_versions`), tracked migrations `25` → `29` (`20261228000007..000010`), plus live migrations `20261228000011_hspvrs_single_session_no_restart.sql` and `20261228000012_legal_pages_dsu_versioning.sql` (applied via `supabase db query --remote --yes --file`; **not yet recorded in `schema_migrations`** due to 5 earlier unrecorded local migrations). Integrated Terms of Service and Privacy Policy with DSU (**Dynamic System Updates**): static centered header (`Back` / `"Terms of Service"` or `"Privacy Policy"` / `Support`) outside DSU control, `No content available` empty state, safe Markdown rendering with validated `https://` & `mailto:` links, backupable offline caching in `hyper_dus_cache` (preserved for upgrade compatibility; recovers on corruption, clears active cache only on confirmed unpublish, never overwrites valid cache on failed fetch), `legal_pages` added to `supabase_realtime` (`23/28` tables subscribed), `console_set_legal_page_published`, `console_get_legal_page_versions`, and `console_rollback_legal_page` RPCs added. Standardized Android code, tests, and documentation from `DUS` / `Dynamic Update System` to **DSU — Dynamic System Updates** while preserving live backend RPC names (`get_dus_client_config`, `console_*_dus_*`), feature flag key (`dus_enabled`), JSON wire key (`dus_envelope`), and `hyper_dus_cache` storage name for compatibility. Tests `106` → `109` → `113` → `121` → **`135`** (18 suites).
+
+---
+
+## 30. Complete QR + UPI Manual Payment System Upgrade (2026-12-28)
+
+### 30.1 Architecture — 100% Manual Verification (Zero Automatic Credit)
+- **Authoritative Backend Migration:** `supabase/migrations/20261228000013_manual_upi_no_auto_credit.sql`
+  - Forces `payment_config.auto_verification_enabled = false`, changes column default to `false`, and adds `CHECK (auto_verification_enabled = false)` (`payment_config_manual_only_check`).
+  - Adds `raw_ocr_text text` and `ocr_status text NOT NULL DEFAULT 'NOT_RUN'` (`CHECK IN ('OCR_SUCCESS','PARTIAL','OCR_FAILED','NOT_RUN')`) on `public.payment_evidence_analyses`.
+  - Updates `submit_payment_evidence(...)` to accept `'ai_assisted_gallery'` on active orders (routing directly to `manual_review_pending` with zero auto-credit and zero ticket) as well as expired orders (keeping `expired` and opening a linked support ticket for Friday escalation). `'share_receipt'` stays restricted to active orders.
+  - Updates `evaluate_and_finalize_payment_evidence(...)` (preserving its 18-param signature): **completely removes Case C auto-crediting** (zero `INSERT INTO public.transactions`, zero `UPDATE public.wallets`, zero `status = 'credited'`) and **removes Case A auto-rejection**. Persists `raw_ocr_text` (up to 16,000 chars) and `ocr_status`; always routes valid submissions to `manual_review_pending`.
+  - `console_review_payment_order` (authorized staff in Management Console) remains the **sole** atomic, idempotent wallet-credit pathway.
+  - **Deployment Status:** Migration SQL is authored in the repository and **has not yet been pushed to live Supabase (`mkestgzcyybofaxwcteh`)** because the `supabase` CLI is unavailable in the build container. Apply via `supabase db push` or the Supabase SQL Editor before shipping.
+
+### 30.2 Smart Adaptive Image Compressor
+- Added `ReceiptImageCompressor.kt` (100% native Android `BitmapFactory`, `ExifInterface`, `Matrix`, `Bitmap.compress`):
+  - Magic-byte header validation rejects corrupt/spoofed bytes prior to decode.
+  - `inJustDecodeBounds` + `inSampleSize` + OOM backoff + full EXIF orientation transforms.
+  - Skips aggressive recompression on small upright screenshots (`≤ 450 KB` and `≤ 1920 px`), uses quality floor `72` and dimension ladder `1920 → 1600 → 1280 → 1080` to keep 12-digit UTRs crisp.
+  - Supports `PNG`, `JPEG`, `WebP`, `HEIC`/`HEIF` (converted to JPEG), and PDF passthrough.
+  - `PaymentEvidenceStorage` accepts up to 20 MB raw input, enforces 5 MB upload ceiling, keeps the crisp original file as `ocrSourcePath` for ML Kit when distinct from the compressed upload file, and cleans up both files via `cleanupItem(...)`.
+
+### 30.3 Upgraded Google ML Kit Text Extraction Pipeline
+- Kept bundled `com.google.mlkit:text-recognition:16.0.1` (`MlKitLatinTextRecognizerBackend` now reconstructs row-by-row spatial reading order from `visionText.textBlocks` → `lines`).
+- Two-pass `DefaultReceiptOcrProcessor`: Pass 1 crisp EXIF-oriented RGB image; Pass 2 enhanced grayscale fallback only if Pass 1 fails, is `< 35` chars, or misses key fields; preserves `character_recognition:<engineId>` stage telemetry.
+- `ReceiptFieldExtractor` supports Google Pay, PhonePe, Paytm, BHIM, Airtel Payments, JioPay, and generic UPI multiline card layouts; separates `transactionDate` & `transactionTime`; captures `extraReferences`; enforces explicit `OcrProcessingStatus` (`OCR_SUCCESS`, `PARTIAL`, `OCR_FAILED`, `NOT_RUN`); never invents missing values; never treats `"SUCCESS"` text as verified; never blocks manual screenshot submission on OCR failure.
+- `PaymentVerificationCoordinator` accepts `ocrFilePath` so ML Kit reads the crisp original while `ReceiptIntegrityAnalyzer` checks the upload file.
+
+### 30.4 Direct UPI Launch, No-Auto-Return, Gallery & Sharesheet Parity
+- `UpiUriBuilder`: added `isValidUpiId(...)`, `isValidPayUri(...)`, and control-character stripping.
+- `UpiAppDetector`: added typed `UpiLaunchResult` & `launchUpiPayDetailed(...)`, validates `resolveActivity(...)` against full `upi://pay` URI, avoids `FLAG_ACTIVITY_NEW_TASK` on Activity contexts, uses fire-and-forget `startActivity(...)` (never `startActivityForResult`), and never auto-navigates, auto-submits, closes the payment screen, or credits the wallet on launch or resume.
+- `QrCodeGenerator`: added zero-permission `saveQrToGallery(...)` (`MediaStore` `Pictures/Hyper eSports` on API 29+).
+- `MainActivity` + `HyperViewModel`: added `ClipData` URI fallback for `ACTION_SEND`/`ACTION_SEND_MULTIPLE`, `clipData = null` replay guard, duplicate-share debounce fingerprint, and `processGalleryEvidenceForOrder(...)` sharing the exact same compression + ML Kit + submission pipeline as Sharesheet.
+- `PaymentOrderScreen` & `PaymentEvidenceReceiverSheet` (Obsidian Monochrome): expose copyable receiver UPI ID, **Download QR Code**, detailed UPI launch snackbars, manual-verification instructions, zero-permission **Upload Screenshot** (`PickVisualMedia`), reusable `ReceiptFilePreviewCard` & `ExtractedReceiptSummaryCard` (no raw OCR dump), optional UTR/note fields, and **Submit for Manual Verification**.
+
+### 30.5 Verification & Remaining Manual QA
+- `compile_applet`: **PASSED**.
+- `./gradlew :app:testDebugUnitTest`: **`18 suites / 135 tests / 0 fail / 0 err / 0 skip`** (including new `ManualUpiUpgradeRobolectricTest` covering order rules, UPI URI/launch safety, multi-app ML Kit extraction, adaptive compressor, HEIC sniffing & temp cleanup, SQL zero-auto-credit invariants, and active/expired `PaymentOrderScreen` UI).
+- **Not verified in this container (no emulator/ADB/CLI):**
+  1. Applying `supabase/migrations/20261228000013_manual_upi_no_auto_credit.sql` to live Supabase (`mkestgzcyybofaxwcteh`).
+  2. Real-device external UPI app handoff (Google Pay, PhonePe, Paytm, BHIM, Airtel, JioPay), `MediaStore` QR saving, and live Sharesheet receipts from real UPI apps.
+  3. End-to-end Management Console manual approval/rejection & wallet credit verification against live backend.

@@ -628,7 +628,23 @@ private fun HyperAppShell(
                         },
                         onOrderExpired = viewModel::markOrderExpiredLocally,
                         onRecordUpiSelection = viewModel::recordUpiSelection,
-                        onRefreshOrder = viewModel::fetchOrderDetails
+                        onRefreshOrder = viewModel::fetchOrderDetails,
+                        onProcessGalleryEvidence = viewModel::processGalleryEvidenceForOrder,
+                        onSubmitGalleryEvidence = { order, draft, utr, note ->
+                            viewModel.submitPaymentEvidence(
+                                order = order,
+                                route = PaymentEvidenceRoute.AI_ASSISTED_GALLERY,
+                                evidenceItem = draft.primaryFile,
+                                textPayload = draft.textPayload,
+                                userUtr = utr,
+                                userMessage = note,
+                                preliminaryAnalysis = draft.preliminaryAnalysis
+                            ).onSuccess {
+                                navController.navigate(HyperRoutes.transactionDetails(order.id)) {
+                                    launchSingleTop = true
+                                }
+                            }
+                        }
                     )
                 }
 

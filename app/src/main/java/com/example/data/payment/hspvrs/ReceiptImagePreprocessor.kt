@@ -51,6 +51,41 @@ object ReceiptImagePreprocessor {
     const val MAX_EDGE_PX = 1600
     private const val SKEW_SAMPLE_MAX_EDGE = 320
 
+    /**
+     * Decodes a receipt image upright with EXIF orientation correction while preserving crisp RGB
+     * typography (no grayscale conversion or 3x3 blur) for primary ML Kit Latin recognition.
+     */
+    fun decodeOrientedCrispFile(localFilePath: String, maxEdge: Int = 2048): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        runCatching { BitmapFactory.decodeFile(localFilePath, bounds) }.getOrNull()
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+        var sampleSize = computeInSampleSize(bounds.outWidth, bounds.outHeight, maxEdge)
+        var decoded: Bitmap? = null
+        while (sampleSize <= 16 && decoded == null) {
+            decoded = try {
+                val opts = BitmapFactory.Options().apply {
+                    inSampleSize = sampleSize
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                }
+                BitmapFactory.decodeFile(localFilePath, opts)
+            } catch (_: OutOfMemoryError) {
+                sampleSize *= 2
+                null
+            }
+        }
+        val base = decoded ?: return null
+        val exifDegrees = readExifRotationDegrees(localFilePath)
+        val exifFlip = readExifFlipHorizontal(localFilePath)
+        val oriented = if (exifDegrees != 0f || exifFlip) {
+            transformBitmap(base, exifDegrees, exifFlip)
+        } else base
+        val resized = resizeToMaxEdge(oriented, maxEdge)
+        if (oriented !== base && oriented !== resized) base.recycle()
+        if (resized !== oriented && oriented !== base) oriented.recycle()
+        return resized
+    }
+
     fun preprocessFile(localFilePath: String): PreprocessedReceiptResult? {
         val executed = mutableListOf<String>()
 

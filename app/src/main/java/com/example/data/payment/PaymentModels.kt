@@ -42,6 +42,10 @@ enum class PaymentOrderStatus(
     val canSubmitAiGalleryEvidence: Boolean
         get() = this == EXPIRED
 
+    /** Gallery upload is supported on active orders (normal manual review) and expired orders (support ticket). */
+    val canSubmitGalleryEvidence: Boolean
+        get() = this == ACTIVE || this == EXPIRED
+
     val isInReview: Boolean
         get() = this == EVIDENCE_SUBMITTED || this == MANUAL_REVIEW_PENDING || this == UNDER_REVIEW
 
@@ -56,7 +60,7 @@ enum class PaymentOrderStatus(
 
 enum class PaymentEvidenceRoute(val wireValue: String, val label: String) {
     SHARE_RECEIPT("share_receipt", "Shared from UPI App"),
-    AI_ASSISTED_GALLERY("ai_assisted_gallery", "Support Assistant Upload");
+    AI_ASSISTED_GALLERY("ai_assisted_gallery", "Gallery / Support Upload");
 
     companion object {
         fun fromWire(value: String?): PaymentEvidenceRoute =
@@ -202,7 +206,9 @@ data class IncomingEvidenceItem(
     val displayName: String,
     val mimeType: String,
     val sizeBytes: Int,
-    val sha256Hex: String
+    val sha256Hex: String,
+    val ocrSourcePath: String? = null,
+    val compressionMetadata: ImageCompressionMetadata? = null
 )
 
 @Immutable

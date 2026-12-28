@@ -1,7 +1,10 @@
 package com.example.ui.screens
 
 import android.graphics.Bitmap
-import android.graphics.drawable.Drawable
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -31,10 +34,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -65,43 +71,54 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
+import com.example.data.payment.EvidenceSubmissionResult
+import com.example.data.payment.IncomingShareDraft
 import com.example.data.payment.InstalledUpiApp
 import com.example.data.payment.PaymentDisplayState
+import com.example.data.payment.PaymentEvidenceStorage
 import com.example.data.payment.PaymentOrder
 import com.example.data.payment.PaymentOrderStatus
 import com.example.data.payment.QrCodeGenerator
 import com.example.data.payment.UpiAppDetector
 import com.example.data.payment.UpiAppSlot
+import com.example.data.payment.UpiLaunchResult
 import com.example.data.payment.UpiUriBuilder
 import com.example.ui.components.ChamferedFrameSurface
+import com.example.ui.components.ExtractedReceiptSummaryCard
 import com.example.ui.components.HyperPrimaryButton
+import com.example.ui.components.HyperSecondaryButton
+import com.example.ui.components.HyperTextField
 import com.example.ui.components.HyperTopBar
+import com.example.ui.components.ReceiptFilePreviewCard
 import com.example.ui.theme.HyperTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 
 /**
- * H-SPVRS Payment Order Screen (Route A & Route B target).
+ * Manual QR + UPI Payment Order Screen.
  *
- * Minimal, distraction-free Obsidian Monochrome layout:
- * - Header: Back | "Payment Order" | Help (opens Support Assistant)
- * - Prominent locked amount (e.g. ₹100.00)
- * - "Paying to" + receiver display name ONLY
- * - Server-authoritative 2-minute countdown
- * - Crisp square 1:1 dynamic UPI QR code on white quiet-zone card
+ * Obsidian Monochrome layout:
+ * - Static Header: Back | "Payment Order" | Help (opens Friday Support Assistant)
+ * - Prominent locked amount (e.g. ₹100.00), Receiver Name, and copyable Receiver UPI ID
+ * - Server-authoritative countdown timer
+ * - Crisp square 1:1 dynamic UPI QR code with Download QR Code action
  * - Exact 5 horizontal UPI options: BHIM, Google Pay, PhonePe, Paytm, More
- *   (genuine installed app icons via PackageManager; zero fake/initials logos)
- * - Strictly NO screenshot/gallery upload button here.
+ *   (fire-and-forget ACTION_VIEW; strictly no auto-return, auto-submit, or auto-credit)
+ * - Clear manual-verification instructions
+ * - Zero-permission Gallery Screenshot Upload using the exact same compression + ML Kit
+ *   extraction pipeline as Android Sharesheet
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -112,15 +129,59 @@ fun PaymentOrderScreen(
     onOpenHelp: () -> Unit,
     onOrderExpired: (String) -> Unit,
     onRecordUpiSelection: (attemptId: String, packageName: String) -> Unit,
-    onRefreshOrder: (String) -> Unit = {}
+    onRefreshOrder: (String) -> Unit = {},
+    onProcessGalleryEvidence: (suspend (PaymentOrder, Uri) -> Result<IncomingShareDraft>)? = null,
+    onSubmitGalleryEvidence: (suspend (PaymentOrder, IncomingShareDraft, String?, String?) -> Result<EvidenceSubmissionResult>)? = null
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    @Suppress("DEPRECATION")
+    val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
     val discovery = remember(context) { UpiAppDetector.discover(context) }
     var showMoreAppsSheet by remember { mutableStateOf(false) }
+    var isSavingQr by remember { mutableStateOf(false) }
+
+    var galleryDraft by remember(order?.id) { mutableStateOf<IncomingShareDraft?>(null) }
+    var galleryUtrInput by remember(galleryDraft?.extractedUtrHint) {
+        mutableStateOf(galleryDraft?.extractedUtrHint.orEmpty())
+    }
+    var galleryNoteInput by remember(galleryDraft?.receivedAtMs) { mutableStateOf("") }
+    var isProcessingGallery by remember { mutableStateOf(false) }
+    var isSubmittingGallery by remember { mutableStateOf(false) }
+
+    // Clean up any uncommitted local gallery cache files when leaving the screen.
+    DisposableEffect(order?.id) {
+        onDispose {
+            galleryDraft?.items?.forEach { PaymentEvidenceStorage.cleanupItem(it) }
+        }
+    }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        val currentOrder = order ?: return@rememberLauncherForActivityResult
+        if (uri == null || onProcessGalleryEvidence == null) return@rememberLauncherForActivityResult
+        if (isProcessingGallery || isSubmittingGallery) return@rememberLauncherForActivityResult
+        isProcessingGallery = true
+        scope.launch {
+            val res = onProcessGalleryEvidence(currentOrder, uri)
+            isProcessingGallery = false
+            res.onSuccess { newDraft ->
+                // Clean up previous draft temp files before replacing
+                galleryDraft?.items?.forEach { PaymentEvidenceStorage.cleanupItem(it) }
+                galleryDraft = newDraft
+                galleryUtrInput = newDraft.extractedUtrHint.orEmpty()
+                galleryNoteInput = ""
+            }.onFailure { err ->
+                snackbarHostState.showSnackbar(
+                    err.message ?: "Unable to process selected screenshot."
+                )
+            }
+        }
+    }
 
     var remainingSeconds by remember(order?.id, order?.expiresAtEpochMs) {
         mutableIntStateOf(order?.remainingSeconds() ?: 0)
@@ -290,6 +351,43 @@ fun PaymentOrderScreen(
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.testTag("payment_order_receiver_name")
                                     )
+                                    val receiverUpi = order.upiId?.trim().orEmpty()
+                                    if (!isExpired && receiverUpi.isNotEmpty()) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center,
+                                            modifier = Modifier.padding(top = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = receiverUpi,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontFeatureSettings = "tnum"
+                                                ),
+                                                color = HyperTheme.colors.supportingText,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier
+                                                    .weight(1f, fill = false)
+                                                    .testTag("payment_order_receiver_upi")
+                                            )
+                                            IconButton(
+                                                onClick = {
+                                                    clipboard.setText(AnnotatedString(receiverUpi))
+                                                    scope.launch {
+                                                        snackbarHostState.showSnackbar("Receiver UPI ID copied.")
+                                                    }
+                                                },
+                                                modifier = Modifier.testTag("payment_order_copy_upi_button")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.ContentCopy,
+                                                    contentDescription = "Copy Receiver UPI ID",
+                                                    tint = MaterialTheme.colorScheme.onSurface,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
 
                                 Spacer(modifier = Modifier.height(2.dp))
@@ -416,9 +514,9 @@ fun PaymentOrderScreen(
                             }
                             val stateBody = when (displayState) {
                                 PaymentDisplayState.PENDING ->
-                                    "Verification is in progress. Your receipt is being processed by the backend."
+                                    "Your payment proof has been submitted and is awaiting manual admin verification."
                                 PaymentDisplayState.MANUAL_REVIEW ->
-                                    "Your payment is under manual review. Estimated SLA: ${order.slaLabel ?: "24–48 hours"}."
+                                    "Your payment is under manual review. Wallet credit happens only after authorized admin approval. Estimated SLA: ${order.slaLabel ?: "24–48 hours"}."
                                 PaymentDisplayState.SUCCESS ->
                                     "Your wallet has been credited successfully${order.creditedTransactionId?.let { " (Tx ${it.take(10).uppercase(Locale.US)})" }.orEmpty()}."
                                 PaymentDisplayState.REJECTED ->
@@ -479,42 +577,75 @@ fun PaymentOrderScreen(
                                 }
                             }
                         } else {
-                            // Crisp 1:1 White Quiet-Zone QR Card
-                            Surface(
-                                shape = RoundedCornerShape(20.dp),
-                                color = Color.White,
-                                border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
-                                modifier = Modifier
-                                    .fillMaxWidth(0.76f)
-                                    .widthIn(max = 280.dp)
-                                    .aspectRatio(1f)
-                                    .testTag("payment_order_qr_card")
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Box(
+                                // Crisp 1:1 White Quiet-Zone QR Card
+                                Surface(
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = Color.White,
+                                    border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
                                     modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(14.dp),
-                                    contentAlignment = Alignment.Center
+                                        .fillMaxWidth(0.76f)
+                                        .widthIn(max = 280.dp)
+                                        .aspectRatio(1f)
+                                        .testTag("payment_order_qr_card")
                                 ) {
-                                    when {
-                                        qrBitmap != null -> Image(
-                                            bitmap = qrBitmap!!.asImageBitmap(),
-                                            contentDescription = "UPI Payment QR Code for ₹${order.amountInr}",
-                                            contentScale = ContentScale.Fit,
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-                                        isGeneratingQr -> CircularProgressIndicator(
-                                            color = Color.Black,
-                                            strokeWidth = 2.5.dp,
-                                            modifier = Modifier.size(32.dp)
-                                        )
-                                        else -> Text(
-                                            text = "QR unavailable",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = Color.DarkGray
-                                        )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(14.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        when {
+                                            qrBitmap != null -> Image(
+                                                bitmap = qrBitmap!!.asImageBitmap(),
+                                                contentDescription = "UPI Payment QR Code for ₹${order.amountInr}",
+                                                contentScale = ContentScale.Fit,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                            isGeneratingQr -> CircularProgressIndicator(
+                                                color = Color.Black,
+                                                strokeWidth = 2.5.dp,
+                                                modifier = Modifier.size(32.dp)
+                                            )
+                                            else -> Text(
+                                                text = "QR unavailable",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = Color.DarkGray
+                                            )
+                                        }
                                     }
                                 }
+
+                                HyperSecondaryButton(
+                                    text = if (isSavingQr) "Saving QR…" else "Download QR Code",
+                                    leadingIcon = Icons.Filled.Download,
+                                    enabled = qrBitmap != null && !isSavingQr,
+                                    onClick = {
+                                        val bmp = qrBitmap ?: return@HyperSecondaryButton
+                                        isSavingQr = true
+                                        scope.launch {
+                                            val saveRes = QrCodeGenerator.saveQrToGallery(
+                                                context = context,
+                                                bitmap = bmp,
+                                                orderCode = order.orderCode
+                                            )
+                                            isSavingQr = false
+                                            saveRes.onSuccess { location ->
+                                                snackbarHostState.showSnackbar("QR code saved to $location")
+                                            }.onFailure { err ->
+                                                snackbarHostState.showSnackbar(
+                                                    err.message ?: "Unable to save QR code."
+                                                )
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth(0.76f).widthIn(max = 280.dp),
+                                    testTag = "payment_order_download_qr_button"
+                                )
                             }
                         }
                     }
@@ -570,16 +701,25 @@ fun PaymentOrderScreen(
                                                     order.activeAttemptId?.let { aid ->
                                                         onRecordUpiSelection(aid, slot.packageName)
                                                     }
-                                                    val launched = UpiAppDetector.launchUpiPay(
+                                                    val launchRes = UpiAppDetector.launchUpiPayDetailed(
                                                         context = context,
                                                         upiUri = upiUri,
                                                         targetPackage = slot.packageName
                                                     )
-                                                    if (!launched) {
+                                                    val errorMsg = when (launchRes) {
+                                                        is UpiLaunchResult.Launched -> null
+                                                        UpiLaunchResult.InvalidUri ->
+                                                            "Payment link is invalid. Please download or scan the QR code."
+                                                        is UpiLaunchResult.AppNotInstalled ->
+                                                            "${slot.label} is not installed on this device."
+                                                        is UpiLaunchResult.CannotHandleRequest ->
+                                                            launchRes.message
+                                                        is UpiLaunchResult.LaunchFailed ->
+                                                            "Could not open ${slot.label}. ${launchRes.message}"
+                                                    }
+                                                    if (errorMsg != null) {
                                                         scope.launch {
-                                                            snackbarHostState.showSnackbar(
-                                                                "Could not open ${slot.label}. Try scanning the QR or another UPI app."
-                                                            )
+                                                            snackbarHostState.showSnackbar(errorMsg)
                                                         }
                                                     }
                                                 }
@@ -591,7 +731,122 @@ fun PaymentOrderScreen(
                         }
                     }
 
-                    // Minimal guidance strip (NO gallery upload here)
+                    // Gallery Screenshot Upload & Inline Evidence Draft Card (active orders only)
+                    if (isPayable && order.status.canSubmitGalleryEvidence && onProcessGalleryEvidence != null && onSubmitGalleryEvidence != null) {
+                        item(key = "payment_order_gallery_upload") {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = HyperTheme.colors.cardSurface,
+                                border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("payment_order_evidence_section")
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(
+                                        text = "SUBMIT PAYMENT PROOF",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 1.2.sp
+                                        ),
+                                        color = HyperTheme.colors.mutedText
+                                    )
+                                    val draft = galleryDraft
+                                    if (draft == null || draft.primaryFile == null) {
+                                        Text(
+                                            text = "Already completed the UPI payment? Upload your receipt screenshot from Gallery or share it directly from your UPI app into Hyper eSports.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = HyperTheme.colors.supportingText
+                                        )
+                                        HyperSecondaryButton(
+                                            text = if (isProcessingGallery) "Reading Screenshot…" else "Upload Screenshot",
+                                            leadingIcon = Icons.Filled.UploadFile,
+                                            enabled = !isProcessingGallery && !isBusy,
+                                            onClick = {
+                                                photoPickerLauncher.launch(
+                                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                                )
+                                            },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            testTag = "payment_order_upload_screenshot_button"
+                                        )
+                                    } else {
+                                        ReceiptFilePreviewCard(item = draft.primaryFile!!)
+                                        draft.preliminaryAnalysis?.extracted?.let { extracted ->
+                                            ExtractedReceiptSummaryCard(extracted = extracted)
+                                        }
+                                        HyperTextField(
+                                            value = galleryUtrInput,
+                                            onValueChange = { galleryUtrInput = it.take(64) },
+                                            label = "UTR / Reference (Optional)",
+                                            placeholder = "Enter 12-digit UTR if shown on receipt",
+                                            singleLine = true,
+                                            modifier = Modifier.fillMaxWidth().testTag("payment_order_utr_input")
+                                        )
+                                        HyperTextField(
+                                            value = galleryNoteInput,
+                                            onValueChange = { galleryNoteInput = it.take(500) },
+                                            label = "Note (Optional)",
+                                            placeholder = "Add details for manual review",
+                                            singleLine = false,
+                                            modifier = Modifier.fillMaxWidth().testTag("payment_order_note_input")
+                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            HyperSecondaryButton(
+                                                text = "Remove",
+                                                enabled = !isSubmittingGallery && !isProcessingGallery,
+                                                onClick = {
+                                                    draft.items.forEach { PaymentEvidenceStorage.cleanupItem(it) }
+                                                    galleryDraft = null
+                                                    galleryUtrInput = ""
+                                                    galleryNoteInput = ""
+                                                },
+                                                modifier = Modifier.weight(1f),
+                                                testTag = "payment_order_remove_evidence_button"
+                                            )
+                                            HyperPrimaryButton(
+                                                text = if (isSubmittingGallery) "Submitting…" else "Submit for Manual Verification",
+                                                enabled = !isSubmittingGallery && !isProcessingGallery && !isBusy,
+                                                onClick = {
+                                                    isSubmittingGallery = true
+                                                    scope.launch {
+                                                        val res = onSubmitGalleryEvidence(
+                                                            order,
+                                                            draft,
+                                                            galleryUtrInput.trim().takeIf { it.isNotEmpty() },
+                                                            galleryNoteInput.trim().takeIf { it.isNotEmpty() }
+                                                        )
+                                                        isSubmittingGallery = false
+                                                        res.onSuccess {
+                                                            draft.items.forEach { PaymentEvidenceStorage.cleanupItem(it) }
+                                                            galleryDraft = null
+                                                        }.onFailure { err ->
+                                                            snackbarHostState.showSnackbar(
+                                                                err.message ?: "Unable to submit evidence."
+                                                            )
+                                                        }
+                                                    }
+                                                },
+                                                modifier = Modifier.weight(1.6f),
+                                                testTag = "payment_order_submit_evidence_button"
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Manual Payment Verification Instructions
                     item {
                         Surface(
                             shape = RoundedCornerShape(14.dp),
@@ -601,22 +856,22 @@ fun PaymentOrderScreen(
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                                verticalAlignment = Alignment.Top,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.VerifiedUser,
                                     contentDescription = null,
                                     tint = HyperTheme.colors.supportingText,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(18.dp).padding(top = 2.dp)
                                 )
                                 Text(
                                     text = if (isExpired) {
                                         "Friday cannot approve payments or credit wallets. All missing-credit cases are investigated manually by an authorized admin."
                                     } else {
-                                        "Each order has one payment session and one attempt. After completing payment, share the receipt directly from your UPI app to Hyper eSports before expiry."
+                                        "1. Pay the exact amount via QR or any UPI app.\n2. Take a screenshot or share the receipt directly to Hyper eSports.\n3. Submit for manual review. Wallet balance is credited only after authorized admin approval."
                                     },
-                                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 17.sp),
+                                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
                                     color = HyperTheme.colors.supportingText
                                 )
                             }
@@ -672,7 +927,17 @@ fun PaymentOrderScreen(
                                     snackbarHostState.showSnackbar("This payment window has expired.")
                                 }
                             } else {
-                                UpiAppDetector.launchUpiPay(context, upiUri, null)
+                                val launchRes = UpiAppDetector.launchUpiPayDetailed(context, upiUri, null)
+                                if (launchRes !is UpiLaunchResult.Launched) {
+                                    val msg = when (launchRes) {
+                                        UpiLaunchResult.InvalidUri -> "Payment link is invalid."
+                                        is UpiLaunchResult.AppNotInstalled -> "Selected app is not installed."
+                                        is UpiLaunchResult.CannotHandleRequest -> launchRes.message
+                                        is UpiLaunchResult.LaunchFailed -> launchRes.message
+                                        else -> "Unable to open UPI chooser."
+                                    }
+                                    scope.launch { snackbarHostState.showSnackbar(msg) }
+                                }
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
@@ -699,10 +964,17 @@ fun PaymentOrderScreen(
                                     order.activeAttemptId?.let { aid ->
                                         onRecordUpiSelection(aid, app.packageName)
                                     }
-                                    val ok = UpiAppDetector.launchUpiPay(context, upiUri, app.packageName)
-                                    if (!ok) {
+                                    val launchRes = UpiAppDetector.launchUpiPayDetailed(context, upiUri, app.packageName)
+                                    if (launchRes !is UpiLaunchResult.Launched) {
+                                        val msg = when (launchRes) {
+                                            UpiLaunchResult.InvalidUri -> "Payment link is invalid."
+                                            is UpiLaunchResult.AppNotInstalled -> "${app.label} is not installed."
+                                            is UpiLaunchResult.CannotHandleRequest -> launchRes.message
+                                            is UpiLaunchResult.LaunchFailed -> "Unable to launch ${app.label}."
+                                            else -> "Unable to launch ${app.label}."
+                                        }
                                         scope.launch {
-                                            snackbarHostState.showSnackbar("Unable to launch ${app.label}.")
+                                            snackbarHostState.showSnackbar(msg)
                                         }
                                     }
                                 }
