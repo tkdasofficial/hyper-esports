@@ -264,7 +264,9 @@ data class PlayerProfile(
     val tournamentsWon: Int,
     val totalEarnings: Int,
     val currentRank: Int,
-    val team: Team?
+    val totalPoints: Int = 0,
+    val team: Team?,
+    val avatarUrl: String? = null
 ) {
     companion object {
         fun empty(): PlayerProfile = PlayerProfile(
@@ -279,7 +281,9 @@ data class PlayerProfile(
             tournamentsWon = 0,
             totalEarnings = 0,
             currentRank = 0,
-            team = null
+            totalPoints = 0,
+            team = null,
+            avatarUrl = null
         )
     }
 }
@@ -376,8 +380,18 @@ data class LeaderboardEntry(
     val matches: Int,
     val earnings: Int,
     val category: LeaderboardCategory,
-    val isCurrentUser: Boolean = false
+    val isCurrentUser: Boolean = false,
+    val avatarUrl: String? = null
 )
+
+data class PersonalLeaderboardStanding(
+    val rank: Int?,
+    val displayName: String,
+    val points: Int,
+    val avatarUrl: String? = null
+) {
+    val rankLabel: String get() = if (rank != null && rank > 0) rank.toString() else "N/A"
+}
 
 enum class NotificationCategory(val label: String) {
     MATCHES("Matches"),

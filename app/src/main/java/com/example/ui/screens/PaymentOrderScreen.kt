@@ -46,6 +46,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -53,6 +54,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -105,9 +109,11 @@ fun PaymentOrderScreen(
     onOpenHelp: () -> Unit,
     onOrderExpired: (String) -> Unit,
     onRestartOrder: suspend (String) -> Result<PaymentOrder>,
-    onRecordUpiSelection: (attemptId: String, packageName: String) -> Unit
+    onRecordUpiSelection: (attemptId: String, packageName: String) -> Unit,
+    onRefreshOrder: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -116,6 +122,33 @@ fun PaymentOrderScreen(
 
     var remainingSeconds by remember(order?.id, order?.expiresAtEpochMs) {
         mutableIntStateOf(order?.remainingSeconds() ?: 0)
+    }
+
+    // Rehydrate live receiver UPI ID, active attempt code, and authoritative server time after process restart.
+    LaunchedEffect(order?.id, order?.status, order?.upiId) {
+        val current = order ?: return@LaunchedEffect
+        if (current.status.isPayableNow && current.upiId.isNullOrBlank()) {
+            onRefreshOrder(current.id)
+        }
+    }
+
+    // Immediately recompute remaining time & sync server state when returning from background / UPI app.
+    DisposableEffect(lifecycleOwner, order?.id, order?.status) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val current = order ?: return@LifecycleEventObserver
+                if (current.status.isPayableNow) {
+                    val left = current.remainingSeconds()
+                    remainingSeconds = left
+                    if (left <= 0) {
+                        onOrderExpired(current.id)
+                    }
+                    onRefreshOrder(current.id)
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     LaunchedEffect(order?.id, order?.status, order?.expiresAtEpochMs) {
@@ -162,6 +195,7 @@ fun PaymentOrderScreen(
     val isExpired = order == null ||
         order.status == PaymentOrderStatus.EXPIRED ||
         (order.status.isPayableNow && remainingSeconds <= 0)
+    val isPayable = order != null && order.status.isPayableNow && remainingSeconds > 0
 
     Box(
         modifier = Modifier
@@ -261,19 +295,25 @@ fun PaymentOrderScreen(
 
                                 val mins = remainingSeconds / 60
                                 val secs = remainingSeconds % 60
-                                val timerText = if (isExpired) {
-                                    "Order Expired"
-                                } else {
-                                    "Expires in ${String.format(Locale.US, "%02d:%02d", mins, secs)}"
+                                val timerText = when {
+                                    isExpired -> "Order Expired"
+                                    !isPayable -> order.status.displayLabel
+                                    else -> "Expires in ${String.format(Locale.US, "%02d:%02d", mins, secs)}"
                                 }
                                 Surface(
                                     shape = CircleShape,
-                                    color = if (isExpired) MaterialTheme.colorScheme.error.copy(alpha = 0.14f)
-                                    else HyperTheme.colors.elevatedSurface,
+                                    color = if (isExpired || order.status == PaymentOrderStatus.REJECTED) {
+                                        MaterialTheme.colorScheme.error.copy(alpha = 0.14f)
+                                    } else {
+                                        HyperTheme.colors.elevatedSurface
+                                    },
                                     border = BorderStroke(
                                         1.dp,
-                                        if (isExpired) MaterialTheme.colorScheme.error.copy(alpha = 0.55f)
-                                        else HyperTheme.colors.subtleDivider
+                                        if (isExpired || order.status == PaymentOrderStatus.REJECTED) {
+                                            MaterialTheme.colorScheme.error.copy(alpha = 0.55f)
+                                        } else {
+                                            HyperTheme.colors.subtleDivider
+                                        }
                                     )
                                 ) {
                                     Row(
@@ -339,7 +379,7 @@ fun PaymentOrderScreen(
                                         color = HyperTheme.colors.supportingText,
                                         textAlign = TextAlign.Center
                                     )
-                                    if (order.status.canRestart || isExpired) {
+                                    if (order.status.canRestart || (order.status.isPayableNow && remainingSeconds <= 0)) {
                                         HyperPrimaryButton(
                                             text = if (isBusy) "Restarting..." else "Restart Payment",
                                             leadingIcon = Icons.Filled.Refresh,
@@ -358,6 +398,40 @@ fun PaymentOrderScreen(
                                             testTag = "payment_order_restart_button"
                                         )
                                     }
+                                }
+                            }
+                        } else if (!isPayable) {
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = HyperTheme.colors.cardSurface,
+                                border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("payment_order_status_card")
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(20.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = order.status.displayLabel,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = if (order.status == PaymentOrderStatus.REJECTED) {
+                                            MaterialTheme.colorScheme.error
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        }
+                                    )
+                                    Text(
+                                        text = order.rejectionReason?.takeIf { it.isNotBlank() }
+                                            ?: "This payment order cannot accept new payments. Check Transaction Details for current status.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = HyperTheme.colors.supportingText,
+                                        textAlign = TextAlign.Center
+                                    )
                                 }
                             }
                         } else {
@@ -438,6 +512,14 @@ fun PaymentOrderScreen(
                                                     scope.launch {
                                                         snackbarHostState.showSnackbar(
                                                             "${slot.label} is not installed on this device."
+                                                        )
+                                                    }
+                                                } else if (!order.status.isPayableNow || order.remainingSeconds() <= 0) {
+                                                    remainingSeconds = 0
+                                                    onOrderExpired(order.id)
+                                                    scope.launch {
+                                                        snackbarHostState.showSnackbar(
+                                                            "This payment window has expired. Restart the order to pay."
                                                         )
                                                     }
                                                 } else {
@@ -535,7 +617,15 @@ fun PaymentOrderScreen(
                         text = "Open System UPI Chooser",
                         onClick = {
                             showMoreAppsSheet = false
-                            UpiAppDetector.launchUpiPay(context, upiUri, null)
+                            if (!order.status.isPayableNow || order.remainingSeconds() <= 0) {
+                                remainingSeconds = 0
+                                onOrderExpired(order.id)
+                                scope.launch {
+                                    snackbarHostState.showSnackbar("This payment window has expired.")
+                                }
+                            } else {
+                                UpiAppDetector.launchUpiPay(context, upiUri, null)
+                            }
                         },
                         modifier = Modifier.fillMaxWidth(),
                         testTag = "upi_more_system_chooser"
@@ -550,6 +640,14 @@ fun PaymentOrderScreen(
                                 app = app,
                                 onClick = {
                                     showMoreAppsSheet = false
+                                    if (!order.status.isPayableNow || order.remainingSeconds() <= 0) {
+                                        remainingSeconds = 0
+                                        onOrderExpired(order.id)
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar("This payment window has expired.")
+                                        }
+                                        return@MoreUpiAppRow
+                                    }
                                     order.activeAttemptId?.let { aid ->
                                         onRecordUpiSelection(aid, app.packageName)
                                     }

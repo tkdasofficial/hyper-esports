@@ -64,14 +64,26 @@ interface PaymentContinuityDao {
     @Query("SELECT * FROM cached_payment_orders WHERE userId = :userId ORDER BY updatedAtMs DESC")
     fun observeOrders(userId: String): Flow<List<CachedPaymentOrderEntity>>
 
+    @Query("SELECT * FROM cached_payment_orders WHERE id = :orderId AND userId = :userId LIMIT 1")
+    suspend fun getOrderById(orderId: String, userId: String): CachedPaymentOrderEntity?
+
+    @Query("UPDATE cached_payment_orders SET status = :status, updatedAtMs = :updatedAtMs WHERE id = :orderId AND userId = :userId")
+    suspend fun updateOrderStatus(orderId: String, userId: String, status: String, updatedAtMs: Long)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertOrders(orders: List<CachedPaymentOrderEntity>)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertOrder(order: CachedPaymentOrderEntity)
 
+    @Query("SELECT * FROM cached_payment_attempts WHERE orderId = :orderId AND userId = :userId ORDER BY attemptNumber DESC")
+    suspend fun getAttemptsForOrder(orderId: String, userId: String): List<CachedPaymentAttemptEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAttempt(attempt: CachedPaymentAttemptEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAttempts(attempts: List<CachedPaymentAttemptEntity>)
 
     @Query("SELECT * FROM pending_evidence_uploads WHERE userId = :userId ORDER BY createdAtMs DESC")
     fun observePendingEvidence(userId: String): Flow<List<PendingEvidenceEntity>>

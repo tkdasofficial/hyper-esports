@@ -52,6 +52,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.data.model.LeaderboardCategory
 import com.example.navigation.AppDeepLink
 import com.example.ui.components.BottomNavTab
 import com.example.ui.components.HyperBottomBar
@@ -625,7 +626,8 @@ private fun HyperAppShell(
                         },
                         onOrderExpired = viewModel::markOrderExpiredLocally,
                         onRestartOrder = viewModel::restartPaymentOrder,
-                        onRecordUpiSelection = viewModel::recordUpiSelection
+                        onRecordUpiSelection = viewModel::recordUpiSelection,
+                        onRefreshOrder = viewModel::fetchOrderDetails
                     )
                 }
 
@@ -658,7 +660,7 @@ private fun HyperAppShell(
                 }
 
                 composable(HyperRoutes.LEADERBOARD) {
-                    val entries = viewModel.getLeaderboardEntries(state.leaderboardCategory)
+                    val entries = viewModel.getLeaderboardEntries(LeaderboardCategory.OVERALL)
                     LeaderboardScreen(
                         state = state,
                         entries = entries,

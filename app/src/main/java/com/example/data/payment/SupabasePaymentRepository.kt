@@ -4,15 +4,19 @@ import android.content.Context
 import com.example.data.supabase.SupabaseDateFormatter
 import com.example.data.supabase.SupabaseRestClient
 import com.example.data.supabase.SupabaseResult
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 data class EvidenceSubmissionResult(
     val orderId: String,
@@ -30,6 +34,9 @@ class SupabasePaymentRepository(
     private val currentUserIdProvider: () -> String?
 ) {
     private val dao by lazy { PaymentContinuityDatabase.getInstance(context).dao() }
+    private val dbScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val pendingCreateKeys = ConcurrentHashMap<Int, String>()
+    private val pendingRestartKeys = ConcurrentHashMap<String, String>()
 
     private val _entryConfig = MutableStateFlow(PaymentEntryConfig())
     val entryConfig: StateFlow<PaymentEntryConfig> = _entryConfig.asStateFlow()
@@ -92,7 +99,13 @@ class SupabasePaymentRepository(
         if (_orders.value.isEmpty()) {
             val cached = runCatching { dao.observeOrders(uid).firstOrNull() }.getOrNull().orEmpty()
             if (cached.isNotEmpty()) {
-                _orders.value = cached.map { it.toModel() }
+                val hydrated = cached.map { entity ->
+                    val cachedAttempts = runCatching {
+                        dao.getAttemptsForOrder(entity.id, uid).map { it.toAttemptModel() }
+                    }.getOrNull().orEmpty()
+                    entity.toModel(attempts = cachedAttempts)
+                }
+                _orders.value = hydrated
             }
         }
         when (val res = client.rpcArray("get_my_payment_orders", JSONObject())) {
@@ -107,7 +120,12 @@ class SupabasePaymentRepository(
                 _activeOrder.value?.let { curr ->
                     parsed.find { it.id == curr.id }?.let { updated ->
                         _activeOrder.value = if (updated.upiId.isNullOrBlank() && updated.status.isPayableNow) {
-                            updated.copy(upiId = curr.upiId)
+                            updated.copy(
+                                upiId = curr.upiId,
+                                activeAttemptCode = updated.activeAttemptCode ?: curr.activeAttemptCode,
+                                attempts = updated.attempts.ifEmpty { curr.attempts },
+                                evidence = updated.evidence.ifEmpty { curr.evidence }
+                            )
                         } else updated
                     }
                 }
@@ -118,22 +136,29 @@ class SupabasePaymentRepository(
         _isLoading.value = false
     }
 
-    suspend fun createOrder(amount: Int, idempotencyKey: String = UUID.randomUUID().toString()): Result<PaymentOrder> {
+    suspend fun createOrder(amount: Int, idempotencyKey: String? = null): Result<PaymentOrder> {
         val uid = currentUserIdProvider()?.takeIf { it.isNotBlank() }
             ?: return Result.failure(IllegalStateException("Please sign in to add funds."))
+        val effectiveKey = idempotencyKey ?: pendingCreateKeys.getOrPut(amount) { UUID.randomUUID().toString() }
         val params = JSONObject()
             .put("p_amount", amount)
-            .put("p_idempotency_key", idempotencyKey)
+            .put("p_idempotency_key", effectiveKey)
         return when (val res = client.rpcObject("create_payment_order", params)) {
             is SupabaseResult.Success -> {
+                pendingCreateKeys.remove(amount)
                 val obj = res.data ?: return Result.failure(IllegalStateException("Empty order response."))
                 val order = parseOrder(obj) ?: return Result.failure(IllegalStateException("Unable to read payment order."))
                 _activeOrder.value = order
                 _orders.value = listOf(order) + _orders.value.filterNot { it.id == order.id }
-                runCatching { dao.upsertOrder(order.toEntity(uid)) }
+                persistOrderAndAttempts(uid, order)
                 Result.success(order)
             }
-            is SupabaseResult.Failure -> Result.failure(IllegalStateException(res.message))
+            is SupabaseResult.Failure -> {
+                if (!isTransientFailure(res.message)) {
+                    pendingCreateKeys.remove(amount)
+                }
+                Result.failure(IllegalStateException(res.message))
+            }
         }
     }
 
@@ -148,7 +173,7 @@ class SupabasePaymentRepository(
                 _activeOrder.value = order
                 _orders.value = _orders.value.map { if (it.id == order.id) order else it }
                     .let { list -> if (list.any { it.id == order.id }) list else listOf(order) + list }
-                runCatching { dao.upsertOrder(order.toEntity(uid)) }
+                persistOrderAndAttempts(uid, order)
                 Result.success(order)
             }
             is SupabaseResult.Failure -> Result.failure(IllegalStateException(res.message))
@@ -157,23 +182,30 @@ class SupabasePaymentRepository(
 
     suspend fun restartExpiredOrder(
         orderId: String,
-        idempotencyKey: String = UUID.randomUUID().toString()
+        idempotencyKey: String? = null
     ): Result<PaymentOrder> {
         val uid = currentUserIdProvider()?.takeIf { it.isNotBlank() }
             ?: return Result.failure(IllegalStateException("Please sign in."))
+        val effectiveKey = idempotencyKey ?: pendingRestartKeys.getOrPut(orderId) { UUID.randomUUID().toString() }
         val params = JSONObject()
             .put("p_order_id", orderId)
-            .put("p_idempotency_key", idempotencyKey)
+            .put("p_idempotency_key", effectiveKey)
         return when (val res = client.rpcObject("restart_payment_order", params)) {
             is SupabaseResult.Success -> {
+                pendingRestartKeys.remove(orderId)
                 val obj = res.data ?: return Result.failure(IllegalStateException("Empty restart response."))
                 val order = parseOrder(obj) ?: return Result.failure(IllegalStateException("Invalid restart response."))
                 _activeOrder.value = order
                 _orders.value = listOf(order) + _orders.value.filterNot { it.id == order.id }
-                runCatching { dao.upsertOrder(order.toEntity(uid)) }
+                persistOrderAndAttempts(uid, order)
                 Result.success(order)
             }
-            is SupabaseResult.Failure -> Result.failure(IllegalStateException(res.message))
+            is SupabaseResult.Failure -> {
+                if (!isTransientFailure(res.message)) {
+                    pendingRestartKeys.remove(orderId)
+                }
+                Result.failure(IllegalStateException(res.message))
+            }
         }
     }
 
@@ -233,11 +265,13 @@ class SupabasePaymentRepository(
             .put("p_user_utr", userUtr?.trim()?.uppercase()?.takeIf { it.isNotEmpty() } ?: JSONObject.NULL)
             .put("p_user_message", userMessage?.trim()?.take(1000)?.takeIf { it.isNotEmpty() } ?: JSONObject.NULL)
 
+        val pendingId = evidenceItem?.let { "${order.id}_${it.sha256Hex.take(16)}" }
         when (val res = client.rpcObject("submit_payment_evidence", params)) {
             is SupabaseResult.Success -> {
                 val obj = res.data ?: return@withContext Result.failure(IllegalStateException("Empty submission response."))
                 if (evidenceItem != null) {
                     PaymentEvidenceStorage.deleteFile(evidenceItem.localPath)
+                    if (pendingId != null) runCatching { dao.deletePendingEvidence(pendingId) }
                 }
                 refreshOrders()
                 Result.success(
@@ -253,12 +287,35 @@ class SupabasePaymentRepository(
                     )
                 )
             }
-            is SupabaseResult.Failure -> Result.failure(IllegalStateException(res.message))
+            is SupabaseResult.Failure -> {
+                if (evidenceItem != null && pendingId != null) {
+                    runCatching {
+                        dao.upsertPendingEvidence(
+                            PendingEvidenceEntity(
+                                id = pendingId,
+                                userId = uid,
+                                orderId = order.id,
+                                localPath = evidenceItem.localPath,
+                                displayName = evidenceItem.displayName,
+                                mimeType = evidenceItem.mimeType,
+                                sizeBytes = evidenceItem.sizeBytes,
+                                sha256Hex = evidenceItem.sha256Hex,
+                                textPayload = textPayload,
+                                route = route.wireValue,
+                                createdAtMs = System.currentTimeMillis()
+                            )
+                        )
+                    }
+                }
+                Result.failure(IllegalStateException(res.message))
+            }
         }
     }
 
     suspend fun clearForLogout() {
         val uid = currentUserIdProvider()
+        pendingCreateKeys.clear()
+        pendingRestartKeys.clear()
         _orders.value = emptyList()
         _activeOrder.value = null
         _error.value = null
@@ -284,12 +341,46 @@ class SupabasePaymentRepository(
     }
 
     fun markOrderExpiredLocally(orderId: String) {
+        val uid = currentUserIdProvider()?.takeIf { it.isNotBlank() }
+        var transitioned = false
         _orders.value = _orders.value.map {
-            if (it.id == orderId && it.status.isPayableNow) it.copy(status = PaymentOrderStatus.EXPIRED, upiId = null) else it
+            if (it.id == orderId && it.status.isPayableNow) {
+                transitioned = true
+                it.copy(status = PaymentOrderStatus.EXPIRED, upiId = null)
+            } else it
         }
         _activeOrder.value?.let { curr ->
             if (curr.id == orderId && curr.status.isPayableNow) {
+                transitioned = true
                 _activeOrder.value = curr.copy(status = PaymentOrderStatus.EXPIRED, upiId = null)
+            }
+        }
+        if (transitioned && uid != null) {
+            dbScope.launch {
+                runCatching {
+                    dao.updateOrderStatus(
+                        orderId = orderId,
+                        userId = uid,
+                        status = PaymentOrderStatus.EXPIRED.wireValue,
+                        updatedAtMs = System.currentTimeMillis()
+                    )
+                }
+            }
+        }
+    }
+
+    private fun isTransientFailure(message: String): Boolean {
+        val m = message.lowercase()
+        return "timeout" in m || "timed out" in m || "network" in m ||
+            "connection" in m || "unreachable" in m || "unavailable" in m ||
+            "resolve host" in m || "reset" in m || "502" in m || "503" in m || "504" in m
+    }
+
+    private suspend fun persistOrderAndAttempts(userId: String, order: PaymentOrder) {
+        runCatching {
+            dao.upsertOrder(order.toEntity(userId))
+            if (order.attempts.isNotEmpty()) {
+                dao.upsertAttempts(order.attempts.map { it.toEntity(userId, order.id) })
             }
         }
     }
@@ -345,6 +436,12 @@ class SupabasePaymentRepository(
             }
         }
 
+        val activeAttemptId = obj.optString("active_attempt_id", "").takeIf { it.isNotBlank() && it != "null" }
+        val explicitAttemptCode = obj.optString("active_attempt_code", "").takeIf { it.isNotBlank() && it != "null" }
+        val derivedAttemptCode = explicitAttemptCode
+            ?: activeAttemptId?.let { aid -> attempts.firstOrNull { it.id == aid }?.attemptCode }
+                ?.takeIf { it.isNotBlank() }
+
         return PaymentOrder(
             id = id,
             orderCode = obj.optString("order_code", id.take(8).uppercase()),
@@ -354,8 +451,8 @@ class SupabasePaymentRepository(
             upiId = obj.optString("upi_id", "").takeIf { it.isNotBlank() && it != "null" },
             status = PaymentOrderStatus.fromWire(obj.optString("status", "created")),
             attemptCount = obj.optInt("attempt_count", 1).coerceAtLeast(1),
-            activeAttemptId = obj.optString("active_attempt_id", "").takeIf { it.isNotBlank() && it != "null" },
-            activeAttemptCode = obj.optString("active_attempt_code", "").takeIf { it.isNotBlank() && it != "null" },
+            activeAttemptId = activeAttemptId,
+            activeAttemptCode = derivedAttemptCode,
             timeoutSeconds = obj.optInt("timeout_seconds", 120).coerceIn(60, 900),
             expiresAtIso = expiresRaw,
             expiresAtEpochMs = expiresEpoch,
@@ -396,7 +493,31 @@ class SupabasePaymentRepository(
             updatedAtMs = System.currentTimeMillis()
         )
 
-    private fun CachedPaymentOrderEntity.toModel(): PaymentOrder =
+    private fun PaymentAttempt.toEntity(userId: String, orderId: String): CachedPaymentAttemptEntity =
+        CachedPaymentAttemptEntity(
+            id = id,
+            userId = userId,
+            orderId = orderId,
+            attemptNumber = attemptNumber,
+            attemptCode = attemptCode,
+            selectedUpiPackage = selectedUpiPackage,
+            status = status,
+            expiresAtEpochMs = SupabaseDateFormatter.parseIsoToMillis(expiresAt) ?: 0L
+        )
+
+    private fun CachedPaymentAttemptEntity.toAttemptModel(): PaymentAttempt =
+        PaymentAttempt(
+            id = id,
+            attemptNumber = attemptNumber,
+            attemptCode = attemptCode,
+            selectedUpiPackage = selectedUpiPackage,
+            status = status,
+            startedAt = "",
+            expiresAt = "",
+            endedAt = null
+        )
+
+    private fun CachedPaymentOrderEntity.toModel(attempts: List<PaymentAttempt> = emptyList()): PaymentOrder =
         PaymentOrder(
             id = id,
             orderCode = orderCode,
@@ -413,6 +534,7 @@ class SupabasePaymentRepository(
             slaLabel = slaLabel,
             rejectionReason = rejectionReason,
             createdAtLabel = createdAtLabel,
-            updatedAtLabel = createdAtLabel
+            updatedAtLabel = createdAtLabel,
+            attempts = attempts
         )
 }

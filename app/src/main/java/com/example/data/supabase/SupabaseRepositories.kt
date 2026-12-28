@@ -8,6 +8,7 @@ import com.example.data.model.GameCatalogItem
 import com.example.data.model.GameMode
 import com.example.data.model.LeaderboardCategory
 import com.example.data.model.LeaderboardEntry
+import com.example.data.model.PlayerProfile
 import com.example.data.model.MatchRule
 import com.example.data.model.MatchType
 import com.example.data.model.NotificationCategory
@@ -49,7 +50,9 @@ data class PlayerStatsSnapshot(
     val matchesPlayed: Int = 0,
     val tournamentsWon: Int = 0,
     val totalEarnings: Int = 0,
-    val currentRank: Int = 0
+    val currentRank: Int = 0,
+    val totalPoints: Int = 0,
+    val avatarUrl: String? = null
 )
 
 internal data class RawSlotEntry(
@@ -665,28 +668,34 @@ class SupabaseLeaderboardRepository(
     override suspend fun refresh(category: LeaderboardCategory) {
         _isLoading.value = true
         _error.value = null
-        val params = JSONObject().put("p_category", category.name.lowercase(Locale.US))
+        val params = JSONObject().put("p_category", LeaderboardCategory.OVERALL.name.lowercase(Locale.US))
         when (val res = client.rpcArray("get_leaderboard", params)) {
             is SupabaseResult.Success -> {
-                val list = buildList {
+                val parsed = buildList {
                     for (i in 0 until res.data.length()) {
                         val obj = res.data.optJSONObject(i) ?: continue
+                        val rawAvatar = if (obj.isNull("avatar_url")) "" else obj.optString("avatar_url", "")
+                        val cleanAvatar = rawAvatar.trim().takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+                        val rawName = obj.optString("player_name", "").trim()
+                        val displayName = rawName.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) } ?: "Player"
                         add(
                             LeaderboardEntry(
-                                rank = obj.optInt("rank", i + 1),
-                                playerName = obj.optString("player_name", "Player"),
-                                username = obj.optString("username", "player"),
-                                points = obj.optInt("points", 0),
-                                wins = obj.optInt("wins", 0),
-                                matches = obj.optInt("matches", 0),
-                                earnings = obj.optDouble("earnings", 0.0).toInt(),
-                                category = category,
-                                isCurrentUser = obj.optBoolean("is_current_user", false)
+                                rank = obj.optInt("rank", i + 1).coerceAtLeast(1),
+                                playerName = displayName,
+                                username = obj.optString("username", ""),
+                                points = obj.optInt("points", 0).coerceAtLeast(0),
+                                wins = obj.optInt("wins", 0).coerceAtLeast(0),
+                                matches = obj.optInt("matches", 0).coerceAtLeast(0),
+                                earnings = obj.optDouble("earnings", 0.0).toInt().coerceAtLeast(0),
+                                category = LeaderboardCategory.OVERALL,
+                                isCurrentUser = obj.optBoolean("is_current_user", false),
+                                avatarUrl = cleanAvatar
                             )
                         )
                     }
                 }
-                _entriesByCategory.update { it + (category to list) }
+                val top100 = normalizeTop100OverallLeaderboard(parsed)
+                _entriesByCategory.update { it + (LeaderboardCategory.OVERALL to top100) + (category to top100) }
             }
             is SupabaseResult.Failure -> _error.value = res.message
         }
@@ -697,11 +706,15 @@ class SupabaseLeaderboardRepository(
         return when (val res = client.rpcObject("get_my_player_stats")) {
             is SupabaseResult.Success -> {
                 val obj = res.data ?: return PlayerStatsSnapshot()
+                val rawAvatar = if (obj.isNull("avatar_url")) "" else obj.optString("avatar_url", "")
+                val cleanAvatar = rawAvatar.trim().takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
                 PlayerStatsSnapshot(
-                    matchesPlayed = obj.optInt("matches_played", 0),
-                    tournamentsWon = obj.optInt("tournaments_won", 0),
-                    totalEarnings = obj.optDouble("total_earnings", 0.0).toInt(),
-                    currentRank = obj.optInt("current_rank", 0)
+                    matchesPlayed = obj.optInt("matches_played", 0).coerceAtLeast(0),
+                    tournamentsWon = obj.optInt("tournaments_won", 0).coerceAtLeast(0),
+                    totalEarnings = obj.optDouble("total_earnings", 0.0).toInt().coerceAtLeast(0),
+                    currentRank = obj.optInt("current_rank", 0).coerceAtLeast(0),
+                    totalPoints = obj.optInt("total_points", 0).coerceAtLeast(0),
+                    avatarUrl = cleanAvatar
                 )
             }
             is SupabaseResult.Failure -> PlayerStatsSnapshot()
@@ -713,6 +726,66 @@ class SupabaseLeaderboardRepository(
         _error.value = null
         _isLoading.value = false
     }
+}
+
+/**
+ * Normalizes overall leaderboard entries: sorts descending by total points,
+ * assigns clean positive ranks starting at 1, and caps at Top 100 players.
+ */
+fun normalizeTop100OverallLeaderboard(entries: List<LeaderboardEntry>): List<LeaderboardEntry> {
+    return entries
+        .sortedWith(
+            compareByDescending<LeaderboardEntry> { it.points }
+                .thenBy { it.rank.takeIf { r -> r > 0 } ?: Int.MAX_VALUE }
+                .thenByDescending { it.wins }
+                .thenByDescending { it.earnings }
+                .thenBy { it.playerName.lowercase(Locale.US) }
+        )
+        .take(100)
+        .mapIndexed { index, entry -> entry.copy(rank = index + 1) }
+}
+
+/**
+ * Formats leaderboard points strictly as "PTS  2,450" (label before comma-grouped value).
+ */
+fun formatLeaderboardPoints(points: Int): String {
+    val safe = points.coerceAtLeast(0)
+    return "PTS  ${String.format(Locale.US, "%,d", safe)}"
+}
+
+/**
+ * Resolves the current user's fixed personal rank card standing:
+ * - Inside Top 100: uses the player's actual leaderboard row (rank, display name, avatar, points).
+ * - Outside Top 100 with verified match history: uses server-reported rank (> 0) and total points.
+ * - No eligible match history / unranked: returns rank = null ("N/A") and points = 0.
+ */
+fun resolvePersonalLeaderboardStanding(
+    entries: List<LeaderboardEntry>,
+    profile: PlayerProfile,
+    fallbackAvatarUrl: String? = profile.avatarUrl
+): com.example.data.model.PersonalLeaderboardStanding {
+    val inTopList = entries.firstOrNull { it.isCurrentUser }
+    if (inTopList != null) {
+        return com.example.data.model.PersonalLeaderboardStanding(
+            rank = inTopList.rank.takeIf { it > 0 },
+            displayName = inTopList.playerName.ifBlank {
+                profile.ign.ifBlank { profile.legalName.ifBlank { "Player" } }
+            },
+            points = inTopList.points.coerceAtLeast(0),
+            avatarUrl = inTopList.avatarUrl ?: fallbackAvatarUrl?.takeIf { it.isNotBlank() }
+        )
+    }
+
+    val displayName = profile.ign.trim()
+        .ifBlank { profile.legalName.trim() }
+        .ifBlank { "Player" }
+    val validRank = profile.currentRank.takeIf { it > 0 }
+    return com.example.data.model.PersonalLeaderboardStanding(
+        rank = validRank,
+        displayName = displayName,
+        points = if (validRank != null) profile.totalPoints.coerceAtLeast(0) else 0,
+        avatarUrl = fallbackAvatarUrl?.takeIf { it.isNotBlank() }
+    )
 }
 
 class SupabaseNotificationRepository(

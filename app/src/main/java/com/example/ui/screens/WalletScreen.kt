@@ -208,9 +208,10 @@ fun WalletScreen(
                                             testTag = "wallet_add_money_button"
                                         )
                                         HyperSecondaryButton(
-                                            text = "Withdraw",
+                                            text = if (state.isWithdrawalBusy) "Submitting..." else "Withdraw",
                                             leadingIcon = Icons.Filled.ArrowUpward,
                                             height = 42.dp,
+                                            enabled = !state.isWithdrawalBusy,
                                             onClick = { showWithdrawSheet = true },
                                             modifier = Modifier.weight(1f),
                                             testTag = "wallet_withdraw_button"
@@ -425,9 +426,11 @@ fun WalletScreen(
         WalletWithdrawalSheet(
             helper = "Eligible Winning Balance: ${formatInr(state.wallet.winningBalance)}. Submitted requests are held as Pending until reviewed and paid out.",
             minAmount = 50,
-            maxAmount = state.wallet.winningBalance,
-            onDismiss = { showWithdrawSheet = false },
+            maxAmount = minOf(state.wallet.winningBalance, 50_000),
+            isBusy = state.isWithdrawalBusy,
+            onDismiss = { if (!state.isWithdrawalBusy) showWithdrawSheet = false },
             onConfirm = { amount, payoutNote ->
+                if (state.isWithdrawalBusy) return@WalletWithdrawalSheet
                 showWithdrawSheet = false
                 if (state.securityPrefs.confirmWithdrawals) {
                     pendingWithdrawal = amount to payoutNote
@@ -450,6 +453,7 @@ fun WalletScreen(
             message = "Submit a withdrawal request for ${formatInr(amount)} to \"$payoutNote\"? Funds stay Pending until reviewed and paid out.",
             confirmText = "Submit Request",
             onConfirm = {
+                if (state.isWithdrawalBusy) return@HyperConfirmDialog
                 pendingWithdrawal = null
                 scope.launch {
                     val result = onRequestWithdrawal(amount, payoutNote)
@@ -900,6 +904,7 @@ private fun WalletWithdrawalSheet(
     helper: String,
     minAmount: Int,
     maxAmount: Int?,
+    isBusy: Boolean = false,
     onDismiss: () -> Unit,
     onConfirm: (Int, String) -> Unit
 ) {
@@ -968,7 +973,8 @@ private fun WalletWithdrawalSheet(
                 }
             }
             HyperPrimaryButton(
-                text = "Submit Withdrawal Request",
+                text = if (isBusy) "Submitting..." else "Submit Withdrawal Request",
+                enabled = !isBusy,
                 onClick = {
                     val err = Validators.validateAmount(
                         amountText,

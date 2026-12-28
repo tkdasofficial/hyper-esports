@@ -192,6 +192,7 @@ data class HyperUiState(
     val paymentOrders: List<PaymentOrder> = emptyList(),
     val activePaymentOrder: PaymentOrder? = null,
     val isPaymentBusy: Boolean = false,
+    val isWithdrawalBusy: Boolean = false,
     val incomingShareDraft: IncomingShareDraft? = null,
     val preselectedShareOrderId: String? = null,
     val supportBootstrap: SupportBootstrap = SupportBootstrap(),
@@ -670,7 +671,9 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
                     matchesPlayed = stats.matchesPlayed,
                     tournamentsWon = stats.tournamentsWon,
                     totalEarnings = stats.totalEarnings,
-                    currentRank = stats.currentRank
+                    currentRank = stats.currentRank,
+                    totalPoints = stats.totalPoints,
+                    avatarUrl = stats.avatarUrl ?: state.profile.avatarUrl
                 )
             )
         }
@@ -1498,7 +1501,15 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     suspend fun requestWithdrawal(amount: Int, payoutNote: String): Result<String> {
-        val res = walletRepo.requestWithdrawal(amount, payoutNote)
+        if (_uiState.value.isWithdrawalBusy) {
+            return Result.failure(IllegalStateException("A withdrawal request is already being submitted."))
+        }
+        _uiState.update { it.copy(isWithdrawalBusy = true) }
+        val res = try {
+            walletRepo.requestWithdrawal(amount, payoutNote)
+        } finally {
+            _uiState.update { it.copy(isWithdrawalBusy = false) }
+        }
         if (res.isSuccess) {
             val refOrMsg = res.getOrNull().orEmpty().ifBlank { "wd_${System.currentTimeMillis()}" }
             remindersEngine.onWithdrawalSubmitted(
@@ -1507,7 +1518,6 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
                 walletAlertsEnabled = _uiState.value.notificationPrefs.walletAlerts
             )
             notificationRepo.refresh()
-            walletRepo.refresh()
         }
         return res
     }
@@ -1660,14 +1670,14 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(selectedTransactionFilter = type) }
     }
 
-    // --- Leaderboard ---
-    fun setLeaderboardCategory(category: LeaderboardCategory) {
-        _uiState.update { it.copy(leaderboardCategory = category) }
-        viewModelScope.launch { leaderboardRepo.refresh(category) }
+    // --- Leaderboard (Single Combined Overall Top 100) ---
+    fun setLeaderboardCategory(@Suppress("UNUSED_PARAMETER") category: LeaderboardCategory) {
+        _uiState.update { it.copy(leaderboardCategory = LeaderboardCategory.OVERALL) }
+        viewModelScope.launch { leaderboardRepo.refresh(LeaderboardCategory.OVERALL) }
     }
 
-    fun getLeaderboardEntries(category: LeaderboardCategory): List<LeaderboardEntry> =
-        _uiState.value.leaderboardEntries[category].orEmpty()
+    fun getLeaderboardEntries(@Suppress("UNUSED_PARAMETER") category: LeaderboardCategory): List<LeaderboardEntry> =
+        _uiState.value.leaderboardEntries[LeaderboardCategory.OVERALL].orEmpty()
 
     // --- Notifications ---
     fun markNotificationRead(id: String) {
