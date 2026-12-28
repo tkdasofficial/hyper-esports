@@ -29,8 +29,8 @@ import com.example.data.ai.AiTypingPhase
 import com.example.data.ai.SupabaseAiChatRepository
 import com.example.data.ai.SupportBootstrap
 import com.example.data.ai.SupportFormType
-import com.example.data.dus.DusClientConfig
-import com.example.data.dus.DusRepository
+import com.example.data.dsu.DsuClientConfig
+import com.example.data.dsu.DsuRepository
 import com.example.data.payment.EvidenceSubmissionResult
 import com.example.data.payment.EvidenceValidationResult
 import com.example.data.payment.IncomingEvidenceItem
@@ -208,7 +208,7 @@ data class HyperUiState(
     val preselectedShareOrderId: String? = null,
     val supportBootstrap: SupportBootstrap = SupportBootstrap(),
     val pendingSupportOrderId: String? = null,
-    val dusConfig: DusClientConfig = DusClientConfig(),
+    val dsuConfig: DsuClientConfig = DsuClientConfig(),
     val aiChatDraft: String = "",
     val aiChatScrollIndex: Int = 0,
     val aiChatScrollOffset: Int = 0,
@@ -289,7 +289,7 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
     private val notificationRepo: NotificationRepository = SupabaseNotificationRepository(restClient, currentUserIdProvider, prefsStore)
     private val supportRepo: SupportRepository = SupabaseSupportRepository(restClient, currentUserIdProvider)
     private val aiChatRepo: AiChatRepository = SupabaseAiChatRepository(restClient, currentUserIdProvider)
-    private val dusRepo = DusRepository(application.applicationContext, restClient, { authRepo.getValidSessionToken() })
+    private val dsuRepo = DsuRepository(application.applicationContext, restClient, { authRepo.getValidSessionToken() })
     private val legalRepo = com.example.data.supabase.SupabaseLegalRepository(restClient)
     private val paymentRepo = SupabasePaymentRepository(application.applicationContext, restClient, currentUserIdProvider)
     private val performanceProfile: PerformanceProfile =
@@ -320,8 +320,8 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch {
-            val cachedDus = dusRepo.loadCachedConfig()
-            _uiState.update { it.copy(dusConfig = cachedDus) }
+            val cachedDsu = dsuRepo.loadCachedConfig()
+            _uiState.update { it.copy(dsuConfig = cachedDsu) }
             // Phase 1: Instant local shell hydration (~5ms) so header & bottom nav render immediately
             // right after the 1-second splash screen without waiting on network auth.
             val initial = prefsStore.sessionFlow.first()
@@ -380,8 +380,8 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
                         }
                         refreshAllData()
                         viewModelScope.launch {
-                            val latestDus = dusRepo.fetchLatestConfig()
-                            _uiState.update { it.copy(dusConfig = latestDus) }
+                            val latestDsu = dsuRepo.fetchLatestConfig()
+                            _uiState.update { it.copy(dsuConfig = latestDsu) }
                         }
                         if (HNCM.isInitialized()) {
                             HNCM.onAuthSessionReady(HNCMSyncTrigger.AUTH_RESTORED)
@@ -689,10 +689,10 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
                 shouldBumpRevision = true
             }
             if (tables.any { it in setOf("dynamic_ui_configurations", "dynamic_feature_flags", "dynamic_workflows", "legal_pages") }) {
-                val previousLegalMeta = _uiState.value.dusConfig.legalPages
-                val latestDus = dusRepo.fetchLatestConfig()
-                _uiState.update { it.copy(dusConfig = latestDus) }
-                if ("legal_pages" in tables || latestDus.legalPages != previousLegalMeta) {
+                val previousLegalMeta = _uiState.value.dsuConfig.legalPages
+                val latestDsu = dsuRepo.fetchLatestConfig()
+                _uiState.update { it.copy(dsuConfig = latestDsu) }
+                if ("legal_pages" in tables || latestDsu.legalPages != previousLegalMeta) {
                     refreshLegalPage("TERMS_OF_SERVICE")
                     refreshLegalPage("PRIVACY_POLICY")
                 }
@@ -709,7 +709,7 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val currentMap = _legalPageStates.value
             val currentState = currentMap[normalized]
-            val cachedPage = dusRepo.loadCachedLegalPage(normalized)
+            val cachedPage = dsuRepo.loadCachedLegalPage(normalized)
             val fallbackPage = (currentState as? com.example.ui.screens.LegalUiState.Published)?.page ?: cachedPage
 
             if (currentState !is com.example.ui.screens.LegalUiState.Published) {
@@ -726,10 +726,10 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
                     val page = res.data
                     if (page == null) {
                         // Authoritative backend confirmation: unpublished or empty -> clear active cache
-                        dusRepo.clearActiveCachedLegalPage(normalized)
+                        dsuRepo.clearActiveCachedLegalPage(normalized)
                         _legalPageStates.update { it + (normalized to com.example.ui.screens.LegalUiState.Empty) }
                     } else {
-                        dusRepo.saveCachedLegalPage(page)
+                        dsuRepo.saveCachedLegalPage(page)
                         _legalPageStates.update {
                             it + (normalized to com.example.ui.screens.LegalUiState.Published(
                                 page = page.copy(isFromCache = false),
@@ -2175,8 +2175,8 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
                     _uiState.update { it.copy(supportBootstrap = boot) }
                 }
                 launch {
-                    val latestDus = dusRepo.fetchLatestConfig()
-                    _uiState.update { it.copy(dusConfig = latestDus) }
+                    val latestDsu = dsuRepo.fetchLatestConfig()
+                    _uiState.update { it.copy(dsuConfig = latestDsu) }
                 }
                 launch {
                     paymentRepo.refreshOrders()
@@ -2198,10 +2198,10 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    suspend fun updatePasswordViaDus(newPassword: String): Result<Unit> =
-        dusRepo.updatePasswordDirect(newPassword)
+    suspend fun updatePasswordViaDsu(newPassword: String): Result<Unit> =
+        dsuRepo.updatePasswordDirect(newPassword)
 
-    suspend fun joinTournamentFromDus(matchId: String): Result<String> {
+    suspend fun joinTournamentFromDsu(matchId: String): Result<String> {
         return when (val res = registerForTournament(matchId)) {
             is RegistrationResult.Success -> Result.success("Joined match! Slot #${res.registration.slotNumber} reserved.")
             is RegistrationResult.Failure -> Result.failure(IllegalStateException(res.reason))
@@ -2272,7 +2272,7 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
                                 triggerFormType = reply.triggerFormType,
                                 actionCards = reply.actionCards,
                                 detectedLanguage = reply.detectedLanguage,
-                                dusEnvelope = reply.dusEnvelope
+                                dsuEnvelope = reply.dsuEnvelope
                             )
                         )
                     }
@@ -2308,7 +2308,7 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
                                         triggerFormType = reply.triggerFormType,
                                         actionCards = reply.actionCards,
                                         detectedLanguage = reply.detectedLanguage,
-                                        dusEnvelope = reply.dusEnvelope
+                                        dsuEnvelope = reply.dsuEnvelope
                                     )
                                 } else msg
                             }

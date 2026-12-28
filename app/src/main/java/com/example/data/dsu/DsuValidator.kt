@@ -1,11 +1,11 @@
-package com.example.data.dus
+package com.example.data.dsu
 
 import org.json.JSONArray
 import org.json.JSONObject
 
 /**
  * Pure Kotlin schema registry, compatibility guard, and JSON parser for the
- * Hyper eSports Dynamic Update System (DUS).
+ * Hyper eSports Dynamic System Updates (DSU) architecture.
  *
  * Security guarantees:
  * - Strict component allowlist (unknown types fall back gracefully without crashing).
@@ -13,7 +13,7 @@ import org.json.JSONObject
  * - Strict route allowlist & HTTPS-only safe URL validation.
  * - Zero arbitrary code, script, HTML, or unrestricted Intent execution.
  */
-object DusValidator {
+object DsuValidator {
 
     val SUPPORTED_COMPONENTS: Set<String> = setOf(
         "heading",
@@ -64,7 +64,7 @@ object DusValidator {
 
     fun isSchemaCompatible(
         minAppSchemaVersion: String,
-        clientSchemaVersion: String = DUS_CLIENT_SCHEMA_VERSION
+        clientSchemaVersion: String = DSU_CLIENT_SCHEMA_VERSION
     ): Boolean {
         val minParts = parseVersion(minAppSchemaVersion) ?: return false
         val clientParts = parseVersion(clientSchemaVersion) ?: return false
@@ -94,16 +94,16 @@ object DusValidator {
         return SAFE_HTTPS_REGEX.matches(url)
     }
 
-    fun parseEnvelope(rawJson: String?): DusEnvelope? {
+    fun parseEnvelope(rawJson: String?): DsuEnvelope? {
         if (rawJson.isNullOrBlank()) return null
-        if (rawJson.toByteArray(Charsets.UTF_8).size > DUS_MAX_PAYLOAD_BYTES) return null
+        if (rawJson.toByteArray(Charsets.UTF_8).size > DSU_MAX_PAYLOAD_BYTES) return null
         val obj = runCatching { JSONObject(rawJson) }.getOrNull() ?: return null
         return parseEnvelope(obj)
     }
 
-    fun parseEnvelope(obj: JSONObject?): DusEnvelope? {
+    fun parseEnvelope(obj: JSONObject?): DsuEnvelope? {
         if (obj == null) return null
-        val schemaVersion = obj.optString("schema_version", DUS_CLIENT_SCHEMA_VERSION)
+        val schemaVersion = obj.optString("schema_version", DSU_CLIENT_SCHEMA_VERSION)
         val meta = obj.optJSONObject("metadata")
         val contentArr = obj.optJSONArray("content") ?: JSONArray()
 
@@ -116,7 +116,7 @@ object DusValidator {
         val actions = parseActions(obj.optJSONArray("actions"))
 
         if (blocks.isEmpty() && actions.isEmpty()) return null
-        return DusEnvelope(
+        return DsuEnvelope(
             schemaVersion = schemaVersion,
             responseId = obj.optString("response_id", ""),
             type = obj.optString("type", "structured_response"),
@@ -126,10 +126,10 @@ object DusValidator {
         )
     }
 
-    fun parseClientConfig(obj: JSONObject?, fromCache: Boolean = false): DusClientConfig? {
+    fun parseClientConfig(obj: JSONObject?, fromCache: Boolean = false): DsuClientConfig? {
         if (obj == null) return null
-        val minSchema = obj.optString("min_app_schema_version", DUS_CLIENT_SCHEMA_VERSION)
-        if (!isSchemaCompatible(minSchema, DUS_CLIENT_SCHEMA_VERSION)) {
+        val minSchema = obj.optString("min_app_schema_version", DSU_CLIENT_SCHEMA_VERSION)
+        if (!isSchemaCompatible(minSchema, DSU_CLIENT_SCHEMA_VERSION)) {
             return null
         }
 
@@ -142,7 +142,7 @@ object DusValidator {
                 val prompt = c.optString("prompt", "").trim()
                 if (title.isNotEmpty() && prompt.isNotEmpty()) {
                     add(
-                        DusStarterCard(
+                        DsuStarterCard(
                             title = title,
                             subtitle = c.optString("subtitle", "").trim(),
                             prompt = prompt
@@ -179,7 +179,7 @@ object DusValidator {
                     val entry = legalMetaObj.optJSONObject(allowedType) ?: continue
                     put(
                         allowedType,
-                        DusLegalPageMeta(
+                        DsuLegalPageMeta(
                             pageType = allowedType,
                             version = entry.optString("version", "1.0").ifBlank { "1.0" },
                             revision = entry.optInt("revision", 1).coerceAtLeast(1),
@@ -192,8 +192,8 @@ object DusValidator {
             }
         }
 
-        return DusClientConfig(
-            schemaVersion = obj.optString("schema_version", DUS_CLIENT_SCHEMA_VERSION),
+        return DsuClientConfig(
+            schemaVersion = obj.optString("schema_version", DSU_CLIENT_SCHEMA_VERSION),
             minAppSchemaVersion = minSchema,
             configurationVersion = obj.optInt("configuration_version", 1).coerceAtLeast(1),
             assistantTitle = cfg.optString("assistant_title", "Support Assistant").ifBlank { "Support Assistant" },
@@ -217,28 +217,28 @@ object DusValidator {
         )
     }
 
-    private fun parseBlock(obj: JSONObject): DusBlock? {
+    private fun parseBlock(obj: JSONObject): DsuBlock? {
         val type = obj.optString("type", "").trim().lowercase()
         if (type.isEmpty()) return null
         if (type !in SUPPORTED_COMPONENTS) {
-            return DusBlock.UnsupportedFallback(type)
+            return DsuBlock.UnsupportedFallback(type)
         }
 
         return when (type) {
-            "heading" -> obj.optString("text").trim().takeIf { it.isNotEmpty() }?.let { DusBlock.Heading(it, 2) }
-            "subheading" -> obj.optString("text").trim().takeIf { it.isNotEmpty() }?.let { DusBlock.Heading(it, 3) }
-            "paragraph", "text_block" -> obj.optString("text").trim().takeIf { it.isNotEmpty() }?.let { DusBlock.Paragraph(it) }
-            "caption" -> obj.optString("text").trim().takeIf { it.isNotEmpty() }?.let { DusBlock.Caption(it) }
-            "markdown_block" -> obj.optString("text").trim().takeIf { it.isNotEmpty() }?.let { DusBlock.MarkdownBlock(it) }
-            "divider" -> DusBlock.Divider
+            "heading" -> obj.optString("text").trim().takeIf { it.isNotEmpty() }?.let { DsuBlock.Heading(it, 2) }
+            "subheading" -> obj.optString("text").trim().takeIf { it.isNotEmpty() }?.let { DsuBlock.Heading(it, 3) }
+            "paragraph", "text_block" -> obj.optString("text").trim().takeIf { it.isNotEmpty() }?.let { DsuBlock.Paragraph(it) }
+            "caption" -> obj.optString("text").trim().takeIf { it.isNotEmpty() }?.let { DsuBlock.Caption(it) }
+            "markdown_block" -> obj.optString("text").trim().takeIf { it.isNotEmpty() }?.let { DsuBlock.MarkdownBlock(it) }
+            "divider" -> DsuBlock.Divider
 
             "bullet_list" -> {
                 val items = parseStringArray(obj.optJSONArray("items"), limit = 30)
-                if (items.isNotEmpty()) DusBlock.BulletList(items) else null
+                if (items.isNotEmpty()) DsuBlock.BulletList(items) else null
             }
             "numbered_list" -> {
                 val items = parseStringArray(obj.optJSONArray("items"), limit = 30)
-                if (items.isNotEmpty()) DusBlock.NumberedList(items) else null
+                if (items.isNotEmpty()) DsuBlock.NumberedList(items) else null
             }
             "checklist" -> {
                 val arr = obj.optJSONArray("items") ?: JSONArray()
@@ -254,7 +254,7 @@ object DusValidator {
                         }
                     }
                 }
-                if (items.isNotEmpty()) DusBlock.Checklist(items) else null
+                if (items.isNotEmpty()) DsuBlock.Checklist(items) else null
             }
             "table" -> {
                 val headers = parseStringArray(obj.optJSONArray("headers"), limit = 10)
@@ -265,7 +265,7 @@ object DusValidator {
                         add(parseStringArray(r, limit = 10))
                     }
                 }
-                if (headers.isNotEmpty()) DusBlock.Table(headers, rows) else null
+                if (headers.isNotEmpty()) DsuBlock.Table(headers, rows) else null
             }
             "key_value_card" -> {
                 val rowsArr = obj.optJSONArray("rows") ?: JSONArray()
@@ -274,11 +274,11 @@ object DusValidator {
                         val r = rowsArr.optJSONObject(i) ?: continue
                         val k = r.optString("key", r.optString("label", "")).trim()
                         val v = r.optString("value", "").trim()
-                        if (k.isNotEmpty()) add(DusKeyValueRow(k, v))
+                        if (k.isNotEmpty()) add(DsuKeyValueRow(k, v))
                     }
                 }
                 if (rows.isNotEmpty()) {
-                    DusBlock.KeyValueCard(obj.optString("title", "Details").ifBlank { "Details" }, rows)
+                    DsuBlock.KeyValueCard(obj.optString("title", "Details").ifBlank { "Details" }, rows)
                 } else null
             }
             "match_list" -> {
@@ -288,12 +288,12 @@ object DusValidator {
                         parseMatchCard(arr.optJSONObject(i))?.let { add(it) }
                     }
                 }
-                if (items.isNotEmpty()) DusBlock.MatchList(items) else null
+                if (items.isNotEmpty()) DsuBlock.MatchList(items) else null
             }
             "match_card", "tournament_card" -> {
-                parseMatchCard(obj)?.let { DusBlock.MatchList(listOf(it)) }
+                parseMatchCard(obj)?.let { DsuBlock.MatchList(listOf(it)) }
             }
-            "wallet_card" -> DusBlock.WalletCard(
+            "wallet_card" -> DsuBlock.WalletCard(
                 totalBalance = obj.optDouble("total_balance", 0.0),
                 depositBalance = obj.optDouble("deposit_balance", 0.0),
                 winningBalance = obj.optDouble("winning_balance", 0.0),
@@ -301,7 +301,7 @@ object DusValidator {
             )
             "payment_card" -> {
                 val code = obj.optString("order_code", "").trim()
-                if (code.isEmpty()) null else DusBlock.PaymentCard(
+                if (code.isEmpty()) null else DsuBlock.PaymentCard(
                     orderId = obj.optString("order_id", "").trim(),
                     orderCode = code,
                     amount = obj.optDouble("amount", 0.0),
@@ -313,33 +313,33 @@ object DusValidator {
             }
             "support_ticket_card" -> {
                 val code = obj.optString("ticket_code", "").trim()
-                if (code.isEmpty()) null else DusBlock.SupportTicketCard(
+                if (code.isEmpty()) null else DsuBlock.SupportTicketCard(
                     ticketCode = code,
                     status = obj.optString("status", "open").trim(),
                     text = obj.optString("text", "").trim()
                 )
             }
-            "status_card" -> DusBlock.StatusCard(
+            "status_card" -> DsuBlock.StatusCard(
                 title = obj.optString("title", "Status").ifBlank { "Status" },
                 status = obj.optString("status", "active").trim(),
                 text = obj.optString("text", "").trim()
             )
-            "info_banner" -> DusBlock.Banner(
+            "info_banner" -> DsuBlock.Banner(
                 kind = BannerKind.INFO,
                 title = obj.optString("title", "Notice").ifBlank { "Notice" },
                 text = obj.optString("text", "").trim()
             )
-            "warning_card" -> DusBlock.Banner(
+            "warning_card" -> DsuBlock.Banner(
                 kind = BannerKind.WARNING,
                 title = obj.optString("title", "Important").ifBlank { "Important" },
                 text = obj.optString("text", "").trim()
             )
-            "success_card" -> DusBlock.Banner(
+            "success_card" -> DsuBlock.Banner(
                 kind = BannerKind.SUCCESS,
                 title = obj.optString("title", "Done").ifBlank { "Done" },
                 text = obj.optString("text", "").trim()
             )
-            "error_card" -> DusBlock.Banner(
+            "error_card" -> DsuBlock.Banner(
                 kind = BannerKind.ERROR,
                 title = obj.optString("title", "Attention").ifBlank { "Attention" },
                 text = obj.optString("text", "").trim()
@@ -347,23 +347,23 @@ object DusValidator {
             "expandable_card" -> {
                 val title = obj.optString("title", "").trim()
                 val body = obj.optString("body", "").trim()
-                if (title.isNotEmpty() && body.isNotEmpty()) DusBlock.ExpandableCard(title, body) else null
+                if (title.isNotEmpty() && body.isNotEmpty()) DsuBlock.ExpandableCard(title, body) else null
             }
             "action_group" -> {
                 val actions = parseActions(obj.optJSONArray("actions"))
-                if (actions.isNotEmpty()) DusBlock.ActionGroup(actions) else null
+                if (actions.isNotEmpty()) DsuBlock.ActionGroup(actions) else null
             }
             "action_button", "link_button" -> {
                 val label = obj.optString("label", "").trim()
                 val route = obj.optString("route", "").trim()
                 if (label.isNotEmpty() && isRouteAllowed(route)) {
-                    DusBlock.ActionGroup(listOf(DusAction(label, route, if (type == "action_button") "primary" else "secondary")))
+                    DsuBlock.ActionGroup(listOf(DsuAction(label, route, if (type == "action_button") "primary" else "secondary")))
                 } else null
             }
             "workflow_card" -> {
                 val key = obj.optString("workflow_key", "").trim()
                 val data = obj.optJSONObject("data")
-                if (key.isEmpty()) null else DusBlock.WorkflowCard(
+                if (key.isEmpty()) null else DsuBlock.WorkflowCard(
                     workflowKey = key,
                     title = obj.optString("title", "Action Required").ifBlank { "Action Required" },
                     authProvider = data?.optString("auth_provider", "email")?.ifBlank { "email" } ?: "email",
@@ -371,16 +371,16 @@ object DusValidator {
                     route = data?.optString("route", "")?.takeIf { it.isNotBlank() && isRouteAllowed(it) }
                 )
             }
-            else -> DusBlock.UnsupportedFallback(type)
+            else -> DsuBlock.UnsupportedFallback(type)
         }
     }
 
-    private fun parseMatchCard(obj: JSONObject?): DusMatchCardData? {
+    private fun parseMatchCard(obj: JSONObject?): DsuMatchCardData? {
         if (obj == null) return null
         val id = obj.optString("id", "").trim()
         val title = obj.optString("title", "").trim()
         if (id.isEmpty() || title.isEmpty()) return null
-        return DusMatchCardData(
+        return DsuMatchCardData(
             id = id,
             title = title,
             gameName = obj.optString("game_name", "Free Fire").ifBlank { "Free Fire" },
@@ -400,7 +400,7 @@ object DusValidator {
         )
     }
 
-    private fun parseActions(arr: JSONArray?): List<DusAction> {
+    private fun parseActions(arr: JSONArray?): List<DsuAction> {
         if (arr == null || arr.length() == 0) return emptyList()
         return buildList {
             for (i in 0 until arr.length().coerceAtMost(8)) {
@@ -408,7 +408,7 @@ object DusValidator {
                 val label = obj.optString("label", "").trim()
                 val route = obj.optString("route", "").trim()
                 if (label.isNotEmpty() && isRouteAllowed(route)) {
-                    add(DusAction(label = label, route = route, style = obj.optString("style", "secondary")))
+                    add(DsuAction(label = label, route = route, style = obj.optString("style", "secondary")))
                 }
             }
         }

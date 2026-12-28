@@ -117,7 +117,7 @@ import com.example.data.ai.AiChatRole
 import com.example.data.ai.AiTypingPhase
 import com.example.data.ai.SupportActionCard
 import com.example.data.ai.SupportFormType
-import com.example.data.dus.DusBlock
+import com.example.data.dsu.DsuBlock
 import com.example.data.model.SupportTicket
 import com.example.data.payment.EvidenceSubmissionResult
 import com.example.data.payment.EvidenceValidationResult
@@ -128,7 +128,7 @@ import com.example.data.payment.PaymentOrderStatus
 import com.example.ui.components.HyperTopBar
 import com.example.ui.components.SafeMarkdownParser
 import com.example.ui.components.SafeMarkdownText
-import com.example.ui.dus.DynamicEnvelopeView
+import com.example.ui.dsu.DynamicEnvelopeView
 import com.example.ui.theme.HyperTheme
 import com.example.ui.viewmodel.HyperUiState
 import com.example.util.LocalPerformanceProfile
@@ -217,10 +217,11 @@ fun AiSupportChatScreen(
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
 
-    val dusConfig = state.dusConfig
-    val dusEnabled = dusConfig.isFlagEnabled("dus_enabled", true)
-    val inlineFeedbackEnabled = dusConfig.isFlagEnabled("inline_feedback", true)
-    val actionCardsEnabled = dusConfig.isFlagEnabled("action_cards", true)
+    val dsuConfig = state.dsuConfig
+    // Preserve live backend feature flag key "dus_enabled" for compatibility
+    val dsuEnabled = dsuConfig.isFlagEnabled("dus_enabled", true)
+    val inlineFeedbackEnabled = dsuConfig.isFlagEnabled("inline_feedback", true)
+    val actionCardsEnabled = dsuConfig.isFlagEnabled("action_cards", true)
     val inputText = state.aiChatDraft
     var attachedImage by remember { mutableStateOf<IncomingEvidenceItem?>(null) }
     var showBugReportSheet by remember { mutableStateOf(false) }
@@ -230,16 +231,16 @@ fun AiSupportChatScreen(
     val isBusy = state.aiTypingPhase != AiTypingPhase.IDLE
     val activeSuggestions = remember(
         state.aiQuickSuggestions,
-        dusConfig.starterPrompts,
+        dsuConfig.starterPrompts,
         state.supportBootstrap.starterPrompts
     ) {
         state.aiQuickSuggestions
-            .ifEmpty { dusConfig.starterPrompts }
+            .ifEmpty { dsuConfig.starterPrompts }
             .ifEmpty { state.supportBootstrap.starterPrompts }
     }
-    val starterCards = remember(dusConfig.starterCards) {
-        if (dusConfig.starterCards.isNotEmpty()) {
-            dusConfig.starterCards.mapIndexed { idx, card ->
+    val starterCards = remember(dsuConfig.starterCards) {
+        if (dsuConfig.starterCards.isNotEmpty()) {
+            dsuConfig.starterCards.mapIndexed { idx, card ->
                 StarterCardSpec(
                     icon = when (idx % 4) {
                         0 -> Icons.Filled.ReceiptLong
@@ -355,7 +356,7 @@ fun AiSupportChatScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             // Top Header: Left = Back | Center = "Support Assistant" | Right = Clear Chat, Bug icon
             HyperTopBar(
-                title = dusConfig.assistantTitle.ifBlank { "Support Assistant" },
+                title = dsuConfig.assistantTitle.ifBlank { "Support Assistant" },
                 showBack = true,
                 onBackClick = onBack,
                 rightContent = {
@@ -415,7 +416,7 @@ fun AiSupportChatScreen(
                     messages.isEmpty() && state.aiTypingPhase == AiTypingPhase.IDLE -> {
                         SupportWelcomeCanvas(
                             playerName = playerGreetingName,
-                            welcomeSubtitle = dusConfig.welcomeSubtitle,
+                            welcomeSubtitle = dsuConfig.welcomeSubtitle,
                             starterCards = starterCards,
                             channels = state.supportBootstrap.channels.map { "${it.label}: ${it.value}" },
                             onPromptClick = { prompt ->
@@ -447,7 +448,7 @@ fun AiSupportChatScreen(
                                     } else {
                                         AssistantProseTurn(
                                             message = message,
-                                            dusEnabled = dusEnabled,
+                                            dsuEnabled = dsuEnabled,
                                             isAuthenticated = state.isAuthenticated,
                                             inlineFeedbackEnabled = inlineFeedbackEnabled,
                                             actionCardsEnabled = actionCardsEnabled,
@@ -724,7 +725,7 @@ fun AiSupportChatScreen(
                             ) {
                                 if (inputText.isEmpty()) {
                                     Text(
-                                        text = if (isBusy) "Assistant is replying..." else dusConfig.composerPlaceholder,
+                                        text = if (isBusy) "Assistant is replying..." else dsuConfig.composerPlaceholder,
                                         style = MaterialTheme.typography.bodyLarge.copy(
                                             fontSize = 15.5.sp,
                                             lineHeight = 22.sp
@@ -789,7 +790,7 @@ fun AiSupportChatScreen(
                 }
 
                 Text(
-                    text = dusConfig.footerCaption,
+                    text = dsuConfig.footerCaption,
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                     color = HyperTheme.colors.mutedText.copy(alpha = 0.78f),
                     textAlign = TextAlign.Center
@@ -1119,7 +1120,7 @@ private fun UserPromptBubble(message: AiChatMessage) {
 @Composable
 private fun AssistantProseTurn(
     message: AiChatMessage,
-    dusEnabled: Boolean,
+    dsuEnabled: Boolean,
     isAuthenticated: Boolean,
     inlineFeedbackEnabled: Boolean,
     actionCardsEnabled: Boolean,
@@ -1135,10 +1136,10 @@ private fun AssistantProseTurn(
         !message.id.startsWith("local-") &&
         !message.id.startsWith("err-") &&
         !message.id.startsWith("streaming-")
-    val activeEnvelope = if (dusEnabled && !message.isStreaming) message.dusEnvelope else null
+    val activeEnvelope = if (dsuEnabled && !message.isStreaming) message.dsuEnvelope else null
     val envelopeHasActions = activeEnvelope != null && (
         activeEnvelope.actions.isNotEmpty() ||
-            activeEnvelope.content.any { it is DusBlock.ActionGroup }
+            activeEnvelope.content.any { it is DsuBlock.ActionGroup }
         )
 
     Row(
@@ -1184,7 +1185,7 @@ private fun AssistantProseTurn(
                 )
             }
 
-            // Native clickable navigation action cards returned by backend (legacy fallback when DUS envelope has none)
+            // Native clickable navigation action cards returned by backend (legacy fallback when DSU envelope has none)
             if (actionCardsEnabled && !message.isStreaming && !envelopeHasActions && message.actionCards.isNotEmpty()) {
                 Row(
                     modifier = Modifier

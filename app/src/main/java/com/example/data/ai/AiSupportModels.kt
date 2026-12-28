@@ -1,7 +1,7 @@
 package com.example.data.ai
 
 import androidx.compose.runtime.Immutable
-import com.example.data.dus.DusEnvelope
+import com.example.data.dsu.DsuEnvelope
 
 enum class AiChatRole(val wireValue: String) {
     USER("user"),
@@ -109,7 +109,7 @@ data class AiChatMessage(
     val actionCards: List<SupportActionCard> = emptyList(),
     val detectedLanguage: String = "en",
     val feedbackRating: Int = 0,
-    val dusEnvelope: DusEnvelope? = null
+    val dsuEnvelope: DsuEnvelope? = null
 )
 
 @Immutable
@@ -134,5 +134,5 @@ data class AiSupportReply(
     val triggerFormType: SupportFormType = SupportFormType.NONE,
     val actionCards: List<SupportActionCard> = emptyList(),
     val detectedLanguage: String = "en",
-    val dusEnvelope: DusEnvelope? = null
+    val dsuEnvelope: DsuEnvelope? = null
 )

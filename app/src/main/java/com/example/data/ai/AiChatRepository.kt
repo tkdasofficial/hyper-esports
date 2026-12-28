@@ -1,6 +1,6 @@
 package com.example.data.ai
 
-import com.example.data.dus.DusValidator
+import com.example.data.dsu.DsuValidator
 import com.example.data.payment.IncomingEvidenceItem
 import com.example.data.payment.PaymentEvidenceStorage
 import com.example.data.supabase.SupabaseDateFormatter
@@ -232,7 +232,8 @@ class SupabaseAiChatRepository(
                 }
                 val actionCards = parseActionCards(obj.optJSONArray("action_cards"))
                 val detectedLang = obj.optString("detected_language", "en").ifBlank { "en" }
-                val dusEnvelope = DusValidator.parseEnvelope(obj.optJSONObject("dus_envelope"))
+                // Preserve live backend JSON wire key "dus_envelope" for compatibility
+                val dsuEnvelope = DsuValidator.parseEnvelope(obj.optJSONObject("dus_envelope"))
                 val reply = AiSupportReply(
                     text = obj.optString("reply", ""),
                     source = AiResponseSource.fromWire(obj.optString("source", "ai")),
@@ -242,7 +243,7 @@ class SupabaseAiChatRepository(
                     triggerFormType = SupportFormType.fromWire(obj.optString("trigger_form_type", "none")),
                     actionCards = actionCards,
                     detectedLanguage = detectedLang,
-                    dusEnvelope = dusEnvelope
+                    dsuEnvelope = dsuEnvelope
                 )
                 Result.success(
                     BackendMatchResult(
@@ -426,7 +427,8 @@ class SupabaseAiChatRepository(
         }
         val actionCards = parseActionCards(meta?.optJSONArray("action_cards"))
         val detectedLang = meta?.optString("detected_language", "en")?.ifBlank { "en" } ?: "en"
-        val dusEnvelope = DusValidator.parseEnvelope(meta?.optJSONObject("dus_envelope"))
+        // Preserve live backend JSON wire key "dus_envelope" for compatibility
+        val dsuEnvelope = DsuValidator.parseEnvelope(meta?.optJSONObject("dus_envelope"))
         return AiChatMessage(
             id = id,
             sessionId = sessionId,
@@ -444,7 +446,7 @@ class SupabaseAiChatRepository(
             attachmentLabel = if (attachPath != null) "Attached image" else null,
             actionCards = actionCards,
             detectedLanguage = detectedLang,
-            dusEnvelope = dusEnvelope
+            dsuEnvelope = dsuEnvelope
         )
     }
 

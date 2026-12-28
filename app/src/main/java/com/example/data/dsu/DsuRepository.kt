@@ -1,4 +1,4 @@
-package com.example.data.dus
+package com.example.data.dsu
 
 import android.content.Context
 import com.example.data.supabase.SupabaseRestClient
@@ -14,11 +14,11 @@ import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 /**
- * Manages backend-driven Dynamic Update System (DUS) configuration caching,
+ * Manages backend-driven Dynamic System Updates (DSU) configuration caching,
  * version validation, and secure direct Auth workflows (passwords NEVER pass
  * through chat history or AI endpoints).
  */
-class DusRepository(
+class DsuRepository(
     context: Context,
     private val restClient: SupabaseRestClient,
     private val tokenProvider: suspend () -> String?,
@@ -31,18 +31,19 @@ class DusRepository(
         .readTimeout(15, TimeUnit.SECONDS)
         .build()
 
-    fun loadCachedConfig(): DusClientConfig {
-        val raw = prefs.getString(KEY_CACHED_CONFIG, null) ?: return DusClientConfig()
-        val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return DusClientConfig()
-        return DusValidator.parseClientConfig(obj, fromCache = true) ?: DusClientConfig()
+    fun loadCachedConfig(): DsuClientConfig {
+        val raw = prefs.getString(KEY_CACHED_CONFIG, null) ?: return DsuClientConfig()
+        val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return DsuClientConfig()
+        return DsuValidator.parseClientConfig(obj, fromCache = true) ?: DsuClientConfig()
     }
 
-    suspend fun fetchLatestConfig(): DusClientConfig {
-        val params = JSONObject().put("p_client_schema_version", DUS_CLIENT_SCHEMA_VERSION)
+    suspend fun fetchLatestConfig(): DsuClientConfig {
+        val params = JSONObject().put("p_client_schema_version", DSU_CLIENT_SCHEMA_VERSION)
+        // Preserve existing live Supabase RPC name ("get_dus_client_config") for backend compatibility.
         return when (val res = restClient.rpcPublicObject("get_dus_client_config", params)) {
             is SupabaseResult.Success -> {
                 val obj = res.data ?: return loadCachedConfig()
-                val parsed = DusValidator.parseClientConfig(obj, fromCache = false)
+                val parsed = DsuValidator.parseClientConfig(obj, fromCache = false)
                 if (parsed != null) {
                     // Atomically persist only validated & compatible configs
                     prefs.edit()
@@ -120,7 +121,7 @@ class DusRepository(
         val normalized = normalizeLegalType(page.pageType) ?: return false
         val trimmedContent = page.content.trim()
         if (trimmedContent.isEmpty()) return false
-        if (trimmedContent.toByteArray(Charsets.UTF_8).size > DUS_MAX_PAYLOAD_BYTES) return false
+        if (trimmedContent.toByteArray(Charsets.UTF_8).size > DSU_MAX_PAYLOAD_BYTES) return false
 
         val json = JSONObject()
             .put("page_type", normalized)
@@ -162,7 +163,7 @@ class DusRepository(
         expectedType: String
     ): com.example.data.model.LegalPage? {
         if (raw.isNullOrBlank()) return null
-        if (raw.toByteArray(Charsets.UTF_8).size > DUS_MAX_PAYLOAD_BYTES + 2048) return null
+        if (raw.toByteArray(Charsets.UTF_8).size > DSU_MAX_PAYLOAD_BYTES + 2048) return null
         val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return null
         val content = obj.optString("content", "").trim()
         if (content.isEmpty()) return null
@@ -187,7 +188,8 @@ class DusRepository(
     private fun legalBackupKey(type: String): String = "legal_page_backup_$type"
 
     companion object {
-        private const val PREFS_NAME = "hyper_dus_cache"
+        // Keep existing SharedPreferences file name so installed users retain cached DSU data.
+        internal const val PREFS_NAME = "hyper_dus_cache"
         private const val KEY_CACHED_CONFIG = "published_config_json"
         private const val KEY_LAST_VERSION = "applied_config_version"
     }

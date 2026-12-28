@@ -68,7 +68,7 @@ import com.example.ui.screens.PlayerDetailsScreen
 import com.example.ui.screens.PrivacyPolicyScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.SearchScreen
-import com.example.data.dus.DusValidator
+import com.example.data.dsu.DsuValidator
 import com.example.data.payment.EvidenceProcessingState
 import com.example.data.payment.PaymentEvidenceRoute
 import com.example.ui.components.PaymentProcessingOverlay
@@ -880,12 +880,12 @@ private fun HyperAppShell(
                         },
                         onMarkFormSubmitted = viewModel::markSupportFormSubmitted,
                         onNavigateRoute = { route ->
-                            navigateIfAllowedSupportRoute(navController, route, state.dusConfig.allowedRoutes)
+                            navigateIfAllowedSupportRoute(navController, route, state.dsuConfig.allowedRoutes)
                         },
                         onSubmitFeedback = viewModel::submitAiFeedback,
                         onClearChat = viewModel::clearAiSupportChat,
-                        onJoinMatch = viewModel::joinTournamentFromDus,
-                        onUpdatePassword = viewModel::updatePasswordViaDus,
+                        onJoinMatch = viewModel::joinTournamentFromDsu,
+                        onUpdatePassword = viewModel::updatePasswordViaDsu,
                         onDraftChanged = viewModel::updateAiChatDraft,
                         onSaveScrollPosition = viewModel::saveAiChatScrollPosition
                     )
@@ -910,12 +910,12 @@ private fun HyperAppShell(
                         },
                         onMarkFormSubmitted = viewModel::markSupportFormSubmitted,
                         onNavigateRoute = { route ->
-                            navigateIfAllowedSupportRoute(navController, route, state.dusConfig.allowedRoutes)
+                            navigateIfAllowedSupportRoute(navController, route, state.dsuConfig.allowedRoutes)
                         },
                         onSubmitFeedback = viewModel::submitAiFeedback,
                         onClearChat = viewModel::clearAiSupportChat,
-                        onJoinMatch = viewModel::joinTournamentFromDus,
-                        onUpdatePassword = viewModel::updatePasswordViaDus,
+                        onJoinMatch = viewModel::joinTournamentFromDsu,
+                        onUpdatePassword = viewModel::updatePasswordViaDsu,
                         onDraftChanged = viewModel::updateAiChatDraft,
                         onSaveScrollPosition = viewModel::saveAiChatScrollPosition
                     )
@@ -1048,7 +1048,7 @@ private fun navigateIfAllowedSupportRoute(
     allowedStaticRoutes: Set<String>
 ) {
     val route = rawRoute.trim()
-    if (!DusValidator.isRouteAllowed(route, allowedStaticRoutes)) return
+    if (!DsuValidator.isRouteAllowed(route, allowedStaticRoutes)) return
     navController.navigate(route) {
         launchSingleTop = true
     }

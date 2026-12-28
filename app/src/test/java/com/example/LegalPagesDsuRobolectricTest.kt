@@ -9,9 +9,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
-import com.example.data.dus.DUS_MAX_PAYLOAD_BYTES
-import com.example.data.dus.DusRepository
-import com.example.data.dus.DusValidator
+import com.example.data.dsu.DSU_MAX_PAYLOAD_BYTES
+import com.example.data.dsu.DsuRepository
+import com.example.data.dsu.DsuValidator
 import com.example.data.model.LegalPage
 import com.example.data.supabase.SupabaseRealtimeClient
 import com.example.data.supabase.SupabaseRestClient
@@ -62,7 +62,7 @@ class LegalPagesDsuRobolectricTest {
             }
         }
 
-        // Static header stays exact & independent of DUS backend title
+        // Static header stays exact & independent of DSU backend title
         composeRule.onNodeWithTag("legal_static_header").assertIsDisplayed()
         composeRule.onNodeWithTag("legal_header_title").assertTextEquals("Terms of Service")
         composeRule.onNodeWithText("Remote Override Title Should Be Ignored").assertDoesNotExist()
@@ -152,12 +152,12 @@ class LegalPagesDsuRobolectricTest {
     }
 
     @Test
-    fun dusRepository_cachesVersionsRecoversBackupAndIsolatesBothPages() {
+    fun dsuRepository_cachesVersionsRecoversBackupAndIsolatesBothPages() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val prefs = context.getSharedPreferences("hyper_dus_cache", Context.MODE_PRIVATE)
         prefs.edit().clear().commit()
 
-        val repo = DusRepository(
+        val repo = DsuRepository(
             context = context,
             restClient = SupabaseRestClient(tokenProvider = { null }),
             tokenProvider = { null }
@@ -191,7 +191,7 @@ class LegalPagesDsuRobolectricTest {
 
         // Blank or oversized payloads are rejected without overwriting valid cache
         assertFalse(repo.saveCachedLegalPage(tosV2.copy(content = "   ", revision = 3)))
-        assertFalse(repo.saveCachedLegalPage(tosV2.copy(content = "x".repeat(DUS_MAX_PAYLOAD_BYTES + 1), revision = 3)))
+        assertFalse(repo.saveCachedLegalPage(tosV2.copy(content = "x".repeat(DSU_MAX_PAYLOAD_BYTES + 1), revision = 3)))
         assertEquals("2.0", repo.loadCachedLegalPage("TERMS_OF_SERVICE")?.version)
 
         // Corrupt primary entry recovers automatically from valid backup snapshot
@@ -209,7 +209,7 @@ class LegalPagesDsuRobolectricTest {
     }
 
     @Test
-    fun dusValidator_parsesLegalPagesMetadataSafely() {
+    fun dsuValidator_parsesLegalPagesMetadataSafely() {
         val raw = JSONObject(
             """
             {
@@ -225,7 +225,7 @@ class LegalPagesDsuRobolectricTest {
             """.trimIndent()
         )
 
-        val cfg = DusValidator.parseClientConfig(raw)
+        val cfg = DsuValidator.parseClientConfig(raw)
         assertNotNull(cfg)
         assertEquals(2, cfg!!.legalPages.size)
         assertEquals(4, cfg.legalPages["TERMS_OF_SERVICE"]?.revision)

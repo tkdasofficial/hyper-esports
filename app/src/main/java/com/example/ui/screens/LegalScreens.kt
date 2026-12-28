@@ -108,7 +108,7 @@ fun PrivacyPolicyScreen(
 }
 
 /**
- * Static header strictly outside DUS control:
+ * Static header strictly outside DSU control:
  * - Left: Back button
  * - Center: Static page title ("Terms of Service" or "Privacy Policy")
  * - Right: Support button
@@ -175,8 +175,8 @@ private fun StaticLegalHeader(
 
 /**
  * Dynamically renders published Terms of Service / Privacy Policy content via the
- * existing DUS + Supabase `legal_pages` pipeline. The header above is completely
- * static and outside DUS control. Contains no hardcoded policy text.
+ * existing DSU + Supabase `legal_pages` pipeline. The header above is completely
+ * static and outside DSU control. Contains no hardcoded policy text.
  */
 @Composable
 private fun LegalDocumentScreen(
@@ -205,14 +205,14 @@ private fun LegalDocumentScreen(
             .background(MaterialTheme.colorScheme.background)
             .windowInsetsPadding(WindowInsets.navigationBars)
     ) {
-        // Static header — never modified by DUS content or backend metadata
+        // Static header — never modified by DSU content or backend metadata
         StaticLegalHeader(
             title = staticTitle,
             onBack = onBack,
             onOpenSupport = onOpenSupport
         )
 
-        // Only the content area below the header is dynamically driven by DUS
+        // Only the content area below the header is dynamically driven by DSU
         Box(
             modifier = Modifier
                 .fillMaxSize()

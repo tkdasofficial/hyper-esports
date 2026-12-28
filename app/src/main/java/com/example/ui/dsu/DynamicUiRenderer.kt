@@ -1,4 +1,4 @@
-package com.example.ui.dus
+package com.example.ui.dsu
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -69,11 +69,11 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.dus.BannerKind
-import com.example.data.dus.DusAction
-import com.example.data.dus.DusBlock
-import com.example.data.dus.DusEnvelope
-import com.example.data.dus.DusMatchCardData
+import com.example.data.dsu.BannerKind
+import com.example.data.dsu.DsuAction
+import com.example.data.dsu.DsuBlock
+import com.example.data.dsu.DsuEnvelope
+import com.example.data.dsu.DsuMatchCardData
 import com.example.data.supabase.SupabaseDateFormatter
 import com.example.ui.components.SafeMarkdownText
 import com.example.ui.theme.HyperTheme
@@ -81,13 +81,13 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 
 /**
- * Reusable Dynamic UI Rendering Engine (DUS v1.0) in Hyper eSports Obsidian Monochrome.
- * Converts validated server-driven [DusEnvelope] blocks into native Compose UI with
+ * Reusable Dynamic System Updates Rendering Engine (DSU v1.0) in Hyper eSports Obsidian Monochrome.
+ * Converts validated server-driven [DsuEnvelope] blocks into native Compose UI with
  * strict route allowlisting, accessible 48.dp touch targets, and zero raw HTML/Markdown leakage.
  */
 @Composable
 fun DynamicEnvelopeView(
-    envelope: DusEnvelope,
+    envelope: DsuEnvelope,
     isAuthenticated: Boolean,
     isStreaming: Boolean = false,
     onNavigateRoute: (String) -> Unit,
@@ -103,7 +103,7 @@ fun DynamicEnvelopeView(
         envelope.content.forEachIndexed { idx, block ->
             val streamTail = isStreaming && idx == envelope.content.lastIndex
             when (block) {
-                is DusBlock.Heading -> Text(
+                is DsuBlock.Heading -> Text(
                     text = block.text,
                     style = if (block.level <= 2) {
                         MaterialTheme.typography.titleMedium.copy(fontSize = 16.5.sp, fontWeight = FontWeight.Bold)
@@ -113,17 +113,17 @@ fun DynamicEnvelopeView(
                     color = MaterialTheme.colorScheme.onSurface
                 )
 
-                is DusBlock.Paragraph -> SafeMarkdownText(markdown = block.text, isStreaming = streamTail)
+                is DsuBlock.Paragraph -> SafeMarkdownText(markdown = block.text, isStreaming = streamTail)
 
-                is DusBlock.Caption -> Text(
+                is DsuBlock.Caption -> Text(
                     text = block.text,
                     style = MaterialTheme.typography.labelSmall,
                     color = HyperTheme.colors.mutedText
                 )
 
-                is DusBlock.MarkdownBlock -> SafeMarkdownText(markdown = block.markdown, isStreaming = streamTail)
+                is DsuBlock.MarkdownBlock -> SafeMarkdownText(markdown = block.markdown, isStreaming = streamTail)
 
-                is DusBlock.BulletList -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                is DsuBlock.BulletList -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     block.items.forEach { item ->
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -135,7 +135,7 @@ fun DynamicEnvelopeView(
                     }
                 }
 
-                is DusBlock.NumberedList -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                is DsuBlock.NumberedList -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     block.items.forEachIndexed { i, item ->
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -152,7 +152,7 @@ fun DynamicEnvelopeView(
                     }
                 }
 
-                is DusBlock.Checklist -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                is DsuBlock.Checklist -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     block.items.forEach { (label, checked) ->
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -173,9 +173,9 @@ fun DynamicEnvelopeView(
                     }
                 }
 
-                is DusBlock.Table -> DusTableCard(headers = block.headers, rows = block.rows)
+                is DsuBlock.Table -> DsuTableCard(headers = block.headers, rows = block.rows)
 
-                is DusBlock.KeyValueCard -> Surface(
+                is DsuBlock.KeyValueCard -> Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = HyperTheme.colors.cardSurface,
                     border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
@@ -209,9 +209,9 @@ fun DynamicEnvelopeView(
                     }
                 }
 
-                is DusBlock.MatchList -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                is DsuBlock.MatchList -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     block.items.forEach { match ->
-                        DusMatchCard(
+                        DsuMatchCard(
                             match = match,
                             isAuthenticated = isAuthenticated,
                             onViewDetails = { onNavigateRoute("tournament_details/${match.id}") },
@@ -223,14 +223,14 @@ fun DynamicEnvelopeView(
                     }
                 }
 
-                is DusBlock.WalletCard -> DusWalletCard(
+                is DsuBlock.WalletCard -> DsuWalletCard(
                     totalBalance = block.totalBalance,
                     depositBalance = block.depositBalance,
                     winningBalance = block.winningBalance,
                     onOpenWallet = { onNavigateRoute("wallet") }
                 )
 
-                is DusBlock.PaymentCard -> DusPaymentCard(
+                is DsuBlock.PaymentCard -> DsuPaymentCard(
                     card = block,
                     onViewDetails = {
                         if (block.orderId.isNotBlank()) {
@@ -241,28 +241,28 @@ fun DynamicEnvelopeView(
                     }
                 )
 
-                is DusBlock.SupportTicketCard -> DusStatusTile(
+                is DsuBlock.SupportTicketCard -> DsuStatusTile(
                     icon = Icons.Outlined.ConfirmationNumber,
                     title = "Ticket ${block.ticketCode}",
                     badge = block.status.replace('_', ' ').uppercase(Locale.US),
                     subtitle = block.text
                 )
 
-                is DusBlock.StatusCard -> DusStatusTile(
+                is DsuBlock.StatusCard -> DsuStatusTile(
                     icon = Icons.Outlined.Info,
                     title = block.title,
                     badge = block.status.replace('_', ' ').uppercase(Locale.US),
                     subtitle = block.text
                 )
 
-                is DusBlock.Banner -> DusBannerCard(kind = block.kind, title = block.title, text = block.text)
+                is DsuBlock.Banner -> DsuBannerCard(kind = block.kind, title = block.title, text = block.text)
 
-                is DusBlock.ExpandableCard -> DusExpandableCard(title = block.title, body = block.body)
+                is DsuBlock.ExpandableCard -> DsuExpandableCard(title = block.title, body = block.body)
 
-                is DusBlock.ActionGroup -> DusActionRow(actions = block.actions, onAction = onNavigateRoute)
+                is DsuBlock.ActionGroup -> DsuActionRow(actions = block.actions, onAction = onNavigateRoute)
 
-                is DusBlock.WorkflowCard -> when (block.workflowKey) {
-                    "password_change" -> DusPasswordChangeWorkflowCard(
+                is DsuBlock.WorkflowCard -> when (block.workflowKey) {
+                    "password_change" -> DsuPasswordChangeWorkflowCard(
                         title = block.title,
                         authProvider = block.authProvider,
                         minLength = block.minLength,
@@ -306,20 +306,20 @@ fun DynamicEnvelopeView(
                     else -> Unit
                 }
 
-                DusBlock.Divider -> HorizontalDivider(color = HyperTheme.colors.subtleDivider.copy(alpha = 0.8f))
+                DsuBlock.Divider -> HorizontalDivider(color = HyperTheme.colors.subtleDivider.copy(alpha = 0.8f))
 
-                is DusBlock.UnsupportedFallback -> Unit // Gracefully skip unknown components without crashing
+                is DsuBlock.UnsupportedFallback -> Unit // Gracefully skip unknown components without crashing
             }
         }
 
         if (!isStreaming && envelope.actions.isNotEmpty()) {
-            DusActionRow(actions = envelope.actions, onAction = onNavigateRoute)
+            DsuActionRow(actions = envelope.actions, onAction = onNavigateRoute)
         }
     }
 }
 
 @Composable
-private fun DusTableCard(headers: List<String>, rows: List<List<String>>) {
+private fun DsuTableCard(headers: List<String>, rows: List<List<String>>) {
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = HyperTheme.colors.cardSurface,
@@ -363,8 +363,8 @@ private fun DusTableCard(headers: List<String>, rows: List<List<String>>) {
 }
 
 @Composable
-private fun DusMatchCard(
-    match: DusMatchCardData,
+private fun DsuMatchCard(
+    match: DsuMatchCardData,
     isAuthenticated: Boolean,
     onViewDetails: () -> Unit,
     onJoinConfirmed: suspend () -> Result<String>,
@@ -388,7 +388,7 @@ private fun DusMatchCard(
         border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("dus_match_card_${match.id}")
+            .testTag("dsu_match_card_${match.id}")
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
@@ -477,7 +477,7 @@ private fun DusMatchCard(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
-                        .testTag("dus_match_view_${match.id}")
+                        .testTag("dsu_match_view_${match.id}")
                 ) {
                     Text("View Details", fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
@@ -495,7 +495,7 @@ private fun DusMatchCard(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
-                        .testTag("dus_match_join_${match.id}")
+                        .testTag("dsu_match_join_${match.id}")
                 ) {
                     if (isJoining) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
@@ -561,7 +561,7 @@ private fun MatchStatMini(label: String, value: String) {
 }
 
 @Composable
-private fun DusWalletCard(
+private fun DsuWalletCard(
     totalBalance: Double,
     depositBalance: Double,
     winningBalance: Double,
@@ -599,7 +599,7 @@ private fun DusWalletCard(
 }
 
 @Composable
-private fun DusPaymentCard(card: DusBlock.PaymentCard, onViewDetails: () -> Unit) {
+private fun DsuPaymentCard(card: DsuBlock.PaymentCard, onViewDetails: () -> Unit) {
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = HyperTheme.colors.cardSurface,
@@ -632,7 +632,7 @@ private fun DusPaymentCard(card: DusBlock.PaymentCard, onViewDetails: () -> Unit
                 Text("Review estimate: ${card.slaLabel}", style = MaterialTheme.typography.bodySmall, color = HyperTheme.colors.mutedText)
             }
             if (card.rejectionReason.isNotBlank()) {
-                DusBannerCard(BannerKind.WARNING, "Reason", card.rejectionReason)
+                DsuBannerCard(BannerKind.WARNING, "Reason", card.rejectionReason)
             }
             OutlinedButton(
                 onClick = onViewDetails,
@@ -646,7 +646,7 @@ private fun DusPaymentCard(card: DusBlock.PaymentCard, onViewDetails: () -> Unit
 }
 
 @Composable
-private fun DusStatusTile(
+private fun DsuStatusTile(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
     badge: String,
@@ -682,7 +682,7 @@ private fun DusStatusTile(
 }
 
 @Composable
-private fun DusBannerCard(kind: BannerKind, title: String, text: String) {
+private fun DsuBannerCard(kind: BannerKind, title: String, text: String) {
     val icon = when (kind) {
         BannerKind.INFO -> Icons.Outlined.Info
         BannerKind.WARNING -> Icons.Outlined.WarningAmber
@@ -719,7 +719,7 @@ private fun DusBannerCard(kind: BannerKind, title: String, text: String) {
 }
 
 @Composable
-private fun DusExpandableCard(title: String, body: String) {
+private fun DsuExpandableCard(title: String, body: String) {
     var expanded by remember { mutableStateOf(false) }
     Surface(
         onClick = { expanded = !expanded },
@@ -748,7 +748,7 @@ private fun DusExpandableCard(title: String, body: String) {
 }
 
 @Composable
-private fun DusActionRow(actions: List<DusAction>, onAction: (String) -> Unit) {
+private fun DsuActionRow(actions: List<DsuAction>, onAction: (String) -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -791,7 +791,7 @@ private fun DusActionRow(actions: List<DusAction>, onAction: (String) -> Unit) {
  * to Supabase Auth (`PUT /auth/v1/user`), and are cleared immediately after submission.
  */
 @Composable
-private fun DusPasswordChangeWorkflowCard(
+private fun DsuPasswordChangeWorkflowCard(
     title: String,
     authProvider: String,
     minLength: Int,
@@ -814,7 +814,7 @@ private fun DusPasswordChangeWorkflowCard(
         border = BorderStroke(1.dp, HyperTheme.colors.subtleDivider),
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("dus_password_workflow_card")
+            .testTag("dsu_password_workflow_card")
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -823,11 +823,11 @@ private fun DusPasswordChangeWorkflowCard(
             }
 
             if (completed) {
-                DusBannerCard(BannerKind.SUCCESS, "Password Updated", "Your password was updated securely.")
+                DsuBannerCard(BannerKind.SUCCESS, "Password Updated", "Your password was updated securely.")
             } else if (!isAuthenticated) {
-                DusBannerCard(BannerKind.INFO, "Sign In Required", "Please sign in first to update your password.")
+                DsuBannerCard(BannerKind.INFO, "Sign In Required", "Please sign in first to update your password.")
             } else if (isOAuthAccount) {
-                DusBannerCard(
+                DsuBannerCard(
                     BannerKind.INFO,
                     "Managed by ${authProvider.replaceFirstChar { it.uppercaseChar() }}",
                     "Your account signs in with ${authProvider.replaceFirstChar { it.uppercaseChar() }}. Please update your password directly in your ${authProvider.replaceFirstChar { it.uppercaseChar() }} account security settings."

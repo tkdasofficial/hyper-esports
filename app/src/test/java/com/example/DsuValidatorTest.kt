@@ -1,9 +1,9 @@
 package com.example
 
-import com.example.data.dus.BannerKind
-import com.example.data.dus.DUS_MAX_PAYLOAD_BYTES
-import com.example.data.dus.DusBlock
-import com.example.data.dus.DusValidator
+import com.example.data.dsu.BannerKind
+import com.example.data.dsu.DSU_MAX_PAYLOAD_BYTES
+import com.example.data.dsu.DsuBlock
+import com.example.data.dsu.DsuValidator
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -17,50 +17,50 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
-class DusValidatorTest {
+class DsuValidatorTest {
 
     @Test
     fun schemaCompatibility_acceptsEqualOrHigherAndRejectsNewerMin() {
-        assertTrue(DusValidator.isSchemaCompatible(minAppSchemaVersion = "1.0", clientSchemaVersion = "1.0"))
-        assertTrue(DusValidator.isSchemaCompatible(minAppSchemaVersion = "1.0", clientSchemaVersion = "1.2"))
-        assertTrue(DusValidator.isSchemaCompatible(minAppSchemaVersion = "1.0", clientSchemaVersion = "2.0"))
-        assertFalse(DusValidator.isSchemaCompatible(minAppSchemaVersion = "1.1", clientSchemaVersion = "1.0"))
-        assertFalse(DusValidator.isSchemaCompatible(minAppSchemaVersion = "2.0", clientSchemaVersion = "1.9"))
-        assertFalse(DusValidator.isSchemaCompatible(minAppSchemaVersion = "invalid", clientSchemaVersion = "1.0"))
+        assertTrue(DsuValidator.isSchemaCompatible(minAppSchemaVersion = "1.0", clientSchemaVersion = "1.0"))
+        assertTrue(DsuValidator.isSchemaCompatible(minAppSchemaVersion = "1.0", clientSchemaVersion = "1.2"))
+        assertTrue(DsuValidator.isSchemaCompatible(minAppSchemaVersion = "1.0", clientSchemaVersion = "2.0"))
+        assertFalse(DsuValidator.isSchemaCompatible(minAppSchemaVersion = "1.1", clientSchemaVersion = "1.0"))
+        assertFalse(DsuValidator.isSchemaCompatible(minAppSchemaVersion = "2.0", clientSchemaVersion = "1.9"))
+        assertFalse(DsuValidator.isSchemaCompatible(minAppSchemaVersion = "invalid", clientSchemaVersion = "1.0"))
     }
 
     @Test
     fun routeAllowlist_allowsSafeRoutesAndBlocksInjectionOrTraversal() {
         val sampleUuid = "123e4567-e89b-12d3-a456-426614174000"
-        assertTrue(DusValidator.isRouteAllowed("wallet"))
-        assertTrue(DusValidator.isRouteAllowed("player_details"))
-        assertTrue(DusValidator.isRouteAllowed("settings"))
-        assertTrue(DusValidator.isRouteAllowed("notifications"))
-        assertTrue(DusValidator.isRouteAllowed("tournament_details/$sampleUuid"))
-        assertTrue(DusValidator.isRouteAllowed("transaction_details/$sampleUuid"))
-        assertTrue(DusValidator.isRouteAllowed("team_details/$sampleUuid"))
+        assertTrue(DsuValidator.isRouteAllowed("wallet"))
+        assertTrue(DsuValidator.isRouteAllowed("player_details"))
+        assertTrue(DsuValidator.isRouteAllowed("settings"))
+        assertTrue(DsuValidator.isRouteAllowed("notifications"))
+        assertTrue(DsuValidator.isRouteAllowed("tournament_details/$sampleUuid"))
+        assertTrue(DsuValidator.isRouteAllowed("transaction_details/$sampleUuid"))
+        assertTrue(DsuValidator.isRouteAllowed("team_details/$sampleUuid"))
 
-        assertFalse(DusValidator.isRouteAllowed(""))
-        assertFalse(DusValidator.isRouteAllowed("javascript:alert(1)"))
-        assertFalse(DusValidator.isRouteAllowed("wallet/../admin"))
-        assertFalse(DusValidator.isRouteAllowed("tournament_details/not-a-uuid"))
-        assertFalse(DusValidator.isRouteAllowed("unknown_internal_route"))
+        assertFalse(DsuValidator.isRouteAllowed(""))
+        assertFalse(DsuValidator.isRouteAllowed("javascript:alert(1)"))
+        assertFalse(DsuValidator.isRouteAllowed("wallet/../admin"))
+        assertFalse(DsuValidator.isRouteAllowed("tournament_details/not-a-uuid"))
+        assertFalse(DsuValidator.isRouteAllowed("unknown_internal_route"))
     }
 
     @Test
     fun externalUrlValidation_allowsOnlyHttps() {
-        assertTrue(DusValidator.isSafeExternalUrl("https://hyperesports.example/help"))
-        assertTrue(DusValidator.isSafeExternalUrl("https://example.com:8443/support"))
-        assertFalse(DusValidator.isSafeExternalUrl("http://insecure.example/help"))
-        assertFalse(DusValidator.isSafeExternalUrl("javascript:void(0)"))
-        assertFalse(DusValidator.isSafeExternalUrl("intent://foo"))
+        assertTrue(DsuValidator.isSafeExternalUrl("https://hyperesports.example/help"))
+        assertTrue(DsuValidator.isSafeExternalUrl("https://example.com:8443/support"))
+        assertFalse(DsuValidator.isSafeExternalUrl("http://insecure.example/help"))
+        assertFalse(DsuValidator.isSafeExternalUrl("javascript:void(0)"))
+        assertFalse(DsuValidator.isSafeExternalUrl("intent://foo"))
     }
 
     @Test
     fun parseEnvelope_rejectsOversizedPayload() {
-        val huge = "a".repeat(DUS_MAX_PAYLOAD_BYTES + 10)
+        val huge = "a".repeat(DSU_MAX_PAYLOAD_BYTES + 10)
         val raw = """{"schema_version":"1.0","content":[{"type":"paragraph","text":"$huge"}]}"""
-        assertNull(DusValidator.parseEnvelope(raw))
+        assertNull(DsuValidator.parseEnvelope(raw))
     }
 
     @Test
@@ -77,13 +77,13 @@ class DusValidatorTest {
             }
         """.trimIndent()
 
-        val env = DusValidator.parseEnvelope(raw)
+        val env = DsuValidator.parseEnvelope(raw)
         assertNotNull(env)
         assertEquals(3, env!!.content.size)
-        assertTrue(env.content[0] is DusBlock.Heading)
-        assertTrue(env.content[1] is DusBlock.UnsupportedFallback)
-        assertEquals("future_widget_xyz", (env.content[1] as DusBlock.UnsupportedFallback).rawType)
-        val banner = env.content[2] as DusBlock.Banner
+        assertTrue(env.content[0] is DsuBlock.Heading)
+        assertTrue(env.content[1] is DsuBlock.UnsupportedFallback)
+        assertEquals("future_widget_xyz", (env.content[1] as DsuBlock.UnsupportedFallback).rawType)
+        val banner = env.content[2] as DsuBlock.Banner
         assertEquals(BannerKind.INFO, banner.kind)
         assertEquals("Tip", banner.title)
     }
@@ -152,32 +152,32 @@ class DusValidatorTest {
             }
         """.trimIndent()
 
-        val env = DusValidator.parseEnvelope(raw)
+        val env = DsuValidator.parseEnvelope(raw)
         assertNotNull(env)
         assertEquals(4, env!!.configurationVersion)
         assertEquals(6, env.content.size)
 
-        val matchList = env.content[0] as DusBlock.MatchList
+        val matchList = env.content[0] as DsuBlock.MatchList
         assertEquals(1, matchList.items.size)
         assertEquals("Evening BR Solo", matchList.items[0].title)
         assertEquals(36, matchList.items[0].availableSlots)
 
-        val wallet = env.content[1] as DusBlock.WalletCard
+        val wallet = env.content[1] as DsuBlock.WalletCard
         assertEquals(250.5, wallet.totalBalance, 0.001)
 
-        val payment = env.content[2] as DusBlock.PaymentCard
+        val payment = env.content[2] as DsuBlock.PaymentCard
         assertEquals("HYP-1001", payment.orderCode)
         assertEquals(2, payment.attempts)
 
-        val table = env.content[3] as DusBlock.Table
+        val table = env.content[3] as DsuBlock.Table
         assertEquals(listOf("Mode", "Fee"), table.headers)
         assertEquals(2, table.rows.size)
 
-        val checklist = env.content[4] as DusBlock.Checklist
+        val checklist = env.content[4] as DsuBlock.Checklist
         assertEquals("Verify UID" to true, checklist.items[0])
         assertEquals("Join room" to false, checklist.items[1])
 
-        val workflow = env.content[5] as DusBlock.WorkflowCard
+        val workflow = env.content[5] as DsuBlock.WorkflowCard
         assertEquals("password_change", workflow.workflowKey)
         assertEquals("google", workflow.authProvider)
         assertEquals(8, workflow.minLength)
@@ -191,7 +191,7 @@ class DusValidatorTest {
         val incompatible = JSONObject(
             """{"schema_version":"2.0","min_app_schema_version":"2.0","configuration_version":5}"""
         )
-        assertNull(DusValidator.parseClientConfig(incompatible))
+        assertNull(DsuValidator.parseClientConfig(incompatible))
 
         val valid = JSONObject(
             """
@@ -215,7 +215,7 @@ class DusValidatorTest {
             }
             """.trimIndent()
         )
-        val cfg = DusValidator.parseClientConfig(valid, fromCache = true)
+        val cfg = DsuValidator.parseClientConfig(valid, fromCache = true)
         assertNotNull(cfg)
         assertEquals(3, cfg!!.configurationVersion)
         assertTrue(cfg.isFromCache)
@@ -223,6 +223,7 @@ class DusValidatorTest {
         assertEquals(1, cfg.starterCards.size)
         assertEquals(setOf("wallet", "player_details"), cfg.allowedRoutes)
         assertEquals(setOf("paragraph", "match_list"), cfg.supportedComponents)
+        // Live backend feature flag key stays "dus_enabled" for compatibility
         assertTrue(cfg.isFlagEnabled("dus_enabled", false))
         assertFalse(cfg.isFlagEnabled("inline_feedback", true))
     }

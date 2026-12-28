@@ -37,7 +37,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.dus.DusValidator
+import com.example.data.dsu.DsuValidator
 import com.example.ui.theme.HyperTheme
 
 sealed interface MarkdownBlock {
@@ -221,7 +221,7 @@ object SafeMarkdownParser {
     fun sanitizeLinkUrl(rawUrl: String): String? {
         val url = rawUrl.trim()
         if (url.isEmpty() || url.length > 512) return null
-        if (DusValidator.isSafeExternalUrl(url)) return url
+        if (DsuValidator.isSafeExternalUrl(url)) return url
         if (url.startsWith("mailto:", ignoreCase = true)) {
             val email = url.substringAfter(':').trim()
             if (Regex("^[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}$").matches(email)) {

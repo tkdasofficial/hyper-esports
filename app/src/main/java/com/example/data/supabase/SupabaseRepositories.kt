@@ -1259,7 +1259,7 @@ class SupabaseLegalRepository(
                 val content = obj.optString("content", "").trim()
                 if (content.isEmpty() || !obj.optBoolean("is_published", false)) {
                     SupabaseResult.Success(null)
-                } else if (content.toByteArray(Charsets.UTF_8).size > com.example.data.dus.DUS_MAX_PAYLOAD_BYTES) {
+                } else if (content.toByteArray(Charsets.UTF_8).size > com.example.data.dsu.DSU_MAX_PAYLOAD_BYTES) {
                     SupabaseResult.Failure("Legal document exceeds the supported size limit.")
                 } else {
                     val rawUpdatedAt = obj.optString("updated_at", "")

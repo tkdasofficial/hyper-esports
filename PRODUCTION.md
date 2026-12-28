@@ -13,7 +13,7 @@
 - **Obsidian Monochrome** Material 3 design system with adaptive layouts (`Compact`, `Medium`, `Expanded`).
 - **H-SPVRS** (*Hyper Secure Payment Verification & Recovery System*) for manual-assisted UPI deposits, Android Sharesheet receipt ingestion, bundled offline ML Kit OCR, 9-stage receipt image preprocessing, fraud detection, reconciliation, and audit logging.
 - **Friday AI Support Assistant** (backend-driven hybrid keyword/knowledge-base matcher + live caller context + local template fallback; **no live cloud LLM** connected).
-- **Dynamic Update System (DUS)** for backend-driven feature flags, UI configurations, and workflows.
+- **Dynamic System Updates (DSU)** for backend-driven feature flags, UI configurations, and workflows.
 - **Teams, Overall Top 100 Leaderboard, Wallet, Support Tickets, Bug Reports, Notifications, and Hyper Auto Reminders**.
 - **HNCM** (`:heaven-native-cloud-messaging`) companion library module for device-side messaging (cloud backend migration **not yet applied** live).
 
@@ -78,7 +78,7 @@ The repository contains two Gradle modules:
 | root | App entry, lifecycle, HNCM init | `HyperApplication.kt`, `MainActivity.kt` |
 | `data/auth` | Email/OTP, Google Sign-In, nonce, encrypted session | `AuthModels.kt`, `AuthRepository.kt`, `GoogleNonceHelper.kt`, `NativeGoogleSignInHelper.kt`, `SecureSessionStore.kt`, `SupabaseAuthService.kt` |
 | `data/ai` | Friday AI chat repo, models, local fallback engine | `AiChatRepository.kt`, `AiSupportEngine.kt`, `AiSupportModels.kt` |
-| `data/dus` | Dynamic Update System models, validation, repo | `DusModels.kt`, `DusRepository.kt`, `DusValidator.kt` |
+| `data/dsu` | Dynamic System Updates models, validation, repo | `DsuModels.kt`, `DsuRepository.kt`, `DsuValidator.kt` |
 | `data/local` | DataStore prefs & active payment recovery state | `PreferencesStore.kt` |
 | `data/model` | Domain models for tournaments, wallet, teams, users | `Models.kt`, `TeamModels.kt` |
 | `data/payment` | H-SPVRS core, Room v2 DB, QR, UPI URI/detector, storage | `PaymentContinuityDatabase.kt`, `PaymentEvidenceStorage.kt`, `PaymentModels.kt`, `QrCodeGenerator.kt`, `SupabasePaymentRepository.kt`, `UpiAppDetector.kt`, `UpiUriBuilder.kt` |
@@ -107,7 +107,7 @@ The repository contains two Gradle modules:
 9. **Support & Friday AI:** Support hub, ticket creation & replies (`support_tickets`, `support_ticket_messages`), bug reports (`bug_reports`) with private attachment upload (`support-attachments`), Friday AI chat (`ai_support_sessions`, `ai_support_messages`, `match_support_assistant`, thumbs feedback, clear chat) with local template fallback.
 10. **Notifications & Reminders:** Live `notifications` center with permanent read-state triggers, batch read RPCs, and local **Hyper Auto Reminders** (`ReminderDatabase` v1 + WorkManager/power settings helper).
 11. **Settings & Legal:** Theme selector (`System`, `Light`, `Dark`), notification & security toggles, system notification/battery settings links, Terms & Privacy viewer (`get_published_legal_page`), logout dialog.
-12. **Dynamic Update System (DUS):** Client config validation (`DusValidator`), 7 feature flags, 5 workflows, realtime updates.
+12. **Dynamic System Updates (DSU):** Client config validation (`DsuValidator`), 7 feature flags, 5 workflows, realtime updates.
 13. **HNCM Library:** `:heaven-native-cloud-messaging` initialized with `enableRealtimeSignal = false` and `enableLegacyNotificationsFallback = true`.
 
 ---
@@ -120,7 +120,7 @@ All **22 route constants** in `HyperRoutes` (`ui/navigation/HyperApp.kt`) plus t
 | :- | :--- | :--- | :--- | :--- | :--- |
 | 1 | `auth` | `AuthScreen.kt` / App launch (unauth) | No bottom nav; email/password sign-in & signup, Google Sign-In button, OTP entry + resend, Terms & Privacy links. | `AuthRepository`, `SupabaseAuthService`, `NativeGoogleSignInHelper`, `SecureSessionStore`; Supabase Auth (`auth.users`, `profiles`). | Loading spinner, inline errors; `auth_terms_link`, `auth_privacy_link`, `auth_resend_otp_button`. **PARTIALLY WORKING** (no guest mode; device email/Google test pending). |
 | 2 | `onboarding` | `OnboardingScreen.kt` / Post-auth incomplete profile | No bottom nav; legal name, username, IGN, Free Fire UID inputs, submit button. | `HyperViewModel`, `SupabaseRepositories`; `profiles`, `user_game_profiles`; `is_username_available`, `upsert_my_game_profile`. | Field validation + error banner; `testTag` inputs. **WORKING**. |
-| 3 | `home` (+ embedded `SearchScreen`) | `HomeScreen.kt`, `SearchScreen.kt` / Bottom nav Tab 1 | Primary top bar (profile avatar, notifications bell, search icon); Bottom Nav **Yes**; banners, live/upcoming/completed tournament cards, embedded search sheet/view with filters. | `games`, `tournaments`, `matches`, `notifications`, DUS tables; `search_discoverable_matches`, `search_public_players`, `get_dus_client_config`; RT subscribed. | Skeletons, empty state, retry; `48.dp` touch targets. **WORKING**. |
+| 3 | `home` (+ embedded `SearchScreen`) | `HomeScreen.kt`, `SearchScreen.kt` / Bottom nav Tab 1 | Primary top bar (profile avatar, notifications bell, search icon); Bottom Nav **Yes**; banners, live/upcoming/completed tournament cards, embedded search sheet/view with filters. | `games`, `tournaments`, `matches`, `notifications`, DSU tables; `search_discoverable_matches`, `search_public_players`, `get_dus_client_config`; RT subscribed. | Skeletons, empty state, retry; `48.dp` touch targets. **WORKING**. |
 | 4 | `matches` | `MatchesScreen.kt` / Bottom nav Tab 2 | Primary top bar; Bottom Nav **Yes**; tabs/sections for registered matches (Confirmed / Live / Completed), room credentials (only when active/allowed), dispute trigger. | `tournament_registrations`, `matches`, `match_participants`; `get_my_registrations`, `get_tournament_matches`, `submit_match_dispute`; RT subscribed. | Empty state, loading skeleton. **PARTIALLY WORKING** (`completed_room_exposed = 4` backend bug!). |
 | 5 | `wallet` | `WalletScreen.kt` / Bottom nav Tab 3 or Profile | Primary top bar; Bottom Nav **Yes**; chamfered Total Balance card, `Add Funds` & `Withdraw` buttons, Deposit/Winnings strip, restriction notice card, Payment Orders list, Add Funds preset carousel sheet, Withdraw sheet + confirm dialog, Usage Access dialog, Transaction History with filter chips. | `wallets`, `transactions`, `payment_orders`, `payment_config`; `create_payment_order`, `get_my_payment_orders`, `get_my_wallet_restrictions`, `request_wallet_withdrawal`; RT `wallets`, `transactions`, `payment_orders`; `PACKAGE_USAGE_STATS` check. | `TransactionListSkeleton`, empty state, snackbar; `wallet_add_money_button`, `wallet_withdraw_button`, `wallet_restriction_notice_card`, `add_funds_amount_carousel`, `add_funds_preset_*`, `wallet_withdraw_amount_input`, `wallet_confirm_withdraw_button`, `payment_order_row_*`. **WORKING** (core) / **PARTIALLY WORKING** (manual payouts). |
 | 6 | `leaderboard` | `LeaderboardScreen.kt` / Bottom nav Tab 4 | Primary top bar (`showSearch = false`); Bottom Nav **Yes**; **NO tabs/filters**; horizontal capsule cards (`rank`, `avatar`, `Display Name`, `PTS  N`), footer `"Showing Top 100 Players"`, fixed personal rank capsule above bottom nav (`N/A` / `PTS  0` fallback). | `get_leaderboard` RPC; `profiles`, `match_participants`. | `LeaderboardSkeleton`, `HyperEmptyState`; `leaderboard_list`, `leaderboard_row_{n}`, `leaderboard_footer_caption`, `leaderboard_personal_card`. **WORKING**. |
@@ -247,7 +247,7 @@ All **22 route constants** in `HyperRoutes` (`ui/navigation/HyperApp.kt`) plus t
 - **Ticketing & Bug Reports:** `support_tickets`, `support_ticket_messages`, `support_channels`, `support_kb_rules`, `faqs`, `bug_reports`. Attachments upload strictly to private `support-attachments` (`PNG`/`JPEG`, `≤ 1 MB`). Live counts: `faqs = 6`, `support_channels = 0`, `support_tickets = 0`, `bug_reports = 0`.
 - **Friday AI:**
   - Backend: `ai_system_configuration` (`1` row: `rate_limit_per_minute = 25`, `max_context_turns = 10`, `min_relevance_score = 1.50`, `supported_languages = ["en", "hi", "hinglish"]`, `escalation_sla_standard = "24 hours"`, `escalation_sla_assisted = "24–48 hours"`), `ai_knowledge_articles = 14`, `ai_support_sessions = 1`, `ai_support_messages = 0`.
-  - Android: `SupabaseAiChatRepository` invokes `match_support_assistant` (hybrid retrieval + caller context + Markdown action cards + DUS envelope). When offline or unauthenticated, falls back to `LocalTemplateSupportEngine` (`isLiveAiEnabled = false`).
+  - Android: `SupabaseAiChatRepository` invokes `match_support_assistant` (hybrid retrieval + caller context + Markdown action cards + DSU envelope). When offline or unauthenticated, falls back to `LocalTemplateSupportEngine` (`isLiveAiEnabled = false`).
   - **Clarification:** No cloud LLM (Gemini/OpenAI/etc.) is wired into Friday AI in either Android or Supabase.
 
 ---
@@ -295,7 +295,7 @@ All **63** live `public` tables (100% RLS-enabled; 126 FKs; 210 indexes):
 | **Teams (4)** | `teams` (0), `team_members` (0), `team_invitations`, `team_join_requests` |
 | **Support & Legal (7)** | `legal_pages` (2, 0 published), `faqs` (6), `support_channels` (0), `support_kb_rules`, `support_tickets` (0), `support_ticket_messages`, `bug_reports` (0) |
 | **Friday AI Platform (15)** | `ai_system_configuration` (1), `ai_knowledge_categories`, `ai_knowledge_sources`, `ai_knowledge_articles` (14), `ai_knowledge_chunks`, `ai_knowledge_versions`, `ai_support_sessions` (1), `ai_support_messages` (0), `ai_conversation_context`, `ai_response_logs`, `ai_feedback`, `ai_escalations`, `ai_evaluation_cases`, `ai_safety_events`, `ai_tool_registry` |
-| **Dynamic Update System (7)** | `dynamic_ui_configurations` (1), `dynamic_ui_versions`, `dynamic_component_registry`, `dynamic_action_registry`, `dynamic_feature_flags` (7), `dynamic_workflows` (5), `dynamic_execution_logs` |
+| **Dynamic System Updates (7)** | `dynamic_ui_configurations` (1), `dynamic_ui_versions`, `dynamic_component_registry`, `dynamic_action_registry`, `dynamic_feature_flags` (7), `dynamic_workflows` (5), `dynamic_execution_logs` |
 | **Notifications & Push (2)** | `notifications` (32), `user_push_tokens` |
 
 *(Count check: 3 + 2 + 5 + 6 + 2 + 10 + 4 + 7 + 15 + 7 + 2 = **63** public tables.)*
@@ -418,8 +418,8 @@ Zero dangerous storage, Accessibility, Notification Listener, or `MANAGE_EXTERNA
 | 29 | Hyper Auto Reminders | `PARTIALLY WORKING` | Destructive fallback **removed** + reopen/recovery test passes (7/7); OEM Doze physical-device test pending. |
 | 30 | HNCM Cloud Messaging Backend | `BLOCKED` | Explicitly deferred/excluded for this release; local fallback active. |
 | 31 | Settings & Theme Mode | `WORKING` | System/Light/Dark + DataStore + `user_preferences` (4/4 profiles). |
-| 32 | Legal Pages (Terms & Privacy) | `BLOCKED` | DUS integration, static headers, SafeMarkdown links, offline cache/backup, versioning/rollback RPCs, and realtime live; owner copy still required (`is_published = false`, `content_len = 0`, app displays `No content available`). |
-| 33 | Dynamic Update System (DUS) | `WORKING` | 1 config, 7 flags, 5 workflows live; `legal_pages` metadata & realtime synced; `DusValidatorTest` 7/7 + `LegalPagesDsuRobolectricTest` 8/8 pass. |
+| 32 | Legal Pages (Terms & Privacy) | `BLOCKED` | DSU integration, static headers, SafeMarkdown links, offline cache/backup, versioning/rollback RPCs, and realtime live; owner copy still required (`is_published = false`, `content_len = 0`, app displays `No content available`). |
+| 33 | Dynamic System Updates (DSU) | `WORKING` | 1 config, 7 flags, 5 workflows live; `legal_pages` metadata & realtime synced; `DsuValidatorTest` 7/7 + `LegalPagesDsuRobolectricTest` 8/8 pass. |
 | 34 | Supabase Realtime Sync (23/28 tables) | `WORKING` | WebSocket client, backoff, heartbeat (now includes `legal_pages`); 5 console/lookup tables intentionally excluded. |
 | 35 | Verified HTTPS App Links | `BLOCKED` | `AndroidManifest.xml` host is placeholder `YOUR_OFFICIAL_DOMAIN` (owner domain required). |
 | 36 | Custom Scheme Deep Links | `WORKING` | `com.heaven.hyperesports://` + 13 `DeepLinkAndAuthTest` tests pass. |
@@ -467,14 +467,14 @@ Zero dangerous storage, Accessibility, Notification Listener, or `MANAGE_EXTERNA
 
 ## 25. Automated Testing Results
 
-Executed on **2026-12-28** after the DUS Legal Pages integration (Terms of Service & Privacy Policy) and H-SPVRS single-session correction:
+Executed on **2026-12-28** after the DSU Legal Pages integration (Terms of Service & Privacy Policy), H-SPVRS single-session correction, and DSU terminology standardization:
 
 - **Command:** `./gradlew :app:testDebugUnitTest` → **`BUILD SUCCESSFUL`**.
 - **Tests:** **17 suites / 121 tests / 0 failures / 0 errors / 0 skipped**.
 - **Debug Compilation:** `compile_applet` → **`Build succeeded - the applet is compiled`**.
 - **Live Supabase (`mkestgzcyybofaxwcteh`) Checks:**
   - Migration `supabase/migrations/20261228000011_hspvrs_single_session_no_restart.sql` applied via `supabase db query --remote --yes --file`. Verified `multi_attempt_orders = 0`, `auth_can_exec_restart = false`, `anon_can_exec_restart = false`, both single-session triggers active, and 8-assertion rolled-back self-test passed.
-  - Migration `supabase/migrations/20261228000012_legal_pages_dsu_versioning.sql` applied via `supabase db query --remote --yes --file` (**note:** neither `20261228000011` nor `20261228000012` is recorded in `supabase_migrations.schema_migrations` yet because 5 earlier migrations are missing from remote tracking history). Verified `legal_pages` in `supabase_realtime`, both rows at `revision = 1` (`is_published = false`, `content_len = 0`) with baseline snapshots in `legal_page_versions` (RLS enabled), `anon` executes `get_dus_client_config` & `get_published_legal_page`, `anon` blocked from all 4 staff RPCs (`console_upsert_legal_page`, `console_set_legal_page_published`, `console_get_legal_page_versions`, `console_rollback_legal_page`), `authenticated` staff can execute rollback RPC, and 6-part rolled-back `DO $$ ... $$` self-test passed (empty/unpublished returns `NULL`, invalid page type rejected with `22023`, published rev returns content & updates DUS `legal_pages` metadata, unpublish returns `NULL`).
+  - Migration `supabase/migrations/20261228000012_legal_pages_dsu_versioning.sql` applied via `supabase db query --remote --yes --file` (**note:** neither `20261228000011` nor `20261228000012` is recorded in `supabase_migrations.schema_migrations` yet because 5 earlier migrations are missing from remote tracking history). Verified `legal_pages` in `supabase_realtime`, both rows at `revision = 1` (`is_published = false`, `content_len = 0`) with baseline snapshots in `legal_page_versions` (RLS enabled), `anon` executes `get_dus_client_config` & `get_published_legal_page`, `anon` blocked from all 4 staff RPCs (`console_upsert_legal_page`, `console_set_legal_page_published`, `console_get_legal_page_versions`, `console_rollback_legal_page`), `authenticated` staff can execute rollback RPC, and 6-part rolled-back `DO $$ ... $$` self-test passed (empty/unpublished returns `NULL`, invalid page type rejected with `22023`, published rev returns content & updates DSU `legal_pages` metadata, unpublish returns `NULL`).
 - **Merged Manifest Metadata (both debug & release):** `android:versionName="1.0.0"`, `android:versionCode="100"`.
 - **Signed Release APK/AAB:** **BLOCKED** — `my-upload-key.jks` and signing secrets are not present in this environment.
 
@@ -482,7 +482,7 @@ Executed on **2026-12-28** after the DUS Legal Pages integration (Terms of Servi
 | :--- | :---: | :---: | :---: | :---: |
 | `AuditFixesUnitTest` | 3 | 0 | 0 | 0 |
 | `DeepLinkAndAuthTest` | 13 | 0 | 0 | 0 |
-| `DusValidatorTest` | 7 | 0 | 0 | 0 |
+| `DsuValidatorTest` | 7 | 0 | 0 | 0 |
 | `ExampleRobolectricTest` | 1 | 0 | 0 | 0 |
 | `ExampleUnitTest` | 1 | 0 | 0 | 0 |
 | `HspvrsAndSupportUnitTest` | 10 | 0 | 0 | 0 |
@@ -561,4 +561,4 @@ Run on physical Android devices (API 26–35+) prior to public Play Store rollou
 - **Audit & Implementation Integrity:** All live database metrics, RPC checks, test counts (`121/121`), and debug/release merged manifest metadata (`versionName = "1.0.0"`, `versionCode = 100`) were verified on 2026-12-28.
 - **No Duplicate Documentation:** Existing `/PRODUCTION.md` was updated in place.
 - **Management Console Isolation:** The separate Management Console repository was never accessed or modified.
-- **Changelog Summary (v1.0.0 Readiness Pass, H-SPVRS Single-Session Fix & DUS Legal Pages):** Public tables `63` → `65` (`account_deletion_requests`, `legal_page_versions`), tracked migrations `25` → `29` (`20261228000007..000010`), plus live migrations `20261228000011_hspvrs_single_session_no_restart.sql` and `20261228000012_legal_pages_dsu_versioning.sql` (applied via `supabase db query --remote --yes --file`; **not yet recorded in `schema_migrations`** due to 5 earlier unrecorded local migrations). Integrated Terms of Service and Privacy Policy with DUS: static centered header (`Back` / `"Terms of Service"` or `"Privacy Policy"` / `Support`) outside DUS control, `No content available` empty state, safe Markdown rendering with validated `https://` & `mailto:` links, backupable offline caching in `hyper_dus_cache` (recovers on corruption, clears active cache only on confirmed unpublish, never overwrites valid cache on failed fetch), `legal_pages` added to `supabase_realtime` (`23/28` tables subscribed), `console_set_legal_page_published`, `console_get_legal_page_versions`, and `console_rollback_legal_page` RPCs added. Tests `106` → `109` → `113` → **`121`** (17 suites).
+- **Changelog Summary (v1.0.0 Readiness Pass, H-SPVRS Single-Session Fix, DSU Legal Pages & Terminology):** Public tables `63` → `65` (`account_deletion_requests`, `legal_page_versions`), tracked migrations `25` → `29` (`20261228000007..000010`), plus live migrations `20261228000011_hspvrs_single_session_no_restart.sql` and `20261228000012_legal_pages_dsu_versioning.sql` (applied via `supabase db query --remote --yes --file`; **not yet recorded in `schema_migrations`** due to 5 earlier unrecorded local migrations). Integrated Terms of Service and Privacy Policy with DSU (**Dynamic System Updates**): static centered header (`Back` / `"Terms of Service"` or `"Privacy Policy"` / `Support`) outside DSU control, `No content available` empty state, safe Markdown rendering with validated `https://` & `mailto:` links, backupable offline caching in `hyper_dus_cache` (preserved for upgrade compatibility; recovers on corruption, clears active cache only on confirmed unpublish, never overwrites valid cache on failed fetch), `legal_pages` added to `supabase_realtime` (`23/28` tables subscribed), `console_set_legal_page_published`, `console_get_legal_page_versions`, and `console_rollback_legal_page` RPCs added. Standardized Android code, tests, and documentation from `DUS` / `Dynamic Update System` to **DSU — Dynamic System Updates** while preserving live backend RPC names (`get_dus_client_config`, `console_*_dus_*`), feature flag key (`dus_enabled`), JSON wire key (`dus_envelope`), and `hyper_dus_cache` storage name for compatibility. Tests `106` → `109` → `113` → **`121`** (17 suites).
