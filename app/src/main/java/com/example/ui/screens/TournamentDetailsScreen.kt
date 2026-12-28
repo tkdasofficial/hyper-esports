@@ -81,6 +81,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import coil.size.Precision
+import androidx.compose.ui.platform.LocalDensity
 import com.example.data.model.GameMode
 import com.example.data.model.MatchType
 import com.example.data.model.PlayerProfile
@@ -305,11 +307,18 @@ fun TournamentDetailsScreen(
                                                             modifier = Modifier.size(32.dp)
                                                         )
                                                     } else {
-                                                        AsyncImage(
-                                                            model = ImageRequest.Builder(LocalContext.current)
+                                                        val context = LocalContext.current
+                                                        val logoPx = with(LocalDensity.current) { 96.dp.roundToPx() }
+                                                        val imageRequest = remember(context, logoUrl, logoPx) {
+                                                            ImageRequest.Builder(context)
                                                                 .data(logoUrl)
+                                                                .size(logoPx)
+                                                                .precision(Precision.INEXACT)
                                                                 .crossfade(false)
-                                                                .build(),
+                                                                .build()
+                                                        }
+                                                        AsyncImage(
+                                                            model = imageRequest,
                                                             contentDescription = "${tournament.gameName} — ${tournament.title}",
                                                             contentScale = ContentScale.Crop,
                                                             onError = { loadFailed = true },

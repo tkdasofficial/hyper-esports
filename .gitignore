@@ -19,23 +19,39 @@ debug.keystore
 .android-preview/
 
 # HEAVEN Security & Android Signing Credentials (NEVER commit)
-.HEAVEN/
 *.jks
 *.keystore
+*.jks.base64
+*.keystore.base64
+*-base64.txt
+*-base64.json
 *.p12
 *.pfx
 *.pem
 *.gpg
+*.key
 key.properties
 key-store.json
+keystore.json
 signing-backups/
+*signing-backup*
+*keystore-backup*
+*signing-credentials*
 artifacts/release/*.jks
 artifacts/release/*.keystore
 *password*.txt
 *secret*.txt
+*credential*.txt
+*credential*.json
 
-# Temporary release keystore explicitly tracked per user request
-!signing/
-!signing/google-ai-studio-hyper-esports-keystore.jks
-!signing/google-ai-studio-hyper-esports-keystore.jks.base64
-!signing/keystore.json
+# Keep platform debug base64 helper unaffected
+!debug.keystore.base64
+
+# Keep non-sensitive release signing metadata trackable
+!.HEAVEN/
+!.HEAVEN/Security/
+!.HEAVEN/Security/Signing/
+!.HEAVEN/Security/Signing/Hyper-eSports/
+!.HEAVEN/Security/Signing/Hyper-eSports/Release/
+!.HEAVEN/Security/Signing/Hyper-eSports/Release/release-config.json
+!.HEAVEN/**/.gitkeep

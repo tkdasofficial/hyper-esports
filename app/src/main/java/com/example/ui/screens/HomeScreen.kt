@@ -45,6 +45,7 @@ import com.example.ui.components.RegistrationResultDialog
 import com.example.ui.components.TournamentCard
 import com.example.ui.components.TournamentFeedSkeleton
 import com.example.ui.viewmodel.HyperUiState
+import com.example.util.LocalPerformanceProfile
 import kotlinx.coroutines.launch
 
 /**
@@ -65,6 +66,7 @@ fun HomeScreen(
     onJoinTournament: suspend (String) -> RegistrationResult,
     onRetry: () -> Unit = {}
 ) {
+    val perf = LocalPerformanceProfile.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     var joinDialogResult by remember { mutableStateOf<RegistrationResult?>(null) }
@@ -193,10 +195,12 @@ fun HomeScreen(
                             key = { row -> row.joinToString("_") { it.id } },
                             contentType = { if (isTwoColumn) "tournament_row_2col" else "tournament_card" }
                         ) { rowItems ->
-                            val itemAnimMod = Modifier.animateItem(
-                                fadeInSpec = tween(HyperMotion.CONTENT_SWAP_MS, easing = HyperMotion.EaseOutExpo),
-                                fadeOutSpec = tween(140)
-                            )
+                            val itemAnimMod = if (perf.enableComplexAnimations) {
+                                Modifier.animateItem(
+                                    fadeInSpec = tween(HyperMotion.CONTENT_SWAP_MS, easing = HyperMotion.EaseOutExpo),
+                                    fadeOutSpec = tween(140)
+                                )
+                            } else Modifier
                             if (isTwoColumn) {
                                 Row(
                                     modifier = itemAnimMod

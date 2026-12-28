@@ -224,6 +224,14 @@ data class HyperUiState(
         get() = notifications.count { !it.isRead }
 }
 
+private data class CoreStreamSnapshot(
+    val tournaments: List<Tournament>,
+    val registrations: List<TournamentRegistration>,
+    val wallet: Wallet,
+    val transactions: List<Transaction>,
+    val notifications: List<AppNotification>
+)
+
 class HyperViewModel(application: Application) : AndroidViewModel(application) {
 
     private val prefsStore = PreferencesStore(application.applicationContext)
@@ -407,8 +415,10 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // Observe repository streams
+        // Observe repository streams with typed snapshot & off-main-thread reminder sync
         viewModelScope.launch {
+            var lastTourKey: Int = 0
+            var lastTxKey: Int = 0
             combine(
                 tournamentRepo.tournaments,
                 matchRepo.registrations,
@@ -416,17 +426,8 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
                 walletRepo.transactions,
                 notificationRepo.notifications
             ) { tours, regs, wallet, txs, notifs ->
-                listOf(tours, regs, wallet, txs, notifs)
-            }.collect { values ->
-                @Suppress("UNCHECKED_CAST")
-                val tours = values[0] as List<Tournament>
-                @Suppress("UNCHECKED_CAST")
-                val regs = values[1] as List<TournamentRegistration>
-                val wallet = values[2] as Wallet
-                @Suppress("UNCHECKED_CAST")
-                val txs = values[3] as List<Transaction>
-                @Suppress("UNCHECKED_CAST")
-                val notifs = values[4] as List<AppNotification>
+                CoreStreamSnapshot(tours, regs, wallet, txs, notifs)
+            }.collect { (tours, regs, wallet, txs, notifs) ->
                 _uiState.update {
                     it.copy(
                         tournaments = tours,
@@ -438,20 +439,37 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 val current = _uiState.value
                 if (current.isAuthenticated) {
-                    try {
-                        remindersEngine.syncTournamentReminders(
-                            tournaments = tours,
-                            registrations = regs,
-                            matchRemindersEnabled = current.notificationPrefs.matchReminders
-                        )
-                        remindersEngine.syncTransactionReminders(
-                            transactions = txs,
-                            walletAlertsEnabled = current.notificationPrefs.walletAlerts
-                        )
-                    } catch (ce: CancellationException) {
-                        throw ce
-                    } catch (t: Throwable) {
-                        HNCMLogger.error("reminder_sync_failed", throwable = t)
+                    val tourKey = 31 * (31 * tours.hashCode() + regs.hashCode()) +
+                        current.notificationPrefs.matchReminders.hashCode()
+                    val txKey = 31 * txs.hashCode() + current.notificationPrefs.walletAlerts.hashCode()
+                    val syncTours = tourKey != lastTourKey
+                    val syncTxs = txKey != lastTxKey
+                    if (syncTours || syncTxs) {
+                        lastTourKey = tourKey
+                        lastTxKey = txKey
+                        val matchRemEnabled = current.notificationPrefs.matchReminders
+                        val walletAlertEnabled = current.notificationPrefs.walletAlerts
+                        try {
+                            withContext(Dispatchers.IO) {
+                                if (syncTours) {
+                                    remindersEngine.syncTournamentReminders(
+                                        tournaments = tours,
+                                        registrations = regs,
+                                        matchRemindersEnabled = matchRemEnabled
+                                    )
+                                }
+                                if (syncTxs) {
+                                    remindersEngine.syncTransactionReminders(
+                                        transactions = txs,
+                                        walletAlertsEnabled = walletAlertEnabled
+                                    )
+                                }
+                            }
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (t: Throwable) {
+                            HNCMLogger.error("reminder_sync_failed", throwable = t)
+                        }
                     }
                 }
             }
@@ -617,13 +635,24 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
         foregroundPollJob?.cancel()
         foregroundPollJob = viewModelScope.launch {
             while (isActive && isAppInForeground && _uiState.value.isAuthenticated) {
-                delay(performanceProfile.foregroundPollIntervalMs)
-                // Safety fallback sync (also catches room_id/room_password publishes on public.matches)
-                tournamentRepo.refresh()
-                matchRepo.refresh()
-                walletRepo.refresh()
-                notificationRepo.refresh()
-                bumpSyncedRevision()
+                val intervalMs = if (_uiState.value.isRealtimeConnected) {
+                    performanceProfile.foregroundPollIntervalMs * performanceProfile.foregroundPollConnectedMultiplier
+                } else {
+                    performanceProfile.foregroundPollIntervalMs
+                }
+                delay(intervalMs)
+                // Concurrent safety fallback sync (also catches room_id/room_password publishes)
+                coroutineScope {
+                    launch { tournamentRepo.refresh() }
+                    launch { matchRepo.refresh() }
+                    if (!_uiState.value.isRealtimeConnected) {
+                        launch { walletRepo.refresh() }
+                        launch { notificationRepo.refresh() }
+                    }
+                }
+                if (!_uiState.value.isRealtimeConnected) {
+                    bumpSyncedRevision()
+                }
             }
         }
     }
@@ -745,11 +774,21 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
     private fun prefetchGameLogos(tournaments: List<Tournament>) {
         val appCtx = getApplication<Application>()
         val loader = runCatching { Coil.imageLoader(appCtx) }.getOrNull() ?: return
-        for (url in tournaments.mapNotNull { it.gameLogoUrl?.takeIf { u -> u.isNotBlank() } }.distinct()) {
+        val decodePx = performanceProfile.imageDecodeSizePx
+        val urls = tournaments
+            .asSequence()
+            .mapNotNull { it.gameLogoUrl?.takeIf { u -> u.isNotBlank() } }
+            .distinct()
+            .take(performanceProfile.imagePrefetchLimit)
+        for (url in urls) {
             if (prefetchedLogoUrls.add(url)) {
                 loader.enqueue(
                     ImageRequest.Builder(appCtx)
                         .data(url)
+                        .size(decodePx)
+                        .precision(coil.size.Precision.INEXACT)
+                        .allowHardware(true)
+                        .crossfade(false)
                         .build()
                 )
             }

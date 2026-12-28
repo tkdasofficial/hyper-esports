@@ -15,6 +15,11 @@ import com.example.data.auth.SupabaseAuthService
 import com.example.data.supabase.config.SupabaseConfig
 import com.example.reminders.ReminderNotificationPoster
 import com.example.util.PerformanceProfile
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import org.heaven.messaging.HNCM
 import org.heaven.messaging.HNCMAuthProvider
 import org.heaven.messaging.HNCMConfiguration
@@ -30,6 +35,8 @@ class HyperApplication : Application(), ImageLoaderFactory {
 
     lateinit var performanceProfile: PerformanceProfile
         private set
+
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
         super.onCreate()
@@ -94,17 +101,22 @@ class HyperApplication : Application(), ImageLoaderFactory {
             configuration = config,
             authProvider = authProvider
         )
-        if (sessionStore.load() != null) {
-            HNCM.scheduleRecoveryWork()
+        // Avoid blocking cold-start main thread on Android Keystore binder IPC.
+        appScope.launch {
+            if (runCatching { sessionStore.load() }.getOrNull() != null) {
+                HNCM.scheduleRecoveryWork()
+            }
         }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     override fun newImageLoader(): ImageLoader {
         val profile = if (::performanceProfile.isInitialized) {
             performanceProfile
         } else {
             PerformanceProfile.detect(this)
         }
+        val decodeDispatcher = Dispatchers.IO.limitedParallelism(profile.imageDecodeParallelism)
         return ImageLoader.Builder(this)
             .memoryCache {
                 MemoryCache.Builder(this)
@@ -118,6 +130,9 @@ class HyperApplication : Application(), ImageLoaderFactory {
                     .maxSizeBytes(profile.imageDiskCacheBytes)
                     .build()
             }
+            .decoderDispatcher(decodeDispatcher)
+            .transformationDispatcher(decodeDispatcher)
+            .allowHardware(true)
             .allowRgb565(profile.isLowEndDevice)
             .crossfade(profile.imageCrossfadeEnabled)
             .respectCacheHeaders(false)
@@ -127,9 +142,11 @@ class HyperApplication : Application(), ImageLoaderFactory {
     @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
-            level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
-        ) {
+        val isLowEnd = ::performanceProfile.isInitialized && performanceProfile.isLowEndDevice
+        val shouldClear = level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+            level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
+            (isLowEnd && level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
+        if (shouldClear) {
             Coil.imageLoader(this).memoryCache?.clear()
         }
     }

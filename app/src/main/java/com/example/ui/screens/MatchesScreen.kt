@@ -68,6 +68,7 @@ import com.example.ui.components.TournamentFeedSkeleton
 import com.example.ui.components.formatInr
 import com.example.ui.theme.HyperTheme
 import com.example.ui.viewmodel.HyperUiState
+import com.example.util.LocalPerformanceProfile
 import kotlinx.coroutines.launch
 
 /**
@@ -88,6 +89,7 @@ fun MatchesScreen(
     onViewTournament: (String) -> Unit,
     onExploreTournaments: () -> Unit
 ) {
+    val perf = LocalPerformanceProfile.current
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
 
@@ -165,15 +167,20 @@ fun MatchesScreen(
                     AnimatedContent(
                         targetState = matchesModeKey to state.selectedMatchesFilter,
                         transitionSpec = {
-                            val dir = if (targetState.second.ordinal >= initialState.second.ordinal) 1 else -1
-                            if (initialState.second != targetState.second) {
-                                (slideInHorizontally(tween(HyperMotion.TAB_DURATION_MS, easing = HyperMotion.EaseOutExpo)) { (it * 0.12f).toInt() * dir } +
-                                    fadeIn(tween(HyperMotion.CONTENT_SWAP_MS))) togetherWith
-                                    (slideOutHorizontally(tween(170)) { -(it * 0.08f).toInt() * dir } +
-                                        fadeOut(tween(140)))
+                            if (!perf.enableComplexAnimations) {
+                                fadeIn(tween(perf.navTransitionDurationMs)) togetherWith
+                                    fadeOut(tween(perf.navTransitionDurationMs))
                             } else {
-                                fadeIn(tween(HyperMotion.CONTENT_SWAP_MS, easing = HyperMotion.EaseOutExpo)) togetherWith
-                                    fadeOut(tween(140))
+                                val dir = if (targetState.second.ordinal >= initialState.second.ordinal) 1 else -1
+                                if (initialState.second != targetState.second) {
+                                    (slideInHorizontally(tween(HyperMotion.TAB_DURATION_MS, easing = HyperMotion.EaseOutExpo)) { (it * 0.12f).toInt() * dir } +
+                                        fadeIn(tween(HyperMotion.CONTENT_SWAP_MS))) togetherWith
+                                        (slideOutHorizontally(tween(170)) { -(it * 0.08f).toInt() * dir } +
+                                            fadeOut(tween(140)))
+                                } else {
+                                    fadeIn(tween(HyperMotion.CONTENT_SWAP_MS, easing = HyperMotion.EaseOutExpo)) togetherWith
+                                        fadeOut(tween(140))
+                                }
                             }
                         },
                         contentKey = { it.first },
@@ -228,10 +235,12 @@ fun MatchesScreen(
                                         key = { row -> row.joinToString("_") { it.first.id } },
                                         contentType = { if (isTwoColumn) "match_row_2col" else "match_card" }
                                     ) { rowItems ->
-                                        val itemAnimMod = Modifier.animateItem(
-                                            fadeInSpec = tween(HyperMotion.CONTENT_SWAP_MS),
-                                            fadeOutSpec = tween(140)
-                                        )
+                                        val itemAnimMod = if (perf.enableComplexAnimations) {
+                                            Modifier.animateItem(
+                                                fadeInSpec = tween(HyperMotion.CONTENT_SWAP_MS),
+                                                fadeOutSpec = tween(140)
+                                            )
+                                        } else Modifier
                                         if (isTwoColumn) {
                                             Row(
                                                 modifier = itemAnimMod.fillMaxWidth(),

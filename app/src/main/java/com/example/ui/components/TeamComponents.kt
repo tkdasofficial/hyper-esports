@@ -40,6 +40,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
@@ -49,6 +50,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
 import com.example.data.model.MAX_TEAM_LOGO_BYTES
 import com.example.data.model.MAX_TEAM_MEMBERS
 import com.example.data.model.TeamRole
@@ -90,8 +93,18 @@ fun TeamLogoAvatar(
                 .border(1.dp, borderColor, shape),
             contentAlignment = Alignment.Center
         ) {
+            val context = LocalContext.current
+            val sizePx = with(LocalDensity.current) { size.roundToPx() }
+            val imageRequest = remember(context, logoUri, sizePx) {
+                ImageRequest.Builder(context)
+                    .data(Uri.parse(logoUri))
+                    .size(sizePx)
+                    .precision(Precision.INEXACT)
+                    .crossfade(false)
+                    .build()
+            }
             AsyncImage(
-                model = Uri.parse(logoUri),
+                model = imageRequest,
                 contentDescription = "$teamName logo",
                 contentScale = ContentScale.Crop,
                 onError = { loadFailed = true },

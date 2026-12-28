@@ -125,16 +125,21 @@ fun HyperCircleIconButton(
     testTag: String? = null
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val animContainerColor by animateColorAsState(
-        targetValue = containerColor,
-        animationSpec = tween(HyperMotion.CHIP_COLOR_MS),
-        label = "circle_btn_bg"
-    )
-    val animTint by animateColorAsState(
-        targetValue = iconTint,
-        animationSpec = tween(HyperMotion.CHIP_COLOR_MS),
-        label = "circle_btn_tint"
-    )
+    val animate = LocalPerformanceProfile.current.enableComplexAnimations
+    val animContainerColor = if (animate) {
+        animateColorAsState(
+            targetValue = containerColor,
+            animationSpec = tween(HyperMotion.CHIP_COLOR_MS),
+            label = "circle_btn_bg"
+        ).value
+    } else containerColor
+    val animTint = if (animate) {
+        animateColorAsState(
+            targetValue = iconTint,
+            animationSpec = tween(HyperMotion.CHIP_COLOR_MS),
+            label = "circle_btn_tint"
+        ).value
+    } else iconTint
     Box(
         modifier = modifier
             .size(48.dp)
@@ -206,7 +211,7 @@ fun HyperPrimaryTopBar(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.96f))
+            .background(MaterialTheme.colorScheme.background)
             .windowInsetsPadding(WindowInsets.statusBars)
     ) {
         Box(
@@ -286,7 +291,7 @@ fun HyperTopBar(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.96f))
+            .background(MaterialTheme.colorScheme.background)
             .windowInsetsPadding(WindowInsets.statusBars)
     ) {
         Row(
@@ -348,10 +353,12 @@ fun HyperBottomBar(
     onTabSelected: (BottomNavTab) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val profile = LocalPerformanceProfile.current
+    val animate = profile.enableComplexAnimations
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(HyperTheme.colors.navContainer.copy(alpha = 0.96f)),
+            .background(HyperTheme.colors.navContainer),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.subtleDivider)
@@ -366,21 +373,29 @@ fun HyperBottomBar(
             BottomNavTab.entries.forEach { tab ->
                 val selected = currentRoute == tab.route
                 val interactionSource = remember { MutableInteractionSource() }
-                val activeBg by animateColorAsState(
-                    targetValue = if (selected) HyperTheme.colors.navActiveItem else Color.Transparent,
-                    animationSpec = tween(durationMillis = HyperMotion.TAB_DURATION_MS, easing = HyperMotion.EaseOutExpo),
-                    label = "nav_bg_${tab.name}"
-                )
-                val iconTint by animateColorAsState(
-                    targetValue = if (selected) HyperTheme.colors.navActiveIcon else HyperTheme.colors.navInactiveIcon,
-                    animationSpec = tween(durationMillis = HyperMotion.TAB_DURATION_MS, easing = HyperMotion.EaseOutExpo),
-                    label = "nav_tint_${tab.name}"
-                )
-                val pillScale by animateFloatAsState(
-                    targetValue = if (selected) 1f else 0.82f,
-                    animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium),
-                    label = "nav_pill_scale_${tab.name}"
-                )
+                val targetBg = if (selected) HyperTheme.colors.navActiveItem else Color.Transparent
+                val targetTint = if (selected) HyperTheme.colors.navActiveIcon else HyperTheme.colors.navInactiveIcon
+                val activeBg = if (animate) {
+                    animateColorAsState(
+                        targetValue = targetBg,
+                        animationSpec = tween(durationMillis = HyperMotion.TAB_DURATION_MS, easing = HyperMotion.EaseOutExpo),
+                        label = "nav_bg_${tab.name}"
+                    ).value
+                } else targetBg
+                val iconTint = if (animate) {
+                    animateColorAsState(
+                        targetValue = targetTint,
+                        animationSpec = tween(durationMillis = HyperMotion.TAB_DURATION_MS, easing = HyperMotion.EaseOutExpo),
+                        label = "nav_tint_${tab.name}"
+                    ).value
+                } else targetTint
+                val pillScale = if (animate) {
+                    animateFloatAsState(
+                        targetValue = if (selected) 1f else 0.82f,
+                        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium),
+                        label = "nav_pill_scale_${tab.name}"
+                    ).value
+                } else 1f
                 Box(
                     modifier = Modifier.weight(1f),
                     contentAlignment = Alignment.Center
@@ -402,12 +417,16 @@ fun HyperBottomBar(
                         Box(
                             modifier = Modifier
                                 .size(40.dp)
-                                .graphicsLayer {
-                                    scaleX = pillScale
-                                    scaleY = pillScale
+                                .let { base ->
+                                    if (animate) {
+                                        base.graphicsLayer {
+                                            scaleX = pillScale
+                                            scaleY = pillScale
+                                        }
+                                    } else base
                                 }
                                 .let {
-                                    if (selected && HyperTheme.colors.isDark && LocalPerformanceProfile.current.enableGlowsAndShadows) {
+                                    if (selected && HyperTheme.colors.isDark && profile.enableGlowsAndShadows) {
                                         it.shadow(
                                             elevation = 10.dp,
                                             shape = CircleShape,
@@ -744,21 +763,31 @@ fun HyperCapsuleChip(
     testTag: String? = null
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val bgColor by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.primary else HyperTheme.colors.cardSurface,
-        animationSpec = tween(HyperMotion.CHIP_COLOR_MS, easing = HyperMotion.EaseOutExpo),
-        label = "chip_bg"
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.primary else HyperTheme.colors.subtleDivider,
-        animationSpec = tween(HyperMotion.CHIP_COLOR_MS, easing = HyperMotion.EaseOutExpo),
-        label = "chip_border"
-    )
-    val contentColor by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.onPrimary else HyperTheme.colors.mutedText,
-        animationSpec = tween(HyperMotion.CHIP_COLOR_MS, easing = HyperMotion.EaseOutExpo),
-        label = "chip_content"
-    )
+    val animate = LocalPerformanceProfile.current.enableComplexAnimations
+    val targetBg = if (selected) MaterialTheme.colorScheme.primary else HyperTheme.colors.cardSurface
+    val targetBorder = if (selected) MaterialTheme.colorScheme.primary else HyperTheme.colors.subtleDivider
+    val targetContent = if (selected) MaterialTheme.colorScheme.onPrimary else HyperTheme.colors.mutedText
+    val bgColor = if (animate) {
+        animateColorAsState(
+            targetValue = targetBg,
+            animationSpec = tween(HyperMotion.CHIP_COLOR_MS, easing = HyperMotion.EaseOutExpo),
+            label = "chip_bg"
+        ).value
+    } else targetBg
+    val borderColor = if (animate) {
+        animateColorAsState(
+            targetValue = targetBorder,
+            animationSpec = tween(HyperMotion.CHIP_COLOR_MS, easing = HyperMotion.EaseOutExpo),
+            label = "chip_border"
+        ).value
+    } else targetBorder
+    val contentColor = if (animate) {
+        animateColorAsState(
+            targetValue = targetContent,
+            animationSpec = tween(HyperMotion.CHIP_COLOR_MS, easing = HyperMotion.EaseOutExpo),
+            label = "chip_content"
+        ).value
+    } else targetContent
     Box(
         modifier = modifier
             .height(48.dp)

@@ -32,47 +32,58 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.ui.theme.HyperTheme
+import com.example.util.LocalPerformanceProfile
 
 /**
- * Lightweight 1-second branded flash/splash screen shown on every cold start while
+ * Lightweight branded flash/splash screen shown on cold start while
  * session restoration and initial data prefetch run concurrently underneath.
  */
 @Composable
 fun HyperSplashOverlay(modifier: Modifier = Modifier) {
-    val scale = remember { Animatable(0.88f) }
-    val alpha = remember { Animatable(0f) }
+    val animate = LocalPerformanceProfile.current.enableComplexAnimations
+    val scale = remember { Animatable(if (animate) 0.88f else 1f) }
+    val alpha = remember { Animatable(if (animate) 0f else 1f) }
 
-    LaunchedEffect(Unit) {
-        scale.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing)
-        )
-    }
-    LaunchedEffect(Unit) {
-        alpha.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing)
-        )
+    if (animate) {
+        LaunchedEffect(Unit) {
+            scale.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing)
+            )
+        }
+        LaunchedEffect(Unit) {
+            alpha.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing)
+            )
+        }
     }
 
     val bg = MaterialTheme.colorScheme.background
-    val glow = MaterialTheme.colorScheme.onBackground.copy(alpha = if (HyperTheme.colors.isDark) 0.08f else 0.05f)
+    val bgModifier = if (animate) {
+        val glow = MaterialTheme.colorScheme.onBackground.copy(
+            alpha = if (HyperTheme.colors.isDark) 0.08f else 0.05f
+        )
+        Modifier.background(Brush.radialGradient(colors = listOf(glow, bg)))
+    } else {
+        Modifier.background(bg)
+    }
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                Brush.radialGradient(
-                    colors = listOf(glow, bg)
-                )
-            )
+            .then(bgModifier)
             .testTag("hyper_splash_overlay"),
         contentAlignment = Alignment.Center
     ) {
         Column(
-            modifier = Modifier
-                .scale(scale.value)
-                .alpha(alpha.value),
+            modifier = if (animate) {
+                Modifier
+                    .scale(scale.value)
+                    .alpha(alpha.value)
+            } else {
+                Modifier
+            },
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {

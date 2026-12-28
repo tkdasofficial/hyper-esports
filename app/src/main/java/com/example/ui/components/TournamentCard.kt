@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -64,6 +65,7 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import coil.size.Precision
 import com.example.data.model.GameMode
 import com.example.data.model.MatchType
 import com.example.data.model.RegistrationResult
@@ -71,9 +73,11 @@ import com.example.data.model.SpecialFormat
 import com.example.data.model.Tournament
 import com.example.data.model.TournamentStatus
 import com.example.ui.theme.HyperTheme
-import java.text.NumberFormat
+import com.example.util.LocalPerformanceProfile
 import java.util.Locale
 
+private val TournamentCardShape = RoundedCornerShape(19.dp)
+private val IstSuffixRegex = Regex("""\s*IST$""", RegexOption.IGNORE_CASE)
 private val ScheduleRegex = Regex(
     """(\d{1,2})\s+([A-Za-z]{3}),?\s*(\d{1,2}):(\d{2})\s*(AM|PM)""",
     RegexOption.IGNORE_CASE
@@ -92,7 +96,7 @@ internal fun formatCompactCardSchedule(scheduleText: String): String {
         return "$day $month · ${hours.toString().padStart(2, '0')}:$minutes"
     }
     return scheduleText
-        .replace(Regex("""\s*IST$""", RegexOption.IGNORE_CASE), "")
+        .replace(IstSuffixRegex, "")
         .replace(", ", " · ")
         .trim()
         .uppercase(Locale.US)
@@ -125,7 +129,7 @@ fun TournamentCard(
     }
 
     val formattedPrize = remember(tournament.prizePool) {
-        NumberFormat.getNumberInstance(Locale("en", "IN")).format(tournament.prizePool)
+        formatInrNumber(tournament.prizePool)
     }
 
     val typeBadge = remember(tournament) {
@@ -190,19 +194,24 @@ fun TournamentCard(
         HyperTheme.colors.deepSurface
     }
 
-    val cardShape = RoundedCornerShape(19.dp)
+    val cardShape = TournamentCardShape
     val cardInteractionSource = remember { MutableInteractionSource() }
     val ctaInteractionSource = remember { MutableInteractionSource() }
-    val animatedBorderColor by animateColorAsState(
-        targetValue = borderColor,
-        animationSpec = tween(HyperMotion.CHIP_COLOR_MS),
-        label = "card_border"
-    )
-    val animatedFillRatio by animateFloatAsState(
-        targetValue = fillRatio,
-        animationSpec = HyperMotion.contentProgressSpec(),
-        label = "card_fill_ratio"
-    )
+    val animate = LocalPerformanceProfile.current.enableComplexAnimations
+    val animatedBorderColor = if (animate) {
+        animateColorAsState(
+            targetValue = borderColor,
+            animationSpec = tween(HyperMotion.CHIP_COLOR_MS),
+            label = "card_border"
+        ).value
+    } else borderColor
+    val animatedFillRatio = if (animate) {
+        animateFloatAsState(
+            targetValue = fillRatio,
+            animationSpec = HyperMotion.contentProgressSpec(),
+            label = "card_fill_ratio"
+        ).value
+    } else fillRatio
 
     Surface(
         onClick = { onViewDetails(tournament.id) },
@@ -492,11 +501,18 @@ private fun TournamentThumbnailBox(
                     modifier = Modifier.size(28.dp)
                 )
             } else {
-                AsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current)
+                val context = LocalContext.current
+                val thumbPx = with(LocalDensity.current) { 84.dp.roundToPx() }
+                val imageRequest = remember(context, logoUrl, thumbPx) {
+                    ImageRequest.Builder(context)
                         .data(logoUrl)
+                        .size(thumbPx)
+                        .precision(Precision.INEXACT)
                         .crossfade(false)
-                        .build(),
+                        .build()
+                }
+                AsyncImage(
+                    model = imageRequest,
                     contentDescription = "${tournament.gameName} — ${tournament.title}",
                     contentScale = ContentScale.Crop,
                     onError = { loadFailed = true },

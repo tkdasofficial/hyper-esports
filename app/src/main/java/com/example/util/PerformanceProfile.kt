@@ -24,7 +24,13 @@ data class PerformanceProfile(
     val typingThinkDelayMinMs: Long = 650L,
     val typingThinkDelayMaxMs: Long = 1_150L,
     val typingChunkSize: Int = 3,
-    val typingStepDelayMs: Long = 20L
+    val typingStepDelayMs: Long = 20L,
+    val splashMinDurationMs: Long = 1_000L,
+    val imageDecodeSizePx: Int = 256,
+    val imagePrefetchLimit: Int = 12,
+    val imageDecodeParallelism: Int = 4,
+    val navTransitionDurationMs: Int = 240,
+    val foregroundPollConnectedMultiplier: Int = 2
 ) {
     companion object {
         private const val LOW_END_RAM_THRESHOLD_MB = 3072L
@@ -56,7 +62,13 @@ data class PerformanceProfile(
                     typingThinkDelayMinMs = 350L,
                     typingThinkDelayMaxMs = 600L,
                     typingChunkSize = 8,
-                    typingStepDelayMs = 28L
+                    typingStepDelayMs = 28L,
+                    splashMinDurationMs = 400L,
+                    imageDecodeSizePx = 192,
+                    imagePrefetchLimit = 4,
+                    imageDecodeParallelism = 2,
+                    navTransitionDurationMs = 110,
+                    foregroundPollConnectedMultiplier = 3
                 )
             } else {
                 PerformanceProfile(

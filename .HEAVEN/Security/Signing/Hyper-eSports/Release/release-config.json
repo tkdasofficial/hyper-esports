@@ -1,0 +1,17 @@
+{
+  "project": {
+    "name": "Hyper eSports",
+    "organization": "HEAVEN",
+    "package_id": "com.heaven.hyperesports",
+    "app_version": "1.0.0-alpha"
+  },
+  "release_signing": {
+    "keystore_filename": "heaven-hyper-esports.jks",
+    "keystore_type": "JKS",
+    "key_alias": "hyper_esports_release",
+    "key_algorithm": "RSA",
+    "key_size": 4096,
+    "signature_algorithm": "SHA256withRSA",
+    "validity_days": 10000
+  }
+}

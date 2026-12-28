@@ -77,6 +77,7 @@ import com.example.ui.screens.TermsScreen
 import com.example.ui.screens.TournamentDetailsScreen
 import com.example.ui.screens.WalletScreen
 import com.example.ui.viewmodel.HyperViewModel
+import com.example.util.LocalPerformanceProfile
 
 object HyperRoutes {
     const val AUTH = "auth"
@@ -107,10 +108,11 @@ object HyperRoutes {
 @Composable
 fun HyperApp(viewModel: HyperViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val perf = LocalPerformanceProfile.current
     var splashMinTimeDone by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        delay(1_000L)
+    LaunchedEffect(perf.splashMinDurationMs) {
+        delay(perf.splashMinDurationMs)
         splashMinTimeDone = true
     }
 
@@ -125,12 +127,16 @@ fun HyperApp(viewModel: HyperViewModel) {
 
         AnimatedVisibility(
             visible = !splashMinTimeDone || !state.isInitialized,
-            enter = fadeIn(animationSpec = tween(durationMillis = 120)),
-            exit = fadeOut(animationSpec = tween(durationMillis = 240, easing = HyperMotion.EaseOutExpo)) +
-                scaleOut(
-                    targetScale = 1.04f,
-                    animationSpec = tween(durationMillis = 240, easing = HyperMotion.EaseOutExpo)
-                )
+            enter = fadeIn(animationSpec = tween(durationMillis = if (perf.enableComplexAnimations) 120 else 60)),
+            exit = if (perf.enableComplexAnimations) {
+                fadeOut(animationSpec = tween(durationMillis = 240, easing = HyperMotion.EaseOutExpo)) +
+                    scaleOut(
+                        targetScale = 1.04f,
+                        animationSpec = tween(durationMillis = 240, easing = HyperMotion.EaseOutExpo)
+                    )
+            } else {
+                fadeOut(animationSpec = tween(durationMillis = perf.navTransitionDurationMs))
+            }
         ) {
             HyperSplashOverlay()
         }
@@ -142,14 +148,17 @@ private fun HyperAppShell(
     viewModel: HyperViewModel,
     state: com.example.ui.viewmodel.HyperUiState
 ) {
+    val perf = LocalPerformanceProfile.current
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
 
-    val startDestination = when {
-        !state.isAuthenticated -> HyperRoutes.AUTH
-        state.registrationStep in 1..2 -> HyperRoutes.ONBOARDING
-        else -> HyperRoutes.HOME
+    val startDestination = remember {
+        when {
+            !state.isAuthenticated -> HyperRoutes.AUTH
+            state.registrationStep in 1..2 -> HyperRoutes.ONBOARDING
+            else -> HyperRoutes.HOME
+        }
     }
 
     val bottomTabsRoutes = remember {
@@ -336,94 +345,110 @@ private fun HyperAppShell(
                 navController = navController,
                 startDestination = startDestination,
                 enterTransition = {
-                    val from = initialState.destination.route
-                    val to = targetState.destination.route
-                    val fromTab = tabOrder[from]
-                    val toTab = tabOrder[to]
-                    when {
-                        fromTab != null && toTab != null -> {
+                    if (!perf.enableComplexAnimations) {
+                        fadeIn(tween(perf.navTransitionDurationMs))
+                    } else {
+                        val from = initialState.destination.route
+                        val to = targetState.destination.route
+                        val fromTab = tabOrder[from]
+                        val toTab = tabOrder[to]
+                        when {
+                            fromTab != null && toTab != null -> {
+                                val dir = if (toTab >= fromTab) 1 else -1
+                                slideInHorizontally(
+                                    animationSpec = tween(HyperMotion.TAB_DURATION_MS, easing = HyperMotion.EaseOutExpo)
+                                ) { (it * 0.14f).toInt() * dir } +
+                                    fadeIn(tween(HyperMotion.TAB_DURATION_MS, easing = HyperMotion.EaseOutExpo))
+                            }
+                            from == HyperRoutes.AUTH || from == HyperRoutes.ONBOARDING ||
+                                to == HyperRoutes.AUTH || to == HyperRoutes.ONBOARDING -> {
+                                fadeIn(tween(HyperMotion.PAGE_ENTER_MS, easing = HyperMotion.EaseOutExpo)) +
+                                    scaleIn(
+                                        initialScale = 0.96f,
+                                        animationSpec = tween(HyperMotion.PAGE_ENTER_MS, easing = HyperMotion.EaseOutExpo)
+                                    )
+                            }
+                            else -> {
+                                slideInHorizontally(
+                                    animationSpec = tween(HyperMotion.PAGE_ENTER_MS, easing = HyperMotion.EaseOutExpo)
+                                ) { (it * 0.24f).toInt() } +
+                                    fadeIn(tween(HyperMotion.PAGE_ENTER_MS, easing = HyperMotion.EaseOutExpo))
+                            }
+                        }
+                    }
+                },
+                exitTransition = {
+                    if (!perf.enableComplexAnimations) {
+                        fadeOut(tween(perf.navTransitionDurationMs))
+                    } else {
+                        val from = initialState.destination.route
+                        val to = targetState.destination.route
+                        val fromTab = tabOrder[from]
+                        val toTab = tabOrder[to]
+                        when {
+                            fromTab != null && toTab != null -> {
+                                val dir = if (toTab >= fromTab) -1 else 1
+                                slideOutHorizontally(
+                                    animationSpec = tween(HyperMotion.TAB_DURATION_MS, easing = HyperMotion.EaseOutExpo)
+                                ) { (it * 0.10f).toInt() * dir } +
+                                    fadeOut(tween(HyperMotion.TAB_DURATION_MS - 40))
+                            }
+                            from == HyperRoutes.AUTH || from == HyperRoutes.ONBOARDING ||
+                                to == HyperRoutes.AUTH || to == HyperRoutes.ONBOARDING -> {
+                                fadeOut(tween(HyperMotion.PAGE_EXIT_MS)) +
+                                    scaleOut(targetScale = 0.97f, animationSpec = tween(HyperMotion.PAGE_EXIT_MS))
+                            }
+                            else -> {
+                                slideOutHorizontally(
+                                    animationSpec = tween(HyperMotion.PAGE_EXIT_MS, easing = HyperMotion.EaseOutExpo)
+                                ) { -(it * 0.08f).toInt() } +
+                                    fadeOut(tween(HyperMotion.PAGE_EXIT_MS))
+                            }
+                        }
+                    }
+                },
+                popEnterTransition = {
+                    if (!perf.enableComplexAnimations) {
+                        fadeIn(tween(perf.navTransitionDurationMs))
+                    } else {
+                        val from = initialState.destination.route
+                        val to = targetState.destination.route
+                        val fromTab = tabOrder[from]
+                        val toTab = tabOrder[to]
+                        if (fromTab != null && toTab != null) {
                             val dir = if (toTab >= fromTab) 1 else -1
                             slideInHorizontally(
                                 animationSpec = tween(HyperMotion.TAB_DURATION_MS, easing = HyperMotion.EaseOutExpo)
                             ) { (it * 0.14f).toInt() * dir } +
                                 fadeIn(tween(HyperMotion.TAB_DURATION_MS, easing = HyperMotion.EaseOutExpo))
-                        }
-                        from == HyperRoutes.AUTH || from == HyperRoutes.ONBOARDING ||
-                            to == HyperRoutes.AUTH || to == HyperRoutes.ONBOARDING -> {
-                            fadeIn(tween(HyperMotion.PAGE_ENTER_MS, easing = HyperMotion.EaseOutExpo)) +
-                                scaleIn(
-                                    initialScale = 0.96f,
-                                    animationSpec = tween(HyperMotion.PAGE_ENTER_MS, easing = HyperMotion.EaseOutExpo)
-                                )
-                        }
-                        else -> {
+                        } else {
                             slideInHorizontally(
                                 animationSpec = tween(HyperMotion.PAGE_ENTER_MS, easing = HyperMotion.EaseOutExpo)
-                            ) { (it * 0.24f).toInt() } +
+                            ) { -(it * 0.10f).toInt() } +
                                 fadeIn(tween(HyperMotion.PAGE_ENTER_MS, easing = HyperMotion.EaseOutExpo))
                         }
                     }
                 },
-                exitTransition = {
-                    val from = initialState.destination.route
-                    val to = targetState.destination.route
-                    val fromTab = tabOrder[from]
-                    val toTab = tabOrder[to]
-                    when {
-                        fromTab != null && toTab != null -> {
+                popExitTransition = {
+                    if (!perf.enableComplexAnimations) {
+                        fadeOut(tween(perf.navTransitionDurationMs))
+                    } else {
+                        val from = initialState.destination.route
+                        val to = targetState.destination.route
+                        val fromTab = tabOrder[from]
+                        val toTab = tabOrder[to]
+                        if (fromTab != null && toTab != null) {
                             val dir = if (toTab >= fromTab) -1 else 1
                             slideOutHorizontally(
                                 animationSpec = tween(HyperMotion.TAB_DURATION_MS, easing = HyperMotion.EaseOutExpo)
                             ) { (it * 0.10f).toInt() * dir } +
                                 fadeOut(tween(HyperMotion.TAB_DURATION_MS - 40))
-                        }
-                        from == HyperRoutes.AUTH || from == HyperRoutes.ONBOARDING ||
-                            to == HyperRoutes.AUTH || to == HyperRoutes.ONBOARDING -> {
-                            fadeOut(tween(HyperMotion.PAGE_EXIT_MS)) +
-                                scaleOut(targetScale = 0.97f, animationSpec = tween(HyperMotion.PAGE_EXIT_MS))
-                        }
-                        else -> {
+                        } else {
                             slideOutHorizontally(
                                 animationSpec = tween(HyperMotion.PAGE_EXIT_MS, easing = HyperMotion.EaseOutExpo)
-                            ) { -(it * 0.08f).toInt() } +
+                            ) { (it * 0.24f).toInt() } +
                                 fadeOut(tween(HyperMotion.PAGE_EXIT_MS))
                         }
-                    }
-                },
-                popEnterTransition = {
-                    val from = initialState.destination.route
-                    val to = targetState.destination.route
-                    val fromTab = tabOrder[from]
-                    val toTab = tabOrder[to]
-                    if (fromTab != null && toTab != null) {
-                        val dir = if (toTab >= fromTab) 1 else -1
-                        slideInHorizontally(
-                            animationSpec = tween(HyperMotion.TAB_DURATION_MS, easing = HyperMotion.EaseOutExpo)
-                        ) { (it * 0.14f).toInt() * dir } +
-                            fadeIn(tween(HyperMotion.TAB_DURATION_MS, easing = HyperMotion.EaseOutExpo))
-                    } else {
-                        slideInHorizontally(
-                            animationSpec = tween(HyperMotion.PAGE_ENTER_MS, easing = HyperMotion.EaseOutExpo)
-                        ) { -(it * 0.10f).toInt() } +
-                            fadeIn(tween(HyperMotion.PAGE_ENTER_MS, easing = HyperMotion.EaseOutExpo))
-                    }
-                },
-                popExitTransition = {
-                    val from = initialState.destination.route
-                    val to = targetState.destination.route
-                    val fromTab = tabOrder[from]
-                    val toTab = tabOrder[to]
-                    if (fromTab != null && toTab != null) {
-                        val dir = if (toTab >= fromTab) -1 else 1
-                        slideOutHorizontally(
-                            animationSpec = tween(HyperMotion.TAB_DURATION_MS, easing = HyperMotion.EaseOutExpo)
-                        ) { (it * 0.10f).toInt() * dir } +
-                            fadeOut(tween(HyperMotion.TAB_DURATION_MS - 40))
-                    } else {
-                        slideOutHorizontally(
-                            animationSpec = tween(HyperMotion.PAGE_EXIT_MS, easing = HyperMotion.EaseOutExpo)
-                        ) { (it * 0.24f).toInt() } +
-                            fadeOut(tween(HyperMotion.PAGE_EXIT_MS))
                     }
                 }
             ) {
@@ -490,7 +515,10 @@ private fun HyperAppShell(
                     AnimatedContent(
                         targetState = state.isSearchActive,
                         transitionSpec = {
-                            if (targetState) {
+                            if (!perf.enableComplexAnimations) {
+                                fadeIn(tween(perf.navTransitionDurationMs)) togetherWith
+                                    fadeOut(tween(perf.navTransitionDurationMs))
+                            } else if (targetState) {
                                 (fadeIn(tween(200, easing = HyperMotion.EaseOutExpo)) +
                                     slideInVertically(tween(220, easing = HyperMotion.EaseOutExpo)) { -it / 24 }) togetherWith
                                     fadeOut(tween(140))
@@ -799,12 +827,20 @@ private fun HyperAppShell(
 
         AnimatedVisibility(
             visible = showBottomBar && currentRoute != null,
-            enter = slideInVertically(
-                animationSpec = tween(HyperMotion.TAB_DURATION_MS, easing = HyperMotion.EaseOutExpo)
-            ) { it } + fadeIn(tween(180)),
-            exit = slideOutVertically(
-                animationSpec = tween(170, easing = HyperMotion.EaseInOutStandard)
-            ) { it } + fadeOut(tween(130))
+            enter = if (perf.enableComplexAnimations) {
+                slideInVertically(
+                    animationSpec = tween(HyperMotion.TAB_DURATION_MS, easing = HyperMotion.EaseOutExpo)
+                ) { it } + fadeIn(tween(180))
+            } else {
+                fadeIn(tween(perf.navTransitionDurationMs))
+            },
+            exit = if (perf.enableComplexAnimations) {
+                slideOutVertically(
+                    animationSpec = tween(170, easing = HyperMotion.EaseInOutStandard)
+                ) { it } + fadeOut(tween(130))
+            } else {
+                fadeOut(tween(perf.navTransitionDurationMs))
+            }
         ) {
             HyperBottomBar(
                 currentRoute = currentRoute ?: lastTabRoute,

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -97,15 +98,14 @@ fun LeaderboardScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .widthIn(max = 900.dp),
-                contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp)
             ) {
                 item {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 12.dp),
+                            .padding(start = 12.dp, end = 12.dp, bottom = 14.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         LeaderboardCategory.entries.forEach { category ->
@@ -149,7 +149,7 @@ fun LeaderboardScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp),
+                                    .padding(start = 12.dp, end = 12.dp, bottom = 14.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.Bottom
                             ) {
@@ -187,7 +187,7 @@ fun LeaderboardScreen(
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp)
+                                    .padding(start = 12.dp, end = 12.dp, bottom = 14.dp)
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -265,14 +265,23 @@ fun LeaderboardScreen(
                         }
                     }
 
-                    // Structured Standings Table
-                    item {
-                        HyperGroupedCard(modifier = Modifier.padding(horizontal = 12.dp)) {
-                            // Table Header
+                    // Structured Standings Table (virtualized for smooth scrolling on low-end devices)
+                    item(key = "leaderboard_table_header") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp)
+                                .clip(RoundedCornerShape(topStart = 19.dp, topEnd = 19.dp))
+                                .background(HyperTheme.colors.deepSurface)
+                                .border(
+                                    width = 1.dp,
+                                    color = HyperTheme.colors.subtleDivider,
+                                    shape = RoundedCornerShape(topStart = 19.dp, topEnd = 19.dp)
+                                )
+                        ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(HyperTheme.colors.deepSurface)
                                     .padding(horizontal = 14.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -303,16 +312,34 @@ fun LeaderboardScreen(
                                     modifier = Modifier.width(82.dp)
                                 )
                             }
-                            HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.subtleDivider)
+                        }
+                    }
 
-                            entries.forEachIndexed { idx, entry ->
-                                StandingsRow(entry = entry)
-                                if (idx < entries.lastIndex) {
-                                    HorizontalDivider(
-                                        thickness = 1.dp,
-                                        color = HyperTheme.colors.elevatedSurface
-                                    )
-                                }
+                    itemsIndexed(
+                        items = entries,
+                        key = { _, entry -> "lb_${entry.rank}_${entry.playerName}_${entry.username}" },
+                        contentType = { _, _ -> "leaderboard_row" }
+                    ) { idx, entry ->
+                        val isLast = idx == entries.lastIndex
+                        val rowShape = if (isLast) {
+                            RoundedCornerShape(bottomStart = 19.dp, bottomEnd = 19.dp)
+                        } else {
+                            RoundedCornerShape(0.dp)
+                        }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp)
+                                .clip(rowShape)
+                                .background(HyperTheme.colors.cardSurface)
+                                .border(1.dp, HyperTheme.colors.subtleDivider, rowShape)
+                        ) {
+                            StandingsRow(entry = entry)
+                            if (!isLast) {
+                                HorizontalDivider(
+                                    thickness = 1.dp,
+                                    color = HyperTheme.colors.elevatedSurface
+                                )
                             }
                         }
                     }
@@ -436,8 +463,7 @@ private fun StandingsRow(entry: LeaderboardEntry) {
         modifier = Modifier
             .fillMaxWidth()
             .height(56.dp)
-            .background(if (isMe) HyperTheme.colors.elevatedSurface else Color.Transparent)
-            .height(IntrinsicSize.Min),
+            .background(if (isMe) HyperTheme.colors.elevatedSurface else Color.Transparent),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (isMe) {

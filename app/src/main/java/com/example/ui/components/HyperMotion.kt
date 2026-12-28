@@ -72,9 +72,12 @@ fun Modifier.hyperPressScale(
     pressedScale: Float = 0.96f,
     enabled: Boolean = true
 ): Modifier = composed {
+    if (!enabled || !LocalPerformanceProfile.current.enableComplexAnimations) {
+        return@composed this
+    }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled) pressedScale else 1f,
+        targetValue = if (pressed) pressedScale else 1f,
         animationSpec = HyperMotion.pressScaleSpec(),
         label = "hyper_press_scale"
     )
@@ -101,6 +104,13 @@ fun HyperTouchRippleOverlay(
     content: @Composable BoxScope.() -> Unit
 ) {
     val profile = LocalPerformanceProfile.current
+    if (!profile.enableComplexAnimations) {
+        Box(modifier = modifier.fillMaxSize()) {
+            content()
+        }
+        return
+    }
+
     val bursts = remember { mutableStateListOf<TouchBurst>() }
     val frameTimeNanos = remember { mutableLongStateOf(0L) }
     val rippleColor = MaterialTheme.colorScheme.onBackground
@@ -120,33 +130,27 @@ fun HyperTouchRippleOverlay(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .then(
-                if (profile.isLowRamDevice) {
-                    Modifier
-                } else {
-                    Modifier.pointerInput(Unit) {
-                        var nextId = 0L
-                        awaitEachGesture {
-                            val down = awaitFirstDown(
-                                requireUnconsumed = false,
-                                pass = PointerEventPass.Initial
-                            )
-                            val now = System.nanoTime()
-                            if (bursts.size >= 5) {
-                                bursts.removeAt(0)
-                            }
-                            frameTimeNanos.longValue = now
-                            bursts.add(
-                                TouchBurst(
-                                    id = ++nextId,
-                                    center = down.position,
-                                    startNanos = now
-                                )
-                            )
-                        }
+            .pointerInput(Unit) {
+                var nextId = 0L
+                awaitEachGesture {
+                    val down = awaitFirstDown(
+                        requireUnconsumed = false,
+                        pass = PointerEventPass.Initial
+                    )
+                    val now = System.nanoTime()
+                    if (bursts.size >= 3) {
+                        bursts.removeAt(0)
                     }
+                    frameTimeNanos.longValue = now
+                    bursts.add(
+                        TouchBurst(
+                            id = ++nextId,
+                            center = down.position,
+                            startNanos = now
+                        )
+                    )
                 }
-            )
+            }
     ) {
         content()
 

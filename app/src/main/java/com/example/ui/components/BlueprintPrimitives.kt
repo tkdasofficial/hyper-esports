@@ -51,10 +51,17 @@ import com.example.util.LocalPerformanceProfile
 import java.text.NumberFormat
 import java.util.Locale
 
-fun formatInr(amount: Int): String {
-    val formatted = NumberFormat.getNumberInstance(Locale("en", "IN")).format(amount)
-    return "₹$formatted"
+private val CardShape19 = RoundedCornerShape(19.dp)
+private val WhitespaceRegex = Regex("\\s+")
+private val InrLocale: Locale = Locale.Builder().setLanguage("en").setRegion("IN").build()
+private val InrNumberFormat: ThreadLocal<NumberFormat> = object : ThreadLocal<NumberFormat>() {
+    override fun initialValue(): NumberFormat = NumberFormat.getNumberInstance(InrLocale)
 }
+
+fun formatInrNumber(amount: Int): String =
+    InrNumberFormat.get()?.format(amount) ?: amount.toString()
+
+fun formatInr(amount: Int): String = "₹${formatInrNumber(amount)}"
 
 /**
  * Rounded Obsidian Monochrome card container replacing legacy chamfered frames.
@@ -72,13 +79,18 @@ fun ChamferedFrameSurface(
     testTag: String? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val cardShape = RoundedCornerShape(19.dp)
+    val cardShape = CardShape19
     val interactionSource = remember { MutableInteractionSource() }
-    val animBorderColor by animateColorAsState(
-        targetValue = borderColor,
-        animationSpec = tween(HyperMotion.CHIP_COLOR_MS),
-        label = "frame_border"
-    )
+    val animate = LocalPerformanceProfile.current.enableComplexAnimations
+    val animBorderColor = if (animate) {
+        animateColorAsState(
+            targetValue = borderColor,
+            animationSpec = tween(HyperMotion.CHIP_COLOR_MS),
+            label = "frame_border"
+        ).value
+    } else {
+        borderColor
+    }
     Surface(
         shape = cardShape,
         color = containerColor,
@@ -127,16 +139,23 @@ fun ParallelogramButton(
     testTag: String? = null
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val bg by animateColorAsState(
-        targetValue = if (enabled) containerColor else disabledContainerColor,
-        animationSpec = tween(HyperMotion.CHIP_COLOR_MS),
-        label = "para_bg"
-    )
-    val fg by animateColorAsState(
-        targetValue = if (enabled) contentColor else disabledContentColor,
-        animationSpec = tween(HyperMotion.CHIP_COLOR_MS),
-        label = "para_fg"
-    )
+    val animate = LocalPerformanceProfile.current.enableComplexAnimations
+    val targetBg = if (enabled) containerColor else disabledContainerColor
+    val targetFg = if (enabled) contentColor else disabledContentColor
+    val bg = if (animate) {
+        animateColorAsState(
+            targetValue = targetBg,
+            animationSpec = tween(HyperMotion.CHIP_COLOR_MS),
+            label = "para_bg"
+        ).value
+    } else targetBg
+    val fg = if (animate) {
+        animateColorAsState(
+            targetValue = targetFg,
+            animationSpec = tween(HyperMotion.CHIP_COLOR_MS),
+            label = "para_fg"
+        ).value
+    } else targetFg
 
     Box(
         modifier = modifier
@@ -312,21 +331,31 @@ fun HyperSwitch(
     testTag: String? = null
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val trackColor by animateColorAsState(
-        targetValue = if (checked) MaterialTheme.colorScheme.primary else HyperTheme.colors.elevatedSurface,
-        animationSpec = tween(HyperMotion.CHIP_COLOR_MS, easing = HyperMotion.EaseOutExpo),
-        label = "switch_track"
-    )
-    val thumbColor by animateColorAsState(
-        targetValue = if (checked) MaterialTheme.colorScheme.onPrimary else HyperTheme.colors.supportingText,
-        animationSpec = tween(HyperMotion.CHIP_COLOR_MS, easing = HyperMotion.EaseOutExpo),
-        label = "switch_thumb"
-    )
-    val thumbOffset by animateDpAsState(
-        targetValue = if (checked) 20.dp else 2.dp,
-        animationSpec = HyperMotion.switchSpringDp(),
-        label = "switch_offset"
-    )
+    val animate = LocalPerformanceProfile.current.enableComplexAnimations
+    val targetTrackColor = if (checked) MaterialTheme.colorScheme.primary else HyperTheme.colors.elevatedSurface
+    val targetThumbColor = if (checked) MaterialTheme.colorScheme.onPrimary else HyperTheme.colors.supportingText
+    val targetThumbOffset = if (checked) 20.dp else 2.dp
+    val trackColor = if (animate) {
+        animateColorAsState(
+            targetValue = targetTrackColor,
+            animationSpec = tween(HyperMotion.CHIP_COLOR_MS, easing = HyperMotion.EaseOutExpo),
+            label = "switch_track"
+        ).value
+    } else targetTrackColor
+    val thumbColor = if (animate) {
+        animateColorAsState(
+            targetValue = targetThumbColor,
+            animationSpec = tween(HyperMotion.CHIP_COLOR_MS, easing = HyperMotion.EaseOutExpo),
+            label = "switch_thumb"
+        ).value
+    } else targetThumbColor
+    val thumbOffset = if (animate) {
+        animateDpAsState(
+            targetValue = targetThumbOffset,
+            animationSpec = HyperMotion.switchSpringDp(),
+            label = "switch_offset"
+        ).value
+    } else targetThumbOffset
 
     Box(
         modifier = modifier
@@ -412,15 +441,13 @@ fun MonogramAvatarTile(
     cornerRadius: Dp = 12.dp,
     modifier: Modifier = Modifier
 ) {
-    val initials = label.trim()
-        .split(Regex("\\s+"))
-        .filter { it.isNotEmpty() }
-        .let { words ->
-            if (words.size >= 2) "${words[0].first()}${words[1].first()}"
-            else label.trim().take(2)
-        }
-        .uppercase()
-        .ifEmpty { "HY" }
+    val initials = remember(label) {
+        val trimmed = label.trim()
+        val words = trimmed.split(WhitespaceRegex).filter { it.isNotEmpty() }
+        val raw = if (words.size >= 2) "${words[0].first()}${words[1].first()}"
+        else trimmed.take(2)
+        raw.uppercase().ifEmpty { "HY" }
+    }
 
     val tileShape = if (cornerRadius >= 12.dp) CircleShape else RoundedCornerShape(cornerRadius)
     Box(

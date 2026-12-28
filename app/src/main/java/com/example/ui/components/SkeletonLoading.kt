@@ -25,26 +25,33 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.HyperTheme
+import com.example.util.LocalPerformanceProfile
 
 /**
  * Shared animated Obsidian Monochrome shimmer brush used across all content skeletons.
- * Reuses a single InfiniteTransition per skeleton container for minimal GPU/CPU overhead.
+ * Reuses a single InfiniteTransition per skeleton container, and falls back to a static
+ * SolidColor brush on low-end devices to eliminate continuous GPU/CPU animation frames.
  */
 @Composable
 fun rememberSkeletonBrush(): Brush {
     val isDark = HyperTheme.colors.isDark
     val baseColor = if (isDark) HyperTheme.colors.elevatedSurface else HyperTheme.colors.subtleDivider.copy(alpha = 0.7f)
+    if (!LocalPerformanceProfile.current.enableComplexAnimations) {
+        return remember(baseColor) { SolidColor(baseColor) }
+    }
     val highlightColor = if (isDark) HyperTheme.colors.subtleDivider.copy(alpha = 0.95f) else HyperTheme.colors.cardSurface
 
     val transition = rememberInfiniteTransition(label = "hyper_skeleton_shimmer")
