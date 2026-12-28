@@ -2,7 +2,9 @@ package com.example.ui.viewmodel
 
 import android.app.Activity
 import android.app.Application
+import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.navigation.AppDeepLink
@@ -23,10 +25,23 @@ import com.example.data.ai.AiChatRole
 import com.example.data.ai.AiChatSession
 import com.example.data.ai.AiResponseSource
 import com.example.data.ai.AiSupportContext
-import com.example.data.ai.AiSupportEngine
 import com.example.data.ai.AiTypingPhase
-import com.example.data.ai.LocalTemplateSupportEngine
 import com.example.data.ai.SupabaseAiChatRepository
+import com.example.data.ai.SupportBootstrap
+import com.example.data.ai.SupportFormType
+import com.example.data.dus.DusClientConfig
+import com.example.data.dus.DusRepository
+import com.example.data.payment.EvidenceSubmissionResult
+import com.example.data.payment.EvidenceValidationResult
+import com.example.data.payment.IncomingEvidenceItem
+import com.example.data.payment.IncomingShareDraft
+import com.example.data.payment.PaymentEntryConfig
+import com.example.data.payment.PaymentEvidenceRoute
+import com.example.data.payment.PaymentEvidenceStorage
+import com.example.data.payment.PaymentOrder
+import com.example.data.payment.PaymentOrderStatus
+import com.example.data.payment.SupabasePaymentRepository
+import com.example.data.payment.UpiUriBuilder
 import com.example.data.local.PreferencesStore
 import com.example.util.PerformanceProfile
 import com.example.data.model.AppNotification
@@ -172,7 +187,20 @@ data class HyperUiState(
     val aiChatUsingLocalCache: Boolean = false,
     val isAiChatLoading: Boolean = false,
     val pendingDeepLink: AppDeepLink? = null,
-    val openTeamInvitesFromLink: Boolean = false
+    val openTeamInvitesFromLink: Boolean = false,
+    val paymentEntryConfig: PaymentEntryConfig = PaymentEntryConfig(),
+    val paymentOrders: List<PaymentOrder> = emptyList(),
+    val activePaymentOrder: PaymentOrder? = null,
+    val isPaymentBusy: Boolean = false,
+    val incomingShareDraft: IncomingShareDraft? = null,
+    val preselectedShareOrderId: String? = null,
+    val supportBootstrap: SupportBootstrap = SupportBootstrap(),
+    val pendingSupportOrderId: String? = null,
+    val dusConfig: DusClientConfig = DusClientConfig(),
+    val aiChatDraft: String = "",
+    val aiChatScrollIndex: Int = 0,
+    val aiChatScrollOffset: Int = 0,
+    val aiChatSessionLoaded: Boolean = false
 ) {
     val currentTeam: ManagedTeam?
         get() = currentTeamId?.let { id -> teams.find { it.id == id } }
@@ -249,7 +277,8 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
     private val notificationRepo: NotificationRepository = SupabaseNotificationRepository(restClient, currentUserIdProvider, prefsStore)
     private val supportRepo: SupportRepository = SupabaseSupportRepository(restClient, currentUserIdProvider)
     private val aiChatRepo: AiChatRepository = SupabaseAiChatRepository(restClient, currentUserIdProvider)
-    private val aiSupportEngine: AiSupportEngine = LocalTemplateSupportEngine()
+    private val dusRepo = DusRepository(application.applicationContext, restClient, { authRepo.getValidSessionToken() })
+    private val paymentRepo = SupabasePaymentRepository(application.applicationContext, restClient, currentUserIdProvider)
     private val performanceProfile: PerformanceProfile =
         (application as? com.example.HyperApplication)?.performanceProfile
             ?: PerformanceProfile.detect(application.applicationContext)
@@ -275,6 +304,8 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch {
+            val cachedDus = dusRepo.loadCachedConfig()
+            _uiState.update { it.copy(dusConfig = cachedDus) }
             // Phase 1: Instant local shell hydration (~5ms) so header & bottom nav render immediately
             // right after the 1-second splash screen without waiting on network auth.
             val initial = prefsStore.sessionFlow.first()
@@ -332,6 +363,10 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
                             )
                         }
                         refreshAllData()
+                        viewModelScope.launch {
+                            val latestDus = dusRepo.fetchLatestConfig()
+                            _uiState.update { it.copy(dusConfig = latestDus) }
+                        }
                         if (HNCM.isInitialized()) {
                             HNCM.onAuthSessionReady(HNCMSyncTrigger.AUTH_RESTORED)
                         }
@@ -487,6 +522,25 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
+        // Observe H-SPVRS payment config, order history, and active order streams
+        viewModelScope.launch {
+            combine(
+                paymentRepo.entryConfig,
+                paymentRepo.orders,
+                paymentRepo.activeOrder
+            ) { cfg, orders, active ->
+                Triple(cfg, orders, active)
+            }.collect { (cfg, orders, active) ->
+                _uiState.update {
+                    it.copy(
+                        paymentEntryConfig = cfg,
+                        paymentOrders = orders,
+                        activePaymentOrder = active
+                    )
+                }
+            }
+        }
+
         // Observe team repository streams and sync profile.team dynamically
         viewModelScope.launch {
             combine(
@@ -573,8 +627,9 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
                 refreshMyStats()
                 shouldBumpRevision = true
             }
-            if (tables.any { it in setOf("wallets", "transactions") }) {
+            if (tables.any { it in setOf("wallets", "transactions", "payment_orders") }) {
                 walletRepo.refresh()
+                paymentRepo.refreshOrders()
                 shouldBumpRevision = true
             }
             if ("notifications" in tables) {
@@ -591,6 +646,16 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (tables.any { it in setOf("support_tickets", "faqs") }) {
                 supportRepo.refresh()
+                shouldBumpRevision = true
+            }
+            if (tables.any { it in setOf("support_channels", "support_kb_rules", "ai_knowledge_articles") }) {
+                val boot = aiChatRepo.fetchBootstrap()
+                _uiState.update { it.copy(supportBootstrap = boot) }
+                shouldBumpRevision = true
+            }
+            if (tables.any { it in setOf("dynamic_ui_configurations", "dynamic_feature_flags", "dynamic_workflows") }) {
+                val latestDus = dusRepo.fetchLatestConfig()
+                _uiState.update { it.copy(dusConfig = latestDus) }
                 shouldBumpRevision = true
             }
             if (shouldBumpRevision) bumpSyncedRevision()
@@ -706,6 +771,8 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
                 // All secondary endpoints run concurrently in parallel (no sequential waterfall!)
                 launch {
                     walletRepo.refresh()
+                    paymentRepo.loadEntryConfig()
+                    paymentRepo.refreshOrders()
                     _uiState.update { it.copy(isWalletLoading = false) }
                 }
                 launch {
@@ -821,7 +888,11 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
         if (!force && shouldSkipAutoRefresh("wallet")) return
         viewModelScope.launch {
             _uiState.update { it.copy(isWalletLoading = true) }
-            walletRepo.refresh()
+            coroutineScope {
+                launch { walletRepo.refresh() }
+                launch { paymentRepo.loadEntryConfig() }
+                launch { paymentRepo.refreshOrders() }
+            }
             _uiState.update { it.copy(isWalletLoading = false) }
             bumpSyncedRevision()
         }
@@ -1441,6 +1512,146 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
         return res
     }
 
+    // --- H-SPVRS Payment Orders, Restart & Android Sharesheet Evidence ---
+    suspend fun createPaymentOrder(amount: Int): Result<PaymentOrder> {
+        _uiState.update { it.copy(isPaymentBusy = true) }
+        val res = paymentRepo.createOrder(amount)
+        _uiState.update { it.copy(isPaymentBusy = false) }
+        return res
+    }
+
+    fun openPaymentOrder(order: PaymentOrder) {
+        paymentRepo.selectActiveOrder(order)
+    }
+
+    fun fetchOrderDetails(orderId: String) {
+        if (orderId.isBlank()) return
+        viewModelScope.launch {
+            paymentRepo.fetchOrderDetails(orderId)
+        }
+    }
+
+    suspend fun restartPaymentOrder(orderId: String): Result<PaymentOrder> {
+        _uiState.update { it.copy(isPaymentBusy = true) }
+        val res = paymentRepo.restartExpiredOrder(orderId)
+        _uiState.update { it.copy(isPaymentBusy = false) }
+        return res
+    }
+
+    fun markOrderExpiredLocally(orderId: String) {
+        paymentRepo.markOrderExpiredLocally(orderId)
+    }
+
+    fun recordUpiSelection(attemptId: String, packageName: String) {
+        viewModelScope.launch {
+            paymentRepo.recordSelectedUpiApp(attemptId, packageName)
+        }
+    }
+
+    suspend fun submitPaymentEvidence(
+        order: PaymentOrder,
+        route: PaymentEvidenceRoute,
+        evidenceItem: IncomingEvidenceItem? = null,
+        textPayload: String? = null,
+        userUtr: String? = null,
+        userMessage: String? = null
+    ): Result<EvidenceSubmissionResult> {
+        _uiState.update { it.copy(isPaymentBusy = true) }
+        val res = paymentRepo.submitEvidence(
+            order = order,
+            route = route,
+            evidenceItem = evidenceItem,
+            textPayload = textPayload,
+            userUtr = userUtr,
+            userMessage = userMessage
+        )
+        _uiState.update { it.copy(isPaymentBusy = false) }
+        if (res.isSuccess) {
+            notificationRepo.refresh()
+            if (route == PaymentEvidenceRoute.SHARE_RECEIPT) {
+                _uiState.update { it.copy(incomingShareDraft = null, preselectedShareOrderId = null) }
+            }
+        }
+        return res
+    }
+
+    fun handleIncomingShareIntent(intent: Intent?) {
+        if (intent == null) return
+        val action = intent.action ?: return
+        if (action != Intent.ACTION_SEND && action != Intent.ACTION_SEND_MULTIPLE) return
+
+        val appCtx = getApplication<Application>()
+        val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()?.takeIf { it.isNotEmpty() }
+        val uris = buildList {
+            if (action == Intent.ACTION_SEND) {
+                val single = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM)
+                }
+                if (single != null) add(single)
+            } else {
+                val list = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
+                }
+                if (list != null) addAll(list.take(3))
+            }
+        }
+        if (uris.isEmpty() && sharedText == null) return
+
+        viewModelScope.launch {
+            val validItems = mutableListOf<IncomingEvidenceItem>()
+            var firstError: String? = null
+            for (uri in uris) {
+                when (
+                    val res = PaymentEvidenceStorage.ingestFromUri(
+                        context = appCtx,
+                        uri = uri,
+                        maxBytes = PaymentEvidenceStorage.MAX_PAYMENT_EVIDENCE_BYTES,
+                        allowedMimes = PaymentEvidenceStorage.PAYMENT_ALLOWED_MIMES
+                    )
+                ) {
+                    is EvidenceValidationResult.Valid -> validItems.add(res.item)
+                    is EvidenceValidationResult.Invalid -> if (firstError == null) firstError = res.reason
+                }
+            }
+            val utrHint = sharedText?.let { UpiUriBuilder.extractUtrHint(it) }
+            val draft = IncomingShareDraft(
+                items = validItems,
+                textPayload = sharedText,
+                extractedUtrHint = utrHint,
+                rejectedReason = if (validItems.isEmpty() && sharedText == null) firstError else firstError
+            )
+            // Preselect active order if user just came back from paying
+            val preselectId = _uiState.value.activePaymentOrder
+                ?.takeIf { it.status.canSubmitShareEvidence }
+                ?.id
+            _uiState.update {
+                it.copy(
+                    incomingShareDraft = draft,
+                    preselectedShareOrderId = preselectId
+                )
+            }
+            if (_uiState.value.isAuthenticated) {
+                paymentRepo.refreshOrders()
+            }
+        }
+    }
+
+    fun dismissIncomingShare() {
+        val current = _uiState.value.incomingShareDraft
+        current?.items?.forEach { PaymentEvidenceStorage.deleteFile(it.localPath) }
+        _uiState.update { it.copy(incomingShareDraft = null, preselectedShareOrderId = null) }
+    }
+
+    fun setPendingSupportOrderId(orderId: String?) {
+        _uiState.update { it.copy(pendingSupportOrderId = orderId) }
+    }
+
     fun setMatchesFilter(filter: MatchesFilter) {
         _uiState.update { it.copy(selectedMatchesFilter = filter) }
     }
@@ -1726,134 +1937,257 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun submitSupportTicket(subject: String, category: String, message: String): Result<SupportTicket> =
         supportRepo.submitTicket(subject, category, message)
 
-    // --- Support Assistant Chat (Supabase persistence + natural delay/typing animation) ---
-    fun openAiSupportChat() {
+    // --- Support Assistant Chat (Backend keyword & help-text-line matching, ZERO real AI API) ---
+    fun openAiSupportChat(orderId: String? = null) {
         if (!_uiState.value.isAuthenticated) return
+        if (orderId != null) {
+            _uiState.update { it.copy(pendingSupportOrderId = orderId) }
+        }
+        val alreadyLoaded = _uiState.value.aiChatSessionLoaded
         viewModelScope.launch {
-            _uiState.update { it.copy(isAiChatLoading = true) }
-            val loaded = aiChatRepo.loadOrCreateActiveSession()
-            _uiState.update {
-                it.copy(
-                    aiChatSession = loaded.session,
-                    aiChatMessages = loaded.messages,
-                    aiChatUsingLocalCache = loaded.usingLocalFallback,
-                    isAiChatLoading = false
-                )
+            if (!alreadyLoaded) {
+                _uiState.update { it.copy(isAiChatLoading = true) }
+            }
+            coroutineScope {
+                if (!alreadyLoaded) {
+                    launch {
+                        val loaded = aiChatRepo.loadOrCreateActiveSession()
+                        _uiState.update {
+                            it.copy(
+                                aiChatSession = loaded.session,
+                                aiChatMessages = loaded.messages,
+                                aiChatUsingLocalCache = loaded.usingLocalFallback,
+                                isAiChatLoading = false,
+                                aiChatSessionLoaded = true
+                            )
+                        }
+                    }
+                }
+                launch {
+                    val boot = aiChatRepo.fetchBootstrap()
+                    _uiState.update { it.copy(supportBootstrap = boot) }
+                }
+                launch {
+                    val latestDus = dusRepo.fetchLatestConfig()
+                    _uiState.update { it.copy(dusConfig = latestDus) }
+                }
+                launch {
+                    paymentRepo.refreshOrders()
+                }
             }
         }
     }
 
-    fun sendAiSupportMessage(rawText: String) {
+    fun updateAiChatDraft(text: String) {
+        _uiState.update { it.copy(aiChatDraft = text) }
+    }
+
+    fun saveAiChatScrollPosition(index: Int, offset: Int) {
+        _uiState.update {
+            it.copy(
+                aiChatScrollIndex = index.coerceAtLeast(0),
+                aiChatScrollOffset = offset.coerceAtLeast(0)
+            )
+        }
+    }
+
+    suspend fun updatePasswordViaDus(newPassword: String): Result<Unit> =
+        dusRepo.updatePasswordDirect(newPassword)
+
+    suspend fun joinTournamentFromDus(matchId: String): Result<String> {
+        return when (val res = registerForTournament(matchId)) {
+            is RegistrationResult.Success -> Result.success("Joined match! Slot #${res.registration.slotNumber} reserved.")
+            is RegistrationResult.Failure -> Result.failure(IllegalStateException(res.reason))
+        }
+    }
+
+    fun sendAiSupportMessage(rawText: String, attachment: IncomingEvidenceItem? = null) {
         val text = rawText.trim()
-        if (text.isEmpty() || _uiState.value.aiTypingPhase != AiTypingPhase.IDLE) return
+        if ((text.isEmpty() && attachment == null) || _uiState.value.aiTypingPhase != AiTypingPhase.IDLE) return
 
         aiReplyJob?.cancel()
         aiReplyJob = viewModelScope.launch {
-            val activeSession = _uiState.value.aiChatSession ?: run {
-                val loaded = aiChatRepo.loadOrCreateActiveSession()
-                _uiState.update {
-                    it.copy(
-                        aiChatSession = loaded.session,
-                        aiChatMessages = loaded.messages,
-                        aiChatUsingLocalCache = loaded.usingLocalFallback
-                    )
-                }
-                loaded.session
-            }
+            val currentSession = _uiState.value.aiChatSession
+            val tempUserId = "local-user-${System.currentTimeMillis()}"
+            val nowLabel = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date())
 
-            val (userMsg, userFallback) = aiChatRepo.saveMessage(
-                sessionId = activeSession.id,
-                role = AiChatRole.USER,
-                content = text,
-                source = AiResponseSource.SYSTEM
-            )
             _uiState.update { state ->
                 state.copy(
-                    aiChatMessages = state.aiChatMessages + userMsg,
-                    aiChatUsingLocalCache = state.aiChatUsingLocalCache || userFallback,
+                    aiChatMessages = state.aiChatMessages + AiChatMessage(
+                        id = tempUserId,
+                        sessionId = currentSession?.id.orEmpty(),
+                        role = AiChatRole.USER,
+                        content = text.ifBlank { "Attached screenshot" },
+                        source = AiResponseSource.SYSTEM,
+                        createdAt = nowLabel,
+                        attachmentLabel = attachment?.displayName
+                    ),
                     aiTypingPhase = AiTypingPhase.THINKING
                 )
             }
 
-            val startedAt = System.currentTimeMillis()
-            val minDelay = performanceProfile.typingThinkDelayMinMs
-            val maxDelay = performanceProfile.typingThinkDelayMaxMs
-            val complexityBonus = ((text.length / 28L) * 90L).coerceAtMost(maxDelay - minDelay)
-            delay(minDelay + complexityBonus)
-
-            val snap = _uiState.value
-            val supportCtx = AiSupportContext(
-                playerName = snap.profile.legalName.ifBlank { snap.profile.username },
-                ign = snap.profile.ign,
-                walletTotalInr = snap.wallet.totalBalance,
-                walletDepositInr = snap.wallet.depositBalance,
-                walletWinningInr = snap.wallet.winningBalance,
-                joinedMatchCount = snap.registrations.size,
-                teamName = snap.currentTeam?.name,
-                faqCount = snap.faqs.size,
-                faqAnswers = snap.faqs.map { it.question to it.answer }
+            val matchRes = aiChatRepo.matchAssistant(
+                sessionId = currentSession?.id,
+                query = text.ifBlank { "Attached screenshot" },
+                orderId = _uiState.value.pendingSupportOrderId,
+                attachment = attachment
             )
-            val reply = aiSupportEngine.reply(text, supportCtx, snap.aiChatMessages)
-            val fullText = reply.text
-            val tempId = "streaming-${System.currentTimeMillis()}"
 
-            // Reveal reply smoothly with typewriter pacing tuned for device capability
-            _uiState.update { state ->
-                state.copy(
-                    aiTypingPhase = AiTypingPhase.TYPING,
-                    aiChatMessages = state.aiChatMessages + AiChatMessage(
-                        id = tempId,
-                        sessionId = activeSession.id,
+            attachment?.let { PaymentEvidenceStorage.deleteFile(it.localPath) }
+
+            matchRes.fold(
+                onSuccess = { matched ->
+                    val reply = matched.reply
+                    val fullText = reply.text.ifBlank { "How else can I assist you?" }
+                    val tempAssistantId = "streaming-${System.currentTimeMillis()}"
+
+                    _uiState.update { state ->
+                        state.copy(
+                            aiChatSession = state.aiChatSession?.copy(id = matched.sessionId)
+                                ?: AiChatSession(
+                                    id = matched.sessionId,
+                                    userId = state.user?.id.orEmpty(),
+                                    title = "Support Assistant"
+                                ),
+                            aiTypingPhase = AiTypingPhase.TYPING,
+                            aiChatMessages = state.aiChatMessages.map { msg ->
+                                if (msg.id == tempUserId) msg.copy(id = matched.userMessageId, sessionId = matched.sessionId)
+                                else msg
+                            } + AiChatMessage(
+                                id = tempAssistantId,
+                                sessionId = matched.sessionId,
+                                role = AiChatRole.ASSISTANT,
+                                content = "",
+                                source = reply.source,
+                                isStreaming = true,
+                                matchedTopic = reply.matchedTopic,
+                                matchedKeywords = reply.matchedKeywords,
+                                triggerFormType = reply.triggerFormType,
+                                actionCards = reply.actionCards,
+                                detectedLanguage = reply.detectedLanguage,
+                                dusEnvelope = reply.dusEnvelope
+                            )
+                        )
+                    }
+
+                    val chunkSize = performanceProfile.typingChunkSize.coerceAtLeast(1)
+                    val stepDelay = performanceProfile.typingStepDelayMs.coerceAtLeast(10L)
+                    var cursor = 0
+                    while (cursor < fullText.length) {
+                        cursor = (cursor + chunkSize).coerceAtMost(fullText.length)
+                        val partial = fullText.substring(0, cursor)
+                        _uiState.update { state ->
+                            state.copy(
+                                aiChatMessages = state.aiChatMessages.map { msg ->
+                                    if (msg.id == tempAssistantId) msg.copy(content = partial) else msg
+                                }
+                            )
+                        }
+                        if (cursor < fullText.length) delay(stepDelay)
+                    }
+
+                    _uiState.update { state ->
+                        state.copy(
+                            aiTypingPhase = AiTypingPhase.IDLE,
+                            aiQuickSuggestions = reply.quickSuggestions,
+                            aiChatUsingLocalCache = false,
+                            aiChatMessages = state.aiChatMessages.map { msg ->
+                                if (msg.id == tempAssistantId) {
+                                    msg.copy(
+                                        id = matched.assistantMessageId,
+                                        content = fullText,
+                                        isStreaming = false,
+                                        createdAt = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date()),
+                                        triggerFormType = reply.triggerFormType,
+                                        actionCards = reply.actionCards,
+                                        detectedLanguage = reply.detectedLanguage,
+                                        dusEnvelope = reply.dusEnvelope
+                                    )
+                                } else msg
+                            }
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    val errMsg = AiChatMessage(
+                        id = "err-${System.currentTimeMillis()}",
+                        sessionId = currentSession?.id.orEmpty(),
                         role = AiChatRole.ASSISTANT,
-                        content = "",
-                        source = reply.source,
-                        isStreaming = true,
-                        matchedTopic = reply.matchedTopic,
-                        matchedKeywords = reply.matchedKeywords
+                        content = err.message ?: "Unable to reach Support Assistant right now. Please check your internet connection and try again.",
+                        source = AiResponseSource.SYSTEM,
+                        createdAt = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date())
                     )
-                )
-            }
+                    _uiState.update { state ->
+                        state.copy(
+                            aiTypingPhase = AiTypingPhase.IDLE,
+                            aiChatUsingLocalCache = true,
+                            aiChatMessages = state.aiChatMessages + errMsg
+                        )
+                    }
+                }
+            )
+        }
+    }
 
-            val chunkSize = performanceProfile.typingChunkSize.coerceAtLeast(1)
-            val stepDelay = performanceProfile.typingStepDelayMs.coerceAtLeast(10L)
-            var cursor = 0
-            while (cursor < fullText.length) {
-                cursor = (cursor + chunkSize).coerceAtMost(fullText.length)
-                val partial = fullText.substring(0, cursor)
+    suspend fun submitBugReport(
+        title: String,
+        description: String,
+        steps: String?,
+        attachment: IncomingEvidenceItem?
+    ): Result<String> {
+        var uploadedPath: String? = null
+        if (attachment != null) {
+            val uploadRes = aiChatRepo.uploadSupportImage(attachment)
+            uploadedPath = uploadRes.getOrElse { return Result.failure(it) }
+        }
+        val appCtx = getApplication<Application>()
+        val versionName = runCatching {
+            appCtx.packageManager.getPackageInfo(appCtx.packageName, 0).versionName
+        }.getOrNull().orEmpty().ifBlank { "1.0.0" }
+        val deviceInfo = "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE}, SDK ${Build.VERSION.SDK_INT})"
+        val res = aiChatRepo.submitBugReport(
+            title = title,
+            description = description,
+            steps = steps,
+            deviceInfo = deviceInfo,
+            appVersion = versionName,
+            attachmentPath = uploadedPath
+        )
+        attachment?.let { PaymentEvidenceStorage.deleteFile(it.localPath) }
+        return res
+    }
+
+    fun markSupportFormSubmitted(messageId: String) {
+        _uiState.update { state ->
+            state.copy(
+                aiChatMessages = state.aiChatMessages.map { msg ->
+                    if (msg.id == messageId) msg.copy(isFormSubmitted = true) else msg
+                }
+            )
+        }
+    }
+
+    fun submitAiFeedback(messageId: String, rating: Int) {
+        if (rating != -1 && rating != 1) return
+        val previous = _uiState.value.aiChatMessages.firstOrNull { it.id == messageId }?.feedbackRating ?: 0
+        if (previous == rating) return
+        // Optimistic UI update, revert if backend call fails
+        _uiState.update { state ->
+            state.copy(
+                aiChatMessages = state.aiChatMessages.map { msg ->
+                    if (msg.id == messageId) msg.copy(feedbackRating = rating) else msg
+                }
+            )
+        }
+        viewModelScope.launch {
+            aiChatRepo.submitFeedback(messageId, rating).onFailure {
                 _uiState.update { state ->
                     state.copy(
                         aiChatMessages = state.aiChatMessages.map { msg ->
-                            if (msg.id == tempId) msg.copy(content = partial) else msg
+                            if (msg.id == messageId) msg.copy(feedbackRating = previous) else msg
                         }
                     )
                 }
-                if (cursor < fullText.length) delay(stepDelay)
-            }
-
-            val totalLatencyMs = (System.currentTimeMillis() - startedAt).toInt().coerceAtLeast(0)
-            val (savedAssistantMsg, assistantFallback) = aiChatRepo.saveMessage(
-                sessionId = activeSession.id,
-                role = AiChatRole.ASSISTANT,
-                content = fullText,
-                source = reply.source,
-                latencyMs = totalLatencyMs,
-                matchedTopic = reply.matchedTopic,
-                matchedKeywords = reply.matchedKeywords
-            )
-            val displayAssistantMsg = savedAssistantMsg.copy(
-                matchedTopic = reply.matchedTopic,
-                matchedKeywords = reply.matchedKeywords
-            )
-
-            _uiState.update { state ->
-                state.copy(
-                    aiTypingPhase = AiTypingPhase.IDLE,
-                    aiQuickSuggestions = reply.quickSuggestions,
-                    aiChatUsingLocalCache = state.aiChatUsingLocalCache || assistantFallback,
-                    aiChatMessages = state.aiChatMessages.map { msg ->
-                        if (msg.id == tempId) displayAssistantMsg else msg
-                    }
-                )
             }
         }
     }
@@ -1871,7 +2205,11 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
                     aiChatMessages = fresh.messages,
                     aiQuickSuggestions = emptyList(),
                     aiChatUsingLocalCache = fresh.usingLocalFallback,
-                    isAiChatLoading = false
+                    isAiChatLoading = false,
+                    aiChatDraft = "",
+                    aiChatScrollIndex = 0,
+                    aiChatScrollOffset = 0,
+                    aiChatSessionLoaded = true
                 )
             }
         }
@@ -1902,6 +2240,7 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
             notificationRepo.clear()
             supportRepo.clear()
             aiChatRepo.clearLocalCache()
+            paymentRepo.clearForLogout()
             teamRepo.clear()
             lastFullRefreshAtMs = 0L
             routeRefreshTimestamps.clear()
@@ -1948,7 +2287,18 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
                     aiChatUsingLocalCache = false,
                     isAiChatLoading = false,
                     pendingDeepLink = null,
-                    openTeamInvitesFromLink = false
+                    openTeamInvitesFromLink = false,
+                    paymentOrders = emptyList(),
+                    activePaymentOrder = null,
+                    isPaymentBusy = false,
+                    incomingShareDraft = null,
+                    preselectedShareOrderId = null,
+                    supportBootstrap = SupportBootstrap(),
+                    pendingSupportOrderId = null,
+                    aiChatDraft = "",
+                    aiChatScrollIndex = 0,
+                    aiChatScrollOffset = 0,
+                    aiChatSessionLoaded = false
                 )
             }
             deepLinkDeduplicator.reset()

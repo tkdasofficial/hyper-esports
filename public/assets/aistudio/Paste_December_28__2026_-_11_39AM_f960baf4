@@ -1,0 +1,1221 @@
+MASTER IMPLEMENTATION PROMPT
+
+H-SPVRS — Complete Payment Verification, Recovery & AI Support System
+
+Hyper eSports | HEAVEN
+
+You are working on the existing Hyper eSports Android application and its connected Supabase backend.
+
+Your task is to implement a complete, production-oriented payment system named H-SPVRS (Hyper Secure Payment Verification & Recovery System).
+
+This is not just a payment screen. It is a complete payment lifecycle system covering:
+
+1. Payment Order creation and management.
+2. Dynamic QR Code generation.
+3. Installed UPI application detection and launching.
+4. Android Share Receiver integration.
+5. Automatic payment evidence detection.
+6. Expired order recovery and payment restart.
+7. Transaction History and status management.
+8. AI Support integration.
+9. AI-assisted manual payment review.
+10. Admin-side payment configuration and verification.
+11. Supabase database, storage, security, RLS and backend integration.
+12. Persistent order recovery using Android Room Database.
+
+Implement everything inside the existing Hyper eSports architecture. Do not create a separate application or replace existing infrastructure.
+
+---
+
+PHASE 0 — MANDATORY PROJECT AUDIT
+
+Before writing or modifying code, perform a comprehensive READ-ONLY audit.
+
+Do not make changes during this phase.
+
+A. Android Application Audit
+
+Inspect:
+
+- Existing Kotlin architecture.
+- Application navigation and routing.
+- Wallet screen and Add Money functionality.
+- Existing payment-related screens.
+- Existing transaction history.
+- Authentication and user session management.
+- Existing Room Database and entities.
+- Existing Supabase integration.
+- Existing dependency injection.
+- Existing image/file upload functionality.
+- Existing Android Manifest.
+- Existing notification and deep-link configuration.
+- Existing customer support or AI chat functionality.
+
+B. Supabase Backend Audit
+
+Inspect the existing Supabase project:
+
+- Public database tables.
+- Existing wallet tables.
+- Transaction and ledger tables.
+- Payment order tables, if any.
+- Existing RPC functions.
+- Existing Edge Functions.
+- RLS policies.
+- Storage buckets and policies.
+- Realtime subscriptions.
+- Authentication and user ownership.
+- Existing duplicate transaction prevention.
+- Existing wallet credit and debit logic.
+- Existing audit logs.
+
+C. Management Console Audit
+
+Inspect the existing React Management Console and identify:
+
+- Existing Economy section.
+- Payment management functionality.
+- Transaction review functionality.
+- Support management.
+- Existing AI Support configuration.
+- Existing system settings.
+- Existing employee permissions.
+
+Audit Rules
+
+1. Do not create another Supabase project.
+2. Do not duplicate existing tables or functions.
+3. Do not replace working authentication or wallet systems.
+4. Do not modify unrelated features.
+5. Reuse existing infrastructure wherever possible.
+6. Identify missing functionality before deciding what needs to be created.
+7. Prepare an implementation plan and dependency map.
+
+After completing the audit, proceed with implementation. Do not stop at producing an audit report unless an actual blocker requires clarification.
+
+---
+
+PHASE 1 — PAYMENT SYSTEM ARCHITECTURE
+
+Create a unified payment lifecycle architecture.
+
+The system must support three independent payment evidence/recovery routes.
+
+Route A — Normal Payment
+
+User creates an order → Opens Payment Order → Pays using UPI → Shares payment receipt → Evidence is submitted → Backend verification → Wallet credit after successful verification.
+
+Route B — Expired Order Restart
+
+User opens an expired transaction → Selects Restart Payment → Same order is reactivated → Payment Order screen opens → New 2-minute payment attempt → Normal payment process continues.
+
+Route C — AI Support Assisted Review
+
+User has already paid but cannot share the receipt from their UPI application → Opens AI Support → Uploads screenshot from Gallery → Selects the relevant expired order → Sends a manual review request → Admin verifies payment → Wallet credit after successful verification.
+
+All three routes must connect to the same payment order and transaction history system.
+
+Do not implement three disconnected payment systems.
+
+---
+
+PHASE 2 — PAYMENT ORDER CREATION
+
+When a user selects Add Money:
+
+1. Display the existing amount-selection carousel.
+2. User selects an amount.
+3. User taps Continue.
+4. Backend creates a unique payment order.
+5. Order details are saved securely.
+6. Local Room Database stores the order information.
+7. Navigate to the Payment Order screen.
+
+Order Information
+
+Every order should have:
+
+- Unique order ID.
+- User ID.
+- Amount.
+- Currency.
+- Receiver name.
+- Receiver UPI ID.
+- Receiver number, if configured.
+- Payment configuration snapshot.
+- Order creation timestamp.
+- Expiration timestamp.
+- Current order status.
+- Payment attempt history.
+- Evidence submission history.
+- Verification status.
+- Wallet credit status.
+
+Use immutable order information where necessary.
+
+Admin changes to payment receiver configuration must affect newly created orders, not silently modify existing orders.
+
+---
+
+PHASE 3 — PAYMENT ORDER UI
+
+Create a premium, minimal Android-native screen.
+
+Screen title: Payment Order
+
+Header
+
+- Left: Circular Back button.
+- Center: Payment Order title.
+- Right: Help / Customer Support button.
+
+Use the existing Hyper eSports Obsidian Monochrome design system.
+
+Primary palette:
+
+- Pure Black: #000000
+- Obsidian: #0A0A0A
+- Graphite: #141414
+- Charcoal: #202020
+- Steel Border: #303030
+
+Avoid unnecessary colours, excessive borders, glowing effects, duplicated labels and unnecessary content.
+
+Payment Amount
+
+Display the order amount prominently.
+
+Example:
+
+₹100.00
+
+Receiver Information
+
+Display only the configured receiver name.
+
+Example:
+
+Paying to
+
+Tushar
+
+Do not unnecessarily expose the receiver's personal phone number or other information.
+
+QR Code
+
+Create a large, professional QR presentation area.
+
+Requirements:
+
+- QR code itself must remain perfectly square.
+- Use a clean 1:1 presentation container.
+- QR must be dynamically generated using trusted backend order and receiver information.
+- Encode the correct UPI payment details.
+- Include the correct amount.
+- Ensure the QR and direct UPI payment intents use the same receiver and amount.
+- Do not hardcode QR data.
+- Do not generate a decorative or non-functional QR code.
+- Provide a proper visual quiet zone and sufficient resolution for scanning.
+
+UPI Application Row
+
+Display five options horizontally in this exact order:
+
+1. BHIM
+2. Google Pay
+3. PhonePe
+4. Paytm
+5. More
+
+IMPORTANT BRAND ASSET REQUIREMENT:
+
+Use official app icons and official brand assets only.
+
+Never substitute official logos with:
+
+- Text initials.
+- Generic payment icons.
+- AI-generated fake logos.
+- Unofficial approximations.
+
+Use properly licensed or official brand assets.
+
+UPI Application Detection
+
+The first four options are dedicated shortcuts.
+
+The More option must display all other compatible UPI applications installed on the device.
+
+Use Android-supported intent resolution and package visibility mechanisms.
+
+Requirements:
+
+- Detect installed compatible UPI applications.
+- Avoid displaying unavailable applications.
+- Launch the selected app using supported UPI intents.
+- Handle applications that do not support the expected intent.
+- Provide a safe fallback when an app cannot be launched.
+
+Do not assume every installed payment application supports identical UPI intent behaviour.
+
+Payment Timer
+
+Display a 2-minute countdown.
+
+The backend is authoritative for:
+
+- Creation time.
+- Expiration time.
+- Order status.
+
+The Android countdown must be calculated using server timestamps.
+
+Do not rely on the device clock as the source of truth.
+
+Content Restrictions
+
+Do not add unnecessary buttons or sections.
+
+The initial Payment Order screen should contain only:
+
+- Header.
+- Amount.
+- Receiver name.
+- QR code.
+- Five UPI application options.
+- Relevant order information.
+- Minimal payment guidance.
+
+Do not display an additional manual screenshot upload button here.
+
+---
+
+PHASE 4 — ANDROID SHARE RECEIVER
+
+Implement a dedicated native Android Payment Evidence Receiver.
+
+This is a critical component.
+
+Required Android Integration
+
+Support:
+
+- ACTION_SEND
+- ACTION_SEND_MULTIPLE
+- image/*
+- application/pdf
+- text/plain
+
+Support UPI applications that share:
+
+- Screenshots.
+- Images.
+- PDF receipts.
+- Transaction information as text.
+
+Configure Android Manifest intent filters appropriately.
+
+Use Android Sharesheet integration.
+
+Do not use Accessibility Services to read other applications.
+
+Do not use broad storage permissions.
+
+Use:
+
+- ContentResolver.
+- Content URIs.
+- Temporary URI permissions.
+- App-private storage.
+- Android Photo Picker only where applicable.
+
+Automatic Order Detection
+
+When the user selects Hyper eSports from the UPI application's Share menu:
+
+1. Android launches the Payment Evidence Receiver.
+2. Receive the shared content.
+3. Retrieve the authenticated user's locally saved order information.
+4. Identify the appropriate active or eligible expired order.
+5. Restore the original order context.
+6. Display the evidence preview.
+7. Allow order selection if multiple eligible expired orders exist.
+
+Do not automatically assign ambiguous evidence to an arbitrary order.
+
+Order Matching
+
+Matching should consider:
+
+- Authenticated user.
+- Local active order.
+- Order ID.
+- Amount.
+- Creation and expiry timestamps.
+- Previously saved payment attempts.
+- Eligible expired orders.
+
+The user must confirm the correct order when matching is uncertain.
+
+Evidence Preview
+
+Display:
+
+- Received screenshot/receipt preview.
+- Selected order information.
+- Order amount.
+- Order ID.
+- Optional message field.
+- Submit button.
+- Cancel button.
+
+There must be no forced upload if the user cancels.
+
+Process Recovery
+
+The receiver must work when:
+
+- The application is already running.
+- The application is in the background.
+- The application was closed.
+- Android killed the application process.
+- The user returns after a long period.
+
+Save shared evidence into app-private storage as soon as possible because incoming URI permissions may be temporary.
+
+Maintain the original order association.
+
+---
+
+PHASE 5 — EXPIRED ORDER RECOVERY
+
+IMPORTANT BUSINESS RULE:
+
+Order Expired does not mean Payment Rejected.
+
+An expired order must remain recoverable.
+
+Do not automatically delete expired orders.
+
+Do not permanently disable payment options merely because the original payment window expired.
+
+Expired Transaction Details UI
+
+When the user opens an expired transaction from Transaction History, display:
+
+- Transaction amount.
+- Order ID.
+- Creation time.
+- Expiration time.
+- Expired status.
+- Receiver information where appropriate.
+
+Display two separate actions:
+
+1. Restart Payment
+2. Submit Payment Evidence
+
+These actions must follow completely different workflows.
+
+A. Restart Payment
+
+When the user selects Restart Payment:
+
+1. Verify ownership and order eligibility.
+2. Reactivate the existing order.
+3. Create a new payment attempt associated with the same order.
+4. Preserve previous payment attempt history.
+5. Start a fresh 2-minute timer.
+6. Navigate to the normal Payment Order screen.
+7. Show the QR code and UPI application options again.
+8. Continue through the normal payment and evidence flow.
+
+IMPORTANT:
+
+Restarting must not create an unnecessary duplicate order.
+
+Keep the original Order ID.
+
+Create a separate unique Payment Attempt ID for each restart.
+
+Preserve the original receiver configuration snapshot for that order so the order's payment history remains consistent.
+
+Prevent concurrent restart attempts and duplicate submissions.
+
+B. Submit Payment Evidence
+
+When the user selects Submit Payment Evidence:
+
+DO NOT open the Gallery.
+
+DO NOT display an Add Screenshot button.
+
+DO NOT directly open the evidence upload page.
+
+Instead:
+
+1. Detect compatible UPI applications installed on the device.
+2. Display their application list.
+3. User selects the UPI application where they previously made the payment.
+4. Launch the selected application.
+5. User opens transaction history.
+6. User selects the relevant payment receipt.
+7. User taps Share.
+8. User selects Hyper eSports.
+9. Android Share Receiver receives the receipt.
+10. Display eligible expired orders.
+11. User selects the correct order.
+12. Display the evidence preview.
+13. Provide an optional message.
+14. User submits the evidence.
+
+After submission, set the order to manual review.
+
+If the selected UPI application cannot share receipts, explain that AI Support provides an alternative method.
+
+Do not promise that every UPI application exposes its transaction history or receipt sharing through Android intents.
+
+---
+
+PHASE 6 — TRANSACTION HISTORY
+
+Implement a complete Transaction History screen.
+
+Every payment order must remain visible in the user's account history.
+
+Support:
+
+- Successful.
+- Pending.
+- Active.
+- Expired.
+- Manual Review Pending.
+- Under Review.
+- Rejected.
+- Cancelled, where applicable.
+
+Use clear status labels.
+
+Each transaction should open a detailed Transaction Details page.
+
+Successful Transaction
+
+Display:
+
+- Amount.
+- Order ID.
+- Successful status.
+- Payment verification details.
+- Wallet credit information.
+- Relevant timestamps.
+
+No unnecessary resubmission option.
+
+Expired Transaction
+
+Display:
+
+- Amount.
+- Order ID.
+- Expired status.
+- Restart Payment.
+- Submit Payment Evidence.
+
+Manual Review Pending
+
+Display:
+
+- Submission status.
+- Order details.
+- Evidence submission timestamp.
+- Review status.
+- Expected review timeframe.
+
+Prevent repeated submissions that create duplicate review requests.
+
+Rejected Transaction
+
+Display:
+
+- Rejected status.
+- Admin-provided rejection reason.
+- Relevant verification information.
+- Contact AI Support option.
+
+Do not provide Restart Payment or direct evidence resubmission for rejected orders.
+
+Rejected orders must be handled through AI Support.
+
+---
+
+PHASE 7 — AI SUPPORT INTEGRATION
+
+Integrate the existing or planned Hyper AI Support system.
+
+Do not create an unrelated second support platform.
+
+AI Support must understand the authenticated user's relevant payment context.
+
+Support Context
+
+Provide access to the following information, subject to proper authorization:
+
+- User ID.
+- Order ID.
+- Amount.
+- Transaction status.
+- Payment attempt history.
+- Evidence submission history.
+- Verification status.
+- Rejection reason, if available.
+- Relevant support ticket history.
+
+AI must never invent transaction details or claim a payment was verified when it was not.
+
+AI Support Capabilities
+
+The user can ask:
+
+- Why is my payment pending?
+- Why did my order expire?
+- My payment was rejected. Why?
+- I already paid. How can I submit proof?
+- I cannot share my receipt from my UPI app.
+- How do I contact WhatsApp support?
+- What is the official support email?
+
+AI Support must provide context-aware answers.
+
+---
+
+PHASE 8 — AI-ASSISTED PAYMENT REVIEW
+
+This is the alternative evidence submission method for users whose UPI applications cannot share receipts.
+
+Entry Point
+
+From AI Support, provide an option:
+
+Submit Payment Evidence
+
+Assisted Submission UI
+
+The user should be able to:
+
+1. Select a payment screenshot or receipt from Gallery.
+2. Preview the selected evidence.
+3. Select the corresponding eligible expired order.
+4. Enter an optional message.
+5. Submit a review request.
+
+This is the ONLY workflow where Gallery-based screenshot upload is provided.
+
+The standard Payment Evidence Share flow must not show Gallery upload.
+
+Supported Evidence
+
+Support appropriate formats such as:
+
+- JPEG.
+- PNG.
+- WebP, if supported.
+- PDF, where practical.
+
+Enforce configurable file-size and file-count limits.
+
+Validate MIME type and actual file contents.
+
+Do not trust file extensions alone.
+
+Support Ticket Creation
+
+On submission:
+
+- Create a support/manual-review ticket.
+- Associate it with the correct payment order.
+- Associate uploaded evidence.
+- Store the optional user message.
+- Preserve the user's identity.
+- Preserve timestamps.
+- Set the request status to MANUAL_REVIEW_PENDING.
+
+Prevent duplicate tickets for the same evidence and payment attempt where appropriate.
+
+Review Time
+
+For normal evidence submission, aim for verification within 24 hours.
+
+For AI-assisted manual review, communicate an expected 24–48-hour review window, with a possibility of additional time if further verification is required.
+
+Do not guarantee credit before successful verification.
+
+Display appropriate status updates.
+
+---
+
+PHASE 9 — AI SUPPORT CONTACT CHANNELS
+
+AI Support must dynamically retrieve contact information from backend/admin configuration.
+
+Support channels may include:
+
+- WhatsApp.
+- Email.
+- Other configured support channels.
+
+Example user requests:
+
+"I want WhatsApp support."
+
+"I want to contact support through email."
+
+AI should return the correct configured contact information.
+
+Management Requirements
+
+Admin must be able to configure:
+
+- WhatsApp number.
+- Support email.
+- Other support URLs.
+- Channel availability.
+- Support instructions.
+
+Never invent or hardcode contact information.
+
+Use verified backend configuration.
+
+If a channel is unavailable, explain that clearly.
+
+---
+
+PHASE 10 — ADMIN MANAGEMENT CONSOLE
+
+Integrate payment management into the existing React Management Console.
+
+Do not create a separate administration application.
+
+A. Payment Configuration
+
+Provide admin controls for:
+
+- Receiver display name.
+- Receiver UPI ID.
+- Optional receiver number.
+- Payment configuration activation/deactivation.
+- QR-related configuration.
+- Allowed payment methods.
+- Support contact details.
+
+All payment configuration must be backend-driven.
+
+Changes should affect new orders without modifying existing order snapshots.
+
+B. Payment Orders
+
+Admin should be able to view:
+
+- All orders.
+- Active orders.
+- Expired orders.
+- Restarted orders.
+- Pending verification.
+- Manual review.
+- Successful orders.
+- Rejected orders.
+
+Provide useful search and filters.
+
+C. Manual Verification
+
+Admin must be able to:
+
+- Open a payment order.
+- View order details.
+- View associated evidence.
+- View payment attempts.
+- View submitted messages.
+- Review UTR and transaction information.
+- Approve valid payment.
+- Reject invalid payment.
+- Add an internal review note.
+- See full audit history.
+
+Require a rejection reason.
+
+Do not allow arbitrary wallet credit without verification and authorization.
+
+D. AI Support Tickets
+
+Admin must be able to view:
+
+- AI-assisted payment requests.
+- Uploaded screenshots.
+- Associated orders.
+- User messages.
+- Ticket status.
+- Review history.
+
+Provide appropriate employee permissions.
+
+E. Audit Logging
+
+Record:
+
+- Who reviewed the order.
+- Who approved or rejected it.
+- When the action happened.
+- Previous and new status.
+- Wallet ledger reference.
+- Internal review notes.
+
+Never silently overwrite historical verification records.
+
+---
+
+PHASE 11 — SUPABASE DATABASE
+
+First reuse existing schema wherever possible.
+
+Only create missing tables, columns, constraints, indexes and functions.
+
+The following are logical entities, not instructions to create duplicates if equivalent tables already exist.
+
+Required Logical Data
+
+1. Payment configuration.
+2. Payment orders.
+3. Payment attempts.
+4. Payment evidence.
+5. Evidence submissions.
+6. Payment verification records.
+7. Manual review requests.
+8. Support tickets or existing support records.
+9. Wallet ledger or existing transaction ledger.
+10. Audit events.
+
+Suggested Order States
+
+- CREATED
+- ACTIVE
+- EXPIRED
+- RESTARTED
+- EVIDENCE_SUBMITTED
+- MANUAL_REVIEW_PENDING
+- UNDER_REVIEW
+- VERIFIED
+- REJECTED
+- CANCELLED
+- CREDITED
+
+Choose a consistent state machine.
+
+Do not allow invalid transitions.
+
+For example:
+
+- EXPIRED → ACTIVE is allowed through a controlled restart operation.
+- EXPIRED → MANUAL_REVIEW_PENDING is allowed through evidence submission.
+- MANUAL_REVIEW_PENDING → UNDER_REVIEW is allowed.
+- UNDER_REVIEW → VERIFIED or REJECTED is allowed.
+- VERIFIED → CREDITED is allowed through an atomic credit operation.
+- REJECTED cannot directly return to ACTIVE or accept a new evidence submission.
+
+Keep payment attempt states separate from order states where necessary.
+
+Important Database Requirements
+
+Implement:
+
+- Foreign keys.
+- Appropriate indexes.
+- Unique constraints.
+- Order ownership checks.
+- Idempotency keys.
+- Duplicate UTR prevention.
+- Atomic wallet ledger operations.
+- Server-generated timestamps.
+- Valid state transitions.
+- Audit history.
+
+Use database transactions for verification and wallet credit.
+
+A successful verification and corresponding wallet credit must be handled safely and idempotently.
+
+Never credit the same payment twice.
+
+---
+
+PHASE 12 — SUPABASE STORAGE
+
+Reuse existing storage buckets where appropriate.
+
+Create a dedicated bucket only if existing storage cannot safely support payment evidence.
+
+Requirements:
+
+- Private storage.
+- Authenticated uploads.
+- User ownership validation.
+- Admin-only evidence review access.
+- Signed URLs with limited lifetime.
+- File size limits.
+- MIME validation.
+- Appropriate retention policy.
+- No public access to private payment receipts.
+
+Do not expose payment evidence through public URLs.
+
+---
+
+PHASE 13 — BACKEND SECURITY
+
+Payment security must be backend-authoritative.
+
+Implement:
+
+- RLS on all applicable tables.
+- Strict ownership verification.
+- Admin/employee role authorization.
+- Secure payment order creation.
+- Secure payment restart.
+- Secure evidence submission.
+- Secure manual review.
+- Atomic wallet credit.
+- Duplicate payment prevention.
+- UTR uniqueness where applicable.
+- Idempotency protection.
+- Audit logging.
+- Rate limiting where supported.
+
+Never trust Android client-side payment status.
+
+Never trust OCR output as proof of payment.
+
+Never trust screenshot metadata or shared text as proof of payment.
+
+Important Payment Verification Rule
+
+The current system uses manual UPI payment verification unless an independently verified payment provider/bank integration already exists.
+
+Do not invent automatic bank confirmation.
+
+Do not automatically credit a wallet merely because:
+
+- A QR code was scanned.
+- A UPI app was opened.
+- A screenshot was shared.
+- OCR found a successful status.
+- A transaction ID was present in an image.
+
+Without independently verified provider/bank confirmation, payment evidence must go through authorized Admin manual review.
+
+---
+
+PHASE 14 — ROOM DATABASE AND ORDER CONTINUITY
+
+Implement local persistence for payment workflow continuity.
+
+Store only the information required to restore the user's own order and workflow.
+
+Suggested local information:
+
+- Order ID.
+- User ID.
+- Amount.
+- Receiver snapshot.
+- Server creation timestamp.
+- Expiry timestamp.
+- Payment attempt ID.
+- Selected UPI application.
+- Shared evidence URI.
+- Private evidence file reference.
+- Upload state.
+- Submission state.
+- Last synchronization timestamp.
+
+Recovery Requirements
+
+The system must restore the correct order when:
+
+- User switches to a UPI app.
+- User returns through Android Share.
+- App goes into background.
+- App process is killed.
+- Device restarts.
+- User opens Transaction History later.
+
+The backend remains the source of truth.
+
+Room Database is for continuity and recovery, not final payment authorization.
+
+Clear or isolate local user-specific records on logout/account switching.
+
+---
+
+PHASE 15 — QR AND UPI PAYMENT INTENTS
+
+Use standard UPI payment URI construction based on trusted order information.
+
+The QR and direct UPI intents must agree on:
+
+- Receiver UPI ID.
+- Receiver name.
+- Amount.
+- Currency.
+- Order reference.
+
+Validate all inputs.
+
+Use the original order's receiver snapshot.
+
+Do not silently change the receiver during an existing order.
+
+Handle unsupported UPI applications and intent failures gracefully.
+
+The application must not claim that a payment was completed merely because an external UPI application returned to Android.
+
+---
+
+PHASE 16 — PAYMENT TIMER AND EXPIRATION
+
+The normal payment window is 2 minutes.
+
+The timer must use backend timestamps.
+
+At expiry:
+
+- Stop presenting the original payment attempt as active.
+- Update the order state appropriately.
+- Preserve the order.
+- Keep it visible in Transaction History.
+- Allow eligible expired order recovery.
+
+Restarting creates a new payment attempt with a new 2-minute window.
+
+The order itself must remain historically traceable.
+
+A delayed payment may still be reviewed manually.
+
+Expiration must never automatically mean rejection.
+
+---
+
+PHASE 17 — REALTIME AND USER NOTIFICATIONS
+
+Integrate with the existing Supabase Realtime architecture where appropriate.
+
+Provide updates when:
+
+- Order is created.
+- Order expires.
+- Evidence is submitted.
+- Manual review begins.
+- Payment is verified.
+- Payment is rejected.
+- Wallet is credited.
+
+Use existing notification infrastructure if available.
+
+Avoid unnecessary duplicate subscriptions.
+
+Ensure that realtime events do not bypass backend authorization.
+
+---
+
+PHASE 18 — ERROR HANDLING AND EDGE CASES
+
+Test and handle:
+
+1. No UPI applications installed.
+2. Only one UPI application installed.
+3. Unsupported UPI application.
+4. UPI application fails to launch.
+5. User cancels external payment.
+6. User pays but does not share receipt.
+7. User shares receipt after order expiry.
+8. Multiple expired orders exist.
+9. Shared evidence cannot be matched automatically.
+10. Share content is text rather than image.
+11. PDF receipt is shared.
+12. Invalid or corrupt file is shared.
+13. Duplicate evidence is submitted.
+14. Duplicate UTR is submitted.
+15. App process is killed.
+16. User logs out during an order.
+17. User changes accounts.
+18. Internet connection is unavailable.
+19. Backend is temporarily unavailable.
+20. Payment configuration changes during an active order.
+21. Admin rejects evidence.
+22. Admin verifies payment but wallet credit operation is retried.
+23. A user submits an expired order's evidence after several days.
+24. A user attempts evidence submission for a rejected order.
+
+Do not silently lose an order or evidence.
+
+Display understandable error messages.
+
+---
+
+PHASE 19 — TESTING
+
+Create and execute comprehensive tests.
+
+Android Tests
+
+- Payment Order UI.
+- QR generation.
+- UPI application detection.
+- Intent launching.
+- Share Receiver.
+- ACTION_SEND.
+- ACTION_SEND_MULTIPLE.
+- Content URI handling.
+- Room persistence.
+- Order restoration.
+- Restart Payment.
+- Expired order recovery.
+- Transaction History.
+- Evidence Preview.
+- AI Support assisted upload.
+- Authentication and account switching.
+
+Backend Tests
+
+- Order creation.
+- Ownership verification.
+- Restart authorization.
+- Order state transitions.
+- Evidence upload authorization.
+- Duplicate UTR handling.
+- Duplicate submission handling.
+- Manual verification.
+- Atomic wallet credit.
+- RLS isolation.
+- Admin permission checks.
+- Audit logging.
+
+End-to-End Scenarios
+
+Test these complete journeys:
+
+A. New order → UPI payment → Share → Evidence → Admin verification → Wallet credit.
+
+B. Expired order → Restart Payment → New payment attempt → Share → Evidence → Verification → Wallet credit.
+
+C. Expired order → Already paid → UPI app → Share → Select old order → Submit → Manual review → Wallet credit.
+
+D. Expired order → UPI app has no receipt-sharing support → AI Support → Gallery upload → Select order → Manual review → Wallet credit.
+
+E. Rejected order → Transaction History → AI Support → Rejection explanation/contact details.
+
+F. App killed during payment → Restart application → Restore original order → Continue.
+
+Do not mark implementation complete just because the UI renders.
+
+---
+
+PHASE 20 — IMPLEMENTATION ORDER
+
+Implement in this sequence:
+
+1. Read-only project audit.
+2. Architecture and existing schema mapping.
+3. Missing backend schema and migrations.
+4. Backend order creation and payment configuration.
+5. Android Payment Order UI.
+6. QR and UPI intent integration.
+7. Room persistence.
+8. Android Share Receiver.
+9. Evidence matching and preview.
+10. Expired order recovery.
+11. Restart Payment.
+12. Transaction History and details.
+13. AI Support integration.
+14. AI-assisted evidence upload.
+15. Management Console payment configuration.
+16. Admin manual verification.
+17. Wallet credit integration.
+18. Realtime and notifications.
+19. Security and edge-case handling.
+20. Automated testing and final audit.
+
+Do not build duplicate features when equivalent functionality already exists.
+
+---
+
+FINAL ACCEPTANCE CRITERIA
+
+The implementation is complete only when all of the following are true:
+
+- Payment Order UI works natively in Android.
+- QR is dynamically generated and scannable.
+- Official UPI application icons are used.
+- Installed compatible UPI applications are detected.
+- UPI applications can be launched where supported.
+- Android Share Receiver receives supported evidence.
+- Original orders can be restored.
+- Expired orders remain accessible.
+- Expired orders can be restarted with a fresh 2-minute attempt.
+- Previously paid expired orders can submit evidence.
+- Multiple expired orders can be selected correctly.
+- Standard evidence submission has no Gallery upload button.
+- AI Support offers Gallery upload as an alternative.
+- Rejected orders cannot directly restart or resubmit evidence.
+- AI Support can provide configured WhatsApp/email contacts.
+- Admin can review and verify payment evidence.
+- Wallet credit happens only after authorized verification.
+- Duplicate wallet credits are prevented.
+- Transaction History preserves complete order history.
+- Supabase RLS and backend authorization are tested.
+- Android process death does not destroy order continuity.
+- All existing wallet and authentication features continue working.
+
+---
+
+STRICT DEVELOPMENT RULES
+
+1. This is an existing production-oriented project. Do not start a new application.
+2. Preserve existing package name, application ID and project architecture.
+3. Do not replace working Kotlin Native screens with WebView.
+4. Do not replace the existing Supabase project.
+5. Do not create duplicate wallet or transaction systems.
+6. Do not hardcode payment receiver details.
+7. Do not hardcode support contact information.
+8. Do not use fake payment confirmation.
+9. Do not automatically credit wallets from screenshots or OCR.
+10. Do not delete expired order records.
+11. Do not allow duplicate wallet credit.
+12. Do not use Accessibility Services for payment app monitoring.
+13. Do not request unnecessary Android permissions.
+14. Do not expose private evidence publicly.
+15. Do not modify unrelated application functionality.
+16. Do not leave buttons or UI controls non-functional.
+17. Do not use placeholder data in production implementation.
+18. Do not claim features are complete without testing them.
+19. Keep migrations reversible where practical.
+20. Preserve existing user data and transaction history.
+
+If an external provider, API credential or account permission is missing, implement the supported integration boundary and clearly document what requires configuration. Never fabricate credentials or successful integration.
+
+FINAL DELIVERY REPORT
+
+After implementation, provide:
+
+1. Initial audit findings.
+2. Existing components reused.
+3. New Android files and modules.
+4. New or modified backend tables.
+5. SQL migrations.
+6. RPC and Edge Functions added or modified.
+7. RLS policies.
+8. Storage configuration.
+9. Management Console changes.
+10. AI Support integration details.
+11. Android permissions and Manifest changes.
+12. Tests executed and their actual results.
+13. Remaining blockers.
+14. External configuration still required.
+
+Final objective: Deliver a fully integrated, native Hyper eSports payment verification and recovery engine—not merely a visual prototype.

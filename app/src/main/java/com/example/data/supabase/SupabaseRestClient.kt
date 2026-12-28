@@ -158,6 +158,38 @@ class SupabaseRestClient(
         execute(req) { "$baseUrl/storage/v1/object/public/$bucket/$cleanPath" }
     }
 
+    suspend fun uploadPrivateStorageObject(
+        bucket: String,
+        objectPath: String,
+        bytes: ByteArray,
+        contentType: String,
+        maxBytes: Int,
+        allowedMimeTypes: Set<String>
+    ): SupabaseResult<String> = withContext(Dispatchers.IO) {
+        if (bytes.isEmpty()) {
+            return@withContext SupabaseResult.Failure("Selected file is empty.")
+        }
+        if (bytes.size > maxBytes) {
+            val limitLabel = if (maxBytes >= 1024 * 1024) "${maxBytes / (1024 * 1024)} MB" else "${maxBytes / 1024} KB"
+            return@withContext SupabaseResult.Failure("File must be $limitLabel or smaller.")
+        }
+        val safeMime = contentType.lowercase()
+        if (safeMime !in allowedMimeTypes) {
+            return@withContext SupabaseResult.Failure("Unsupported file type.")
+        }
+        val token = tokenProvider()
+            ?: return@withContext SupabaseResult.Failure("Please sign in again.", isUnauthorized = true)
+        val cleanPath = objectPath.trimStart('/')
+        val req = Request.Builder()
+            .url("$baseUrl/storage/v1/object/$bucket/$cleanPath")
+            .header("apikey", publishableKey)
+            .header("Authorization", "Bearer $token")
+            .header("x-upsert", "true")
+            .post(bytes.toRequestBody(safeMime.toMediaType()))
+            .build()
+        execute(req) { cleanPath }
+    }
+
     private fun baseRequest(url: String, accessToken: String): Request.Builder =
         Request.Builder()
             .url(url)

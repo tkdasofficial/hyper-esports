@@ -38,13 +38,19 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.HourglassTop
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -77,6 +83,9 @@ import androidx.compose.ui.unit.sp
 import com.example.data.model.Transaction
 import com.example.data.model.TransactionStatus
 import com.example.data.model.TransactionType
+import com.example.data.payment.PaymentEntryConfig
+import com.example.data.payment.PaymentOrder
+import com.example.data.payment.PaymentOrderStatus
 import com.example.data.validation.Validators
 import com.example.ui.components.ChamferedFrameSurface
 import com.example.ui.components.HyperCapsuleChip
@@ -94,13 +103,15 @@ import com.example.ui.components.formatInr
 import com.example.ui.theme.HyperTheme
 import com.example.ui.viewmodel.HyperUiState
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 /**
- * Wallet screen matching the web blueprint:
- * - Beveled chamfered Balance Card (TOTAL BALANCE italic, ADD FUNDS / WITHDRAW side-by-side,
+ * Wallet screen integrated with H-SPVRS:
+ * - Beveled chamfered Balance Card (TOTAL BALANCE, ADD FUNDS / WITHDRAW side-by-side,
  *   recessed 2-col bottom strip DEPOSIT / WINNINGS)
- * - Compact filter chip row (All, Deposit, Withdrawal, Entry Fee, Winnings, Refund)
- * - Grouped flat 60.dp Transaction History ledger with copyable reference IDs
+ * - Add Funds opens H-SPVRS Amount Carousel Sheet -> creates backend order -> PaymentOrderScreen
+ * - Payment Orders ledger showing Active / Expired / Review / Rejected / Credited orders
+ * - Compact filter chip row + grouped flat Transaction History ledger
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -108,7 +119,9 @@ fun WalletScreen(
     state: HyperUiState,
     onOpenProfile: () -> Unit,
     onOpenNotifications: () -> Unit,
-    onRequestDeposit: suspend (Int, String) -> Result<String>,
+    onCreatePaymentOrder: suspend (Int) -> Result<PaymentOrder>,
+    onPaymentOrderReady: (PaymentOrder) -> Unit,
+    onOpenOrderDetails: (String) -> Unit,
     onRequestWithdrawal: suspend (Int, String) -> Result<String>,
     onSelectTransactionFilter: (TransactionType?) -> Unit
 ) {
@@ -205,7 +218,6 @@ fun WalletScreen(
                                     }
                                 }
 
-                                // Recessed 2-column sub-balance strip
                                 HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.subtleDivider)
                                 Row(
                                     modifier = Modifier
@@ -256,6 +268,35 @@ fun WalletScreen(
                                     color = HyperTheme.colors.supportingText,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                                 )
+                            }
+                        }
+                    }
+
+                    // H-SPVRS Payment Orders Section
+                    if (state.paymentOrders.isNotEmpty()) {
+                        item(key = "wallet_payment_orders") {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                HyperSectionLabel(
+                                    title = "Payment Orders",
+                                    meta = "${state.paymentOrders.size} ${if (state.paymentOrders.size == 1) "order" else "orders"}"
+                                )
+                                HyperGroupedCard {
+                                    state.paymentOrders.take(12).forEachIndexed { index, order ->
+                                        PaymentOrderRow(
+                                            order = order,
+                                            onClick = { onOpenOrderDetails(order.id) }
+                                        )
+                                        if (index < state.paymentOrders.take(12).lastIndex) {
+                                            HorizontalDivider(
+                                                thickness = 1.dp,
+                                                color = HyperTheme.colors.elevatedSurface
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -361,39 +402,30 @@ fun WalletScreen(
     }
 
     if (showAddSheet) {
-        WalletAmountSheet(
-            title = "Request Deposit",
-            helper = "No live payment gateway is connected yet. Enter your payment/UTR reference to submit a Pending verification request — balance is credited only after approval.",
-            referenceLabel = "Payment / UTR Reference",
-            referencePlaceholder = "e.g. UTR1234567890",
-            minAmount = 10,
-            maxAmount = 50000,
-            isDeposit = true,
-            ctaText = "Submit Deposit Request",
+        AddFundsCarouselSheet(
+            config = state.paymentEntryConfig,
+            isBusy = state.isPaymentBusy,
             onDismiss = { showAddSheet = false },
-            onConfirm = { amount, reference ->
-                showAddSheet = false
+            onContinue = { amount ->
                 scope.launch {
-                    val result = onRequestDeposit(amount, reference)
-                    feedbackMessage = result.fold(
-                        onSuccess = { it },
-                        onFailure = { it.message ?: "Unable to submit deposit request." }
-                    )
+                    val result = onCreatePaymentOrder(amount)
+                    result.onSuccess { order ->
+                        showAddSheet = false
+                        onPaymentOrderReady(order)
+                    }.onFailure { err ->
+                        showAddSheet = false
+                        feedbackMessage = err.message ?: "Unable to create payment order."
+                    }
                 }
             }
         )
     }
 
     if (showWithdrawSheet) {
-        WalletAmountSheet(
-            title = "Request Withdrawal",
+        WalletWithdrawalSheet(
             helper = "Eligible Winning Balance: ${formatInr(state.wallet.winningBalance)}. Submitted requests are held as Pending until reviewed and paid out.",
-            referenceLabel = "UPI ID or Payout Reference",
-            referencePlaceholder = "e.g. player@upi",
             minAmount = 50,
             maxAmount = state.wallet.winningBalance,
-            isDeposit = false,
-            ctaText = "Submit Withdrawal Request",
             onDismiss = { showWithdrawSheet = false },
             onConfirm = { amount, payoutNote ->
                 showWithdrawSheet = false
@@ -429,6 +461,256 @@ fun WalletScreen(
             },
             onDismiss = { pendingWithdrawal = null }
         )
+    }
+}
+
+@Composable
+private fun PaymentOrderRow(
+    order: PaymentOrder,
+    onClick: () -> Unit
+) {
+    val icon = when {
+        order.status.isFinalSuccess -> Icons.Filled.CheckCircle
+        order.status == PaymentOrderStatus.REJECTED -> Icons.Filled.ErrorOutline
+        order.status.isInReview -> Icons.Filled.HourglassTop
+        order.status == PaymentOrderStatus.EXPIRED -> Icons.Filled.Schedule
+        else -> Icons.Filled.QrCode2
+    }
+    val statusTint = when {
+        order.status == PaymentOrderStatus.REJECTED -> MaterialTheme.colorScheme.error
+        order.status.isFinalSuccess -> MaterialTheme.colorScheme.onSurface
+        order.status.isPayableNow -> MaterialTheme.colorScheme.onSurface
+        else -> HyperTheme.colors.supportingText
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .testTag("payment_order_row_${order.orderCode}"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(HyperTheme.colors.deepSurface)
+                .border(1.dp, HyperTheme.colors.subtleDivider, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = order.status.displayLabel,
+                tint = statusTint,
+                modifier = Modifier.size(17.dp)
+            )
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = order.orderCode,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontFeatureSettings = "tnum",
+                    fontSize = 13.sp
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = buildString {
+                    if (order.receiverName.isNotBlank()) {
+                        append(order.receiverName)
+                        append(" · ")
+                    }
+                    append(order.createdAtLabel)
+                },
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                color = HyperTheme.colors.mutedText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Column(
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = "₹${String.format(Locale.US, "%.2f", order.amount)}",
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = FontWeight.Black,
+                    fontFeatureSettings = "tnum",
+                    fontSize = 13.5.sp
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1
+            )
+            Text(
+                text = order.status.displayLabel.uppercase(Locale.US),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 8.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.6.sp
+                ),
+                color = statusTint,
+                maxLines = 1
+            )
+        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = "Open order details",
+            tint = HyperTheme.colors.mutedText,
+            modifier = Modifier.size(16.dp)
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AddFundsCarouselSheet(
+    config: PaymentEntryConfig,
+    isBusy: Boolean,
+    onDismiss: () -> Unit,
+    onContinue: (Int) -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var amountText by remember(config.presetAmounts) {
+        mutableStateOf(config.presetAmounts.firstOrNull { it >= config.minAmount }?.toString().orEmpty())
+    }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    ModalBottomSheet(
+        onDismissRequest = { if (!isBusy) onDismiss() },
+        sheetState = sheetState,
+        containerColor = HyperTheme.colors.cardSurface,
+        contentColor = MaterialTheme.colorScheme.onSurface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = "ADD FUNDS",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Black),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "Choose an amount to generate your secure 2-minute UPI payment order. Balance is credited only after manual verification.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = HyperTheme.colors.mutedText
+                )
+            }
+
+            if (!config.isConfigured) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.ErrorOutline,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Deposits are temporarily unavailable while payment receiving details are being configured by the administrator.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            }
+
+            // Preset Amount Horizontal Carousel
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .testTag("add_funds_amount_carousel"),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                config.presetAmounts.forEach { preset ->
+                    val selected = amountText == preset.toString()
+                    Surface(
+                        onClick = {
+                            amountText = preset.toString()
+                            error = null
+                        },
+                        shape = CircleShape,
+                        color = if (selected) MaterialTheme.colorScheme.primary else HyperTheme.colors.deepSurface,
+                        border = BorderStroke(
+                            1.dp,
+                            if (selected) MaterialTheme.colorScheme.primary else HyperTheme.colors.subtleDivider
+                        ),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("add_funds_preset_$preset")
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(horizontal = 18.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "₹$preset",
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = FontWeight.Black,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = if (selected) MaterialTheme.colorScheme.onPrimary
+                                else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+            }
+
+            HyperTextField(
+                value = amountText,
+                onValueChange = {
+                    amountText = it.filter { ch -> ch.isDigit() }.take(6)
+                    error = null
+                },
+                label = "Custom Amount (₹)",
+                placeholder = "Min ₹${config.minAmount} · Max ₹${config.maxAmount}",
+                leadingIcon = Icons.Filled.AccountBalanceWallet,
+                error = error,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                testTag = "wallet_amount_input"
+            )
+
+            HyperPrimaryButton(
+                text = if (isBusy) "Creating Order..." else "Continue",
+                enabled = config.isConfigured && !isBusy,
+                onClick = {
+                    val parsed = amountText.trim().toIntOrNull()
+                    val err = when {
+                        parsed == null -> "Enter a valid amount."
+                        parsed < config.minAmount -> "Minimum deposit is ₹${config.minAmount}."
+                        parsed > config.maxAmount -> "Maximum deposit is ₹${config.maxAmount}."
+                        else -> null
+                    }
+                    error = err
+                    if (err == null && parsed != null) {
+                        onContinue(parsed)
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                testTag = "wallet_confirm_amount_button"
+            )
+        }
     }
 }
 
@@ -614,15 +896,10 @@ private fun LedgerTransactionRow(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun WalletAmountSheet(
-    title: String,
+private fun WalletWithdrawalSheet(
     helper: String,
-    referenceLabel: String,
-    referencePlaceholder: String,
     minAmount: Int,
     maxAmount: Int?,
-    isDeposit: Boolean = false,
-    ctaText: String,
     onDismiss: () -> Unit,
     onConfirm: (Int, String) -> Unit
 ) {
@@ -647,10 +924,8 @@ private fun WalletAmountSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = title.uppercase(),
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontWeight = FontWeight.Black
-                ),
+                text = "REQUEST WITHDRAWAL",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Black),
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(helper, style = MaterialTheme.typography.bodySmall, color = HyperTheme.colors.mutedText)
@@ -665,7 +940,7 @@ private fun WalletAmountSheet(
                 leadingIcon = Icons.Filled.AccountBalanceWallet,
                 error = error,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                testTag = "wallet_amount_input"
+                testTag = "wallet_withdraw_amount_input"
             )
             HyperTextField(
                 value = referenceText,
@@ -673,8 +948,8 @@ private fun WalletAmountSheet(
                     referenceText = it.take(64)
                     refError = null
                 },
-                label = referenceLabel,
-                placeholder = referencePlaceholder,
+                label = "UPI ID or Payout Reference",
+                placeholder = "e.g. player@upi",
                 leadingIcon = Icons.Filled.ReceiptLong,
                 error = refError,
                 testTag = "wallet_reference_input"
@@ -693,22 +968,16 @@ private fun WalletAmountSheet(
                 }
             }
             HyperPrimaryButton(
-                text = ctaText,
+                text = "Submit Withdrawal Request",
                 onClick = {
-                    val parsedAmount = amountText.trim().toIntOrNull()
-                    val err = if (isDeposit && parsedAmount != null && maxAmount != null && parsedAmount > maxAmount) {
-                        "Maximum deposit request is ₹$maxAmount"
-                    } else {
-                        Validators.validateAmount(
-                            amountText,
-                            maxBalance = if (isDeposit) null else maxAmount,
-                            minAmount = minAmount
-                        )
-                    }
+                    val err = Validators.validateAmount(
+                        amountText,
+                        maxBalance = maxAmount,
+                        minAmount = minAmount
+                    )
                     val cleanRef = referenceText.trim()
-                    val minRefLen = if (isDeposit) 6 else 5
-                    val rErr = if (cleanRef.length < minRefLen) {
-                        "Enter a valid reference (min $minRefLen characters)."
+                    val rErr = if (cleanRef.length < 5) {
+                        "Enter a valid payout reference (min 5 characters)."
                     } else null
                     error = err
                     refError = rErr
@@ -717,7 +986,7 @@ private fun WalletAmountSheet(
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
-                testTag = "wallet_confirm_amount_button"
+                testTag = "wallet_confirm_withdraw_button"
             )
         }
     }

@@ -1,6 +1,7 @@
 package com.example.data.ai
 
 import androidx.compose.runtime.Immutable
+import com.example.data.dus.DusEnvelope
 
 enum class AiChatRole(val wireValue: String) {
     USER("user"),
@@ -18,8 +19,8 @@ enum class AiChatRole(val wireValue: String) {
 }
 
 enum class AiResponseSource(val wireValue: String, val badgeLabel: String) {
-    AI("ai", "AI"),
-    TEMPLATE("template", "KEYWORD HELP"),
+    AI("ai", "ASSISTANT"),
+    TEMPLATE("template", "SUPPORT"),
     SYSTEM("system", "SYSTEM");
 
     companion object {
@@ -32,6 +33,22 @@ enum class AiResponseSource(val wireValue: String, val badgeLabel: String) {
     }
 }
 
+enum class SupportFormType(val wireValue: String, val title: String) {
+    NONE("none", ""),
+    SUPPORT_TICKET("support_ticket", "Support Request Form"),
+    BUG_REPORT("bug_report", "Bug Report Form"),
+    PAYMENT_EVIDENCE_REVIEW("payment_evidence_review", "Payment Evidence Review");
+
+    companion object {
+        fun fromWire(value: String?): SupportFormType = when (value?.trim()?.lowercase()) {
+            "support_ticket" -> SUPPORT_TICKET
+            "bug_report" -> BUG_REPORT
+            "payment_evidence_review" -> PAYMENT_EVIDENCE_REVIEW
+            else -> NONE
+        }
+    }
+}
+
 enum class AiTypingPhase {
     IDLE,
     THINKING,
@@ -39,10 +56,35 @@ enum class AiTypingPhase {
 }
 
 @Immutable
+data class SupportChannel(
+    val id: String,
+    val channelKey: String,
+    val label: String,
+    val channelType: String,
+    val value: String
+)
+
+@Immutable
+data class SupportActionCard(
+    val label: String,
+    val route: String
+)
+
+@Immutable
+data class SupportBootstrap(
+    val channels: List<SupportChannel> = emptyList(),
+    val starterPrompts: List<String> = emptyList(),
+    val faqCount: Int = 0,
+    val assistantTitle: String = "Support Assistant",
+    val engineBrand: String = "Friday",
+    val engineOwner: String = "HEAVEN"
+)
+
+@Immutable
 data class AiChatSession(
     val id: String,
     val userId: String,
-    val title: String = "Support Chat",
+    val title: String = "Support Assistant",
     val status: String = "active",
     val messageCount: Int = 0,
     val createdAt: String = ""
@@ -59,7 +101,15 @@ data class AiChatMessage(
     val createdAt: String = "",
     val isStreaming: Boolean = false,
     val matchedTopic: String? = null,
-    val matchedKeywords: List<String> = emptyList()
+    val matchedKeywords: List<String> = emptyList(),
+    val triggerFormType: SupportFormType = SupportFormType.NONE,
+    val attachmentPath: String? = null,
+    val attachmentLabel: String? = null,
+    val isFormSubmitted: Boolean = false,
+    val actionCards: List<SupportActionCard> = emptyList(),
+    val detectedLanguage: String = "en",
+    val feedbackRating: Int = 0,
+    val dusEnvelope: DusEnvelope? = null
 )
 
 @Immutable
@@ -80,5 +130,9 @@ data class AiSupportReply(
     val source: AiResponseSource,
     val quickSuggestions: List<String> = emptyList(),
     val matchedTopic: String? = null,
-    val matchedKeywords: List<String> = emptyList()
+    val matchedKeywords: List<String> = emptyList(),
+    val triggerFormType: SupportFormType = SupportFormType.NONE,
+    val actionCards: List<SupportActionCard> = emptyList(),
+    val detectedLanguage: String = "en",
+    val dusEnvelope: DusEnvelope? = null
 )

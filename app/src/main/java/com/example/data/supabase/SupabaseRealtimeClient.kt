@@ -272,8 +272,16 @@ class SupabaseRealtimeClient(
             "team_invitations",
             "team_join_requests",
             "support_tickets",
+            "support_channels",
+            "support_kb_rules",
+            "ai_knowledge_articles",
+            "payment_orders",
+            "bug_reports",
             "faqs",
-            "tournament_activity_logs"
+            "tournament_activity_logs",
+            "dynamic_ui_configurations",
+            "dynamic_feature_flags",
+            "dynamic_workflows"
         )
 
         private fun defaultWebSocketClient(): OkHttpClient = OkHttpClient.Builder()

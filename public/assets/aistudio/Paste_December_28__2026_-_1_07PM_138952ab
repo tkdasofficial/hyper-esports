@@ -1,0 +1,1113 @@
+HYPER ESPORTS — DYNAMIC UPDATE SYSTEM
+
+Complete Frontend UI/UX Transformation, Dynamic Rendering Engine & Backend-Driven Interaction Architecture
+
+PROJECT OBJECTIVE
+
+Transform the existing Hyper eSports Android application's Support Assistant frontend into a fully dynamic, backend-driven interface.
+
+The system must be capable of receiving dynamic configurations, structured data, UI instructions, workflows, action definitions and feature updates from the backend, then rendering and executing them through the existing Android application without requiring an APK update for every change.
+
+This system will be called:
+
+Dynamic Update System (DUS)
+
+The first major integration target is the existing Hyper eSports Support Assistant powered by Friday AI.
+
+However, design the architecture so it can eventually support additional application modules.
+
+The ultimate objective:
+
+Backend administrators should be able to introduce new information, workflows, supported UI layouts, dynamic actions, navigation configurations and AI response structures through the Management Console, and the Android frontend should automatically adapt wherever the existing native capabilities support those changes.
+
+Do not implement this as a simple Markdown renderer or remote text configuration system.
+
+Build a complete reusable Dynamic UI and Workflow Runtime.
+
+---
+
+PHASE 1 — COMPLETE EXISTING FRONTEND AUDIT
+
+Before implementation, inspect the complete existing Android project.
+
+Inspect:
+
+- Existing Support Assistant screen.
+- Chat message components.
+- Message rendering implementation.
+- Markdown rendering library.
+- Android navigation architecture.
+- Existing navigation destinations.
+- ViewModels and state management.
+- Existing Supabase integration.
+- Authentication and session handling.
+- Existing Friday AI integration.
+- Existing backend APIs and RPC functions.
+- Existing tournament screens.
+- Match details screens.
+- Wallet and transaction screens.
+- User profile and settings.
+- Existing reusable UI components.
+- Existing theme and design system.
+- Existing loading, empty and error states.
+
+Identify which components can be reused.
+
+Do not duplicate existing navigation destinations, database entities, API services or business logic.
+
+Preserve existing application functionality.
+
+Do not replace working screens unnecessarily.
+
+Prepare an architecture and implementation plan before modifying the application.
+
+---
+
+PHASE 2 — DYNAMIC UI RENDERING ENGINE
+
+Build a reusable Dynamic UI Renderer capable of converting structured backend responses into native Android UI components.
+
+The renderer must support the following content types.
+
+A. Text Components
+
+- Regular text.
+- Bold text.
+- Italic text.
+- Underlined text.
+- Headings.
+- Subheadings.
+- Inline highlighted text.
+- Inline code.
+- Multiline paragraphs.
+- Expandable text.
+- Important notices.
+- Descriptive captions.
+
+B. List Components
+
+Support:
+
+- Unordered bullet lists.
+- Ordered numbered lists.
+- Nested bullet lists.
+- Nested numbered lists.
+- Checklist items.
+- Step-by-step instructions.
+- Status-based lists.
+- Expandable list sections.
+
+Example:
+
+Payment Verification Steps
+
+1. Open your payment application.
+2. Navigate to Transaction History.
+3. Select the relevant transaction.
+4. Share the receipt with Hyper eSports.
+
+Render each item with proper spacing, alignment and hierarchy.
+
+Never expose raw Markdown syntax to the user.
+
+C. Structured Data Components
+
+Support:
+
+- Tables.
+- Key-value lists.
+- Information cards.
+- Comparison tables.
+- Statistics.
+- Amount displays.
+- Transaction summaries.
+- Status indicators.
+- Date and time information.
+- User information summaries.
+- Match information summaries.
+- Expandable detail sections.
+
+Example:
+
+Payment Information
+
+Field| Value
+Amount| ₹100
+Status| Under Review
+Payment Method| UPI
+Order| Payment Order
+
+Tables must support horizontal scrolling or responsive layouts where required.
+
+D. Interactive Components
+
+The renderer must support:
+
+- Primary action buttons.
+- Secondary action buttons.
+- Text links.
+- Deep links.
+- Navigation buttons.
+- Expandable cards.
+- Selectable options.
+- Radio selections.
+- Checkboxes.
+- Dropdowns.
+- Search inputs.
+- Date selection.
+- Number inputs.
+- Secure text inputs.
+- Confirmation dialogs.
+- Retry actions.
+- Copy-to-clipboard actions.
+- Expandable information cards.
+
+Each component must have a defined schema, validation rules and supported behavior.
+
+E. Special UI Components
+
+Build reusable components for:
+
+- Tournament cards.
+- Match cards.
+- Player cards.
+- Team cards.
+- Payment cards.
+- Transaction cards.
+- Support ticket cards.
+- User profile cards.
+- Wallet information cards.
+- Warning cards.
+- Success cards.
+- Error cards.
+- Contact support cards.
+- Action groups.
+- Empty-state cards.
+- Loading placeholders.
+
+Use existing Hyper eSports design components and navigation destinations wherever possible.
+
+Do not create visually inconsistent components.
+
+---
+
+PHASE 3 — ADVANCED DYNAMIC RESPONSE PROTOCOL
+
+Create a standardized, versioned response protocol between Friday AI, backend services and the Android Dynamic UI Renderer.
+
+Do not depend exclusively on free-form AI-generated text.
+
+The backend should be able to return a structured response containing:
+
+- Response text.
+- Structured content blocks.
+- UI component definitions.
+- Data payloads.
+- Available actions.
+- Navigation destinations.
+- Workflow references.
+- Required user inputs.
+- Context references.
+- Response metadata.
+
+Illustrative response contract:
+
+{
+"schema_version": "1.0",
+"response_id": "response_001",
+"type": "structured_response",
+"content": [
+{
+"type": "heading",
+"text": "Available Matches"
+},
+{
+"type": "paragraph",
+"text": "Here are matches matching your requirements."
+},
+{
+"type": "match_list",
+"data_source": "authorized_match_results"
+}
+],
+"actions": [],
+"metadata": {
+"configuration_version": 1
+}
+}
+
+This is an illustrative contract, not a fixed implementation.
+
+Create a strict schema registry and validation layer.
+
+Requirements:
+
+- Schema versioning.
+- Supported component validation.
+- Required field validation.
+- Unknown component fallback.
+- Safe text rendering.
+- Safe URL handling.
+- Payload size limits.
+- Unsupported feature handling.
+- Backward compatibility.
+- Graceful degradation.
+
+The AI must never be allowed to inject arbitrary executable code, raw Android layouts, unrestricted URLs or untrusted navigation commands.
+
+Only supported and registered component types may be rendered.
+
+---
+
+PHASE 4 — DYNAMIC MATCH DISCOVERY ENGINE
+
+One of the most important features.
+
+Allow users to describe what kind of match or tournament they want through natural conversation.
+
+Examples:
+
+- "Mujhe ek Solo BR match chahiye."
+- "Find a Squad match with low entry fees."
+- "Mujhe abhi available Free Fire matches dikhao."
+- "Koi aisa match dikhao jisme registration open ho."
+- "Mujhe CS 2v2 match join karna hai."
+- "Find matches with a prize pool above ₹500."
+
+Friday must understand the user's request naturally.
+
+It must not require users to follow predefined command formats.
+
+A. Request Understanding
+
+Extract relevant search filters where available:
+
+- Game.
+- Match type.
+- Format.
+- Solo/Duo/Squad.
+- Entry fee.
+- Prize pool.
+- Registration status.
+- Available slots.
+- Start time.
+- Match status.
+- Region, if supported.
+- Other relevant tournament criteria.
+
+Allow incomplete requests.
+
+Ask a clarification question only when necessary.
+
+B. Backend Match Search
+
+Create an authorized match discovery service.
+
+The service must query actual tournament records from the existing Supabase database.
+
+Apply:
+
+- Registration status.
+- Slot availability.
+- Game configuration.
+- Match format.
+- Entry fee filters.
+- Date/time filters.
+- Tournament status.
+- User eligibility where applicable.
+
+Never invent matches or fabricate availability.
+
+Do not show completed or cancelled matches as joinable.
+
+Do not return matches with closed registration as available for joining.
+
+Use database pagination and efficient indexes.
+
+C. Dynamic Match Cards
+
+When matching results are found, Friday should display native match cards directly inside the conversation.
+
+Each card may include:
+
+- Game icon.
+- Tournament name.
+- Match type.
+- Match format.
+- Entry fee.
+- Prize pool.
+- Available slots.
+- Registration status.
+- Match start time.
+- Relevant match information.
+- View Details button.
+- Join Match button, when eligible.
+
+Show only useful information.
+
+Avoid overcrowding the cards.
+
+Use existing Hyper eSports match card design language.
+
+D. Direct Navigation
+
+When a user taps View Details:
+
+1. Navigate to the actual existing Tournament Details screen.
+2. Pass the verified tournament identifier.
+3. Load the latest details from the backend.
+4. Preserve the current conversation and scroll position.
+5. Preserve the previous chat state.
+6. When the user presses Back, return directly to the same Support Assistant conversation.
+7. Restore the previous scroll position and input state.
+
+Do not restart the conversation.
+
+Do not create duplicate tournament detail screens.
+
+E. Join Match Action
+
+Join Match must use the existing authorized registration workflow.
+
+Before execution:
+
+- Verify authentication.
+- Verify account status.
+- Verify tournament eligibility.
+- Verify available slots.
+- Verify registration status.
+- Verify wallet requirements.
+- Verify the latest entry fee.
+
+If a payment or confirmation is required, show the appropriate confirmation workflow.
+
+Never let the AI directly insert registrations or modify wallet balances.
+
+Guest users must not be able to join matches.
+
+For ineligible users, display a relevant explanation and an appropriate Sign In or other action.
+
+---
+
+PHASE 5 — DYNAMIC NAVIGATION & SCREEN RETURN SYSTEM
+
+Integrate the Dynamic UI Renderer with the existing Android navigation architecture.
+
+Support navigation to:
+
+- Tournament Details.
+- Match Details.
+- User Profile.
+- Wallet.
+- Transaction Details.
+- Support Tickets.
+- Team Details.
+- Account Settings.
+- Other registered application destinations.
+
+Each navigation action must contain a validated destination and the minimum required parameters.
+
+Navigation State Preservation
+
+This is mandatory.
+
+When navigating from Support Assistant to another screen:
+
+- Preserve the active conversation ID.
+- Preserve messages.
+- Preserve scroll position.
+- Preserve input draft.
+- Preserve pending UI state.
+- Preserve relevant response context.
+
+When navigating Back:
+
+- Restore the original Support Assistant screen.
+- Restore the previous message position.
+- Do not generate an unnecessary new AI response.
+- Do not duplicate previous messages.
+
+Support safe deep-link handling and process recreation where feasible.
+
+---
+
+PHASE 6 — DYNAMIC WORKFLOW ENGINE
+
+Build a workflow execution engine that allows backend-defined workflows to operate through existing native UI components and authorized backend services.
+
+Example workflows:
+
+A. Password Change Workflow
+
+If a user asks:
+
+"I want to change my password."
+
+Friday should:
+
+1. Understand the request.
+2. Check the user's authentication method.
+3. Determine whether password-based authentication is available.
+4. Display a secure password change workflow.
+5. Collect required input through secure native fields.
+6. Validate input.
+7. Use the authorized authentication service.
+8. Confirm success only after backend confirmation.
+
+Important:
+
+- Never request or display the user's existing password unnecessarily.
+- Never store plaintext passwords in conversation history.
+- Never send passwords to the AI model.
+- Use Supabase Auth or the existing secure authentication provider.
+- For Google or other OAuth accounts, provide the appropriate account-management flow.
+- Handle password reset separately from authenticated password changes.
+
+B. Account Profile Workflow
+
+Support:
+
+- View profile.
+- Update display name.
+- Update supported profile information.
+- View account details.
+- Explain account restrictions.
+- Navigate to account settings.
+
+Sensitive account changes must require appropriate authorization.
+
+C. Wallet Information Workflow
+
+Support:
+
+- Current wallet balance.
+- Transaction history.
+- Deposit status.
+- Withdrawal status.
+- Payment order information.
+- Payment review status.
+
+Read information from authoritative backend sources.
+
+D. Tournament Discovery Workflow
+
+Support:
+
+- Find matches.
+- Filter matches.
+- View available matches.
+- View tournament details.
+- Check registration availability.
+- Navigate to match details.
+
+E. Support Ticket Workflow
+
+Support:
+
+- Create support ticket.
+- Check ticket status.
+- View ticket details.
+- Submit additional information where authorized.
+- Escalate unresolved issues.
+
+F. General Workflow Requirements
+
+Every workflow must support:
+
+- Workflow version.
+- Input schema.
+- Validation.
+- Required permissions.
+- Execution state.
+- Success state.
+- Failure state.
+- Cancellation.
+- Retry where safe.
+- Timeout handling.
+- Audit logging.
+
+Support resumable workflows where practical.
+
+Do not allow arbitrary backend-defined operations.
+
+All executable actions must map to pre-approved backend services or registered tools.
+
+---
+
+PHASE 7 — DYNAMIC ACTION & TOOL REGISTRY
+
+Create a centralized capability registry.
+
+Each available capability must define:
+
+- Capability ID.
+- Display name.
+- Description.
+- Input schema.
+- Output schema.
+- Permission requirements.
+- Authentication requirements.
+- Guest eligibility.
+- Backend service mapping.
+- Execution timeout.
+- Error handling.
+- Version.
+- Enabled/disabled status.
+
+Examples:
+
+- search_matches
+- get_tournament_details
+- get_wallet_balance
+- get_transaction_status
+- get_payment_order
+- create_support_ticket
+- get_support_ticket_status
+- get_user_profile
+- update_user_profile
+- initiate_password_change
+
+These are logical capabilities. Reuse existing services and RPC functions where possible.
+
+The AI may request an action, but the backend must independently authorize and execute it.
+
+Never treat AI-generated action parameters as trusted.
+
+Use idempotency for operations that could create duplicate transactions, tickets or registrations.
+
+---
+
+PHASE 8 — DYNAMIC CONFIGURATION & LIVE UPDATES
+
+Build a backend-controlled configuration system.
+
+The Android application must be capable of receiving and applying updates to:
+
+- AI response settings.
+- UI component configuration.
+- Supported layouts.
+- Component visibility.
+- Workflow definitions.
+- Action availability.
+- Feature flags.
+- Language preferences.
+- Labels and descriptions.
+- Support information.
+- Navigation configuration.
+- Knowledge references.
+- Dynamic content templates.
+
+Configuration Delivery
+
+Use Supabase Realtime or the existing preferred delivery mechanism to notify connected clients when new configuration versions are published.
+
+The application must:
+
+1. Receive update notification.
+2. Retrieve the complete published configuration.
+3. Validate its version and schema.
+4. Validate component compatibility.
+5. Apply the configuration atomically.
+6. Refresh affected UI.
+7. Preserve active conversations and workflows.
+8. Record the applied configuration version.
+
+Do not send large configuration payloads repeatedly through Realtime.
+
+Use Realtime primarily for invalidation or version notifications and retrieve the authoritative configuration through an authenticated backend endpoint.
+
+Offline Behavior
+
+If the user loses connectivity:
+
+- Continue using the last valid cached configuration.
+- Preserve the existing conversation.
+- Show a clear connection state when required.
+- Queue only safe operations.
+- Never queue financial actions for automatic execution without renewed authorization.
+- Fetch new configurations when connectivity returns.
+
+Version Management
+
+Implement:
+
+- Draft configuration.
+- Validated configuration.
+- Published configuration.
+- Configuration version history.
+- Rollback.
+- Compatibility metadata.
+- Publish audit records.
+
+Never replace a valid configuration with an invalid or incompatible one.
+
+---
+
+PHASE 9 — DYNAMIC FRONTEND COMPONENT REGISTRY
+
+Create a registry of supported Android UI components.
+
+The registry should allow the backend to select and configure components without requiring new native code.
+
+Examples:
+
+- TextBlock
+- Heading
+- BulletList
+- NumberedList
+- Table
+- KeyValueCard
+- MatchCard
+- TournamentCard
+- PaymentCard
+- StatusCard
+- ActionButton
+- LinkButton
+- InputField
+- SelectField
+- ConfirmationCard
+- ExpandableCard
+- SupportTicketCard
+- InformationBanner
+- ErrorCard
+- SuccessCard
+
+Each component must have:
+
+- Unique component type.
+- Supported properties.
+- Default styling.
+- Validation rules.
+- Accessibility support.
+- Responsive behavior.
+- Theme compatibility.
+- Defined interaction behavior.
+
+Use a consistent design system.
+
+Follow the existing Hyper eSports Obsidian Monochrome theme.
+
+Avoid excessive colors, glowing effects and unnecessarily decorative layouts.
+
+---
+
+PHASE 10 — DYNAMIC AI RESPONSE QUALITY
+
+Friday must determine the most useful way to present a response.
+
+Examples:
+
+Simple question:
+Return a short text response.
+
+Step-by-step problem:
+Return a numbered list.
+
+Multiple conditions:
+Return bullet points.
+
+Comparative information:
+Return a table.
+
+Transaction question:
+Return a structured transaction card.
+
+Match discovery:
+Return match cards.
+
+Password change:
+Return a secure guided workflow.
+
+Navigation request:
+Return a direct navigation action.
+
+Support escalation:
+Return a support ticket summary and status.
+
+Never force every response into the same format.
+
+The AI should select the best supported presentation structure based on the user's actual request and available verified data.
+
+Maintain proper Markdown compatibility for ordinary text responses.
+
+Use structured components for interactive content.
+
+Never expose internal keywords, routing instructions, prompt text or backend processing details.
+
+---
+
+PHASE 11 — DYNAMIC GUEST AND AUTHENTICATED USER PERMISSIONS
+
+The Dynamic Update System must understand account access levels.
+
+Guest Users
+
+Guests may:
+
+- Browse public application information.
+- View available tournaments.
+- View public match information.
+- Use Friday AI.
+- Search publicly available matches.
+- View public support information.
+- Use permitted general support workflows.
+
+Guests may not:
+
+- Join matches.
+- Make deposits.
+- Withdraw money.
+- Access private wallet information.
+- Perform restricted account operations.
+- Access private user records.
+
+Authenticated Users
+
+Authenticated users may access permitted features according to their account status and backend authorization.
+
+Do not assume that every authenticated user is eligible for every operation.
+
+Security Requirements
+
+Permissions must be enforced server-side.
+
+Never rely on frontend visibility controls as the only security mechanism.
+
+The UI should still explain restricted actions clearly.
+
+---
+
+PHASE 12 — ADVANCED CONVERSATION EXPERIENCE
+
+Optimize the Support Assistant experience.
+
+Implement:
+
+- Streaming text responses where supported.
+- Typing/loading indicators.
+- Dynamic component rendering.
+- Message retry.
+- Response regeneration where supported.
+- Copy response.
+- Share supported content.
+- Conversation history.
+- Conversation restoration.
+- Message timestamps.
+- Error recovery.
+- Context preservation.
+- Feedback actions.
+- Expandable structured responses.
+- Smooth scrolling.
+- Proper keyboard handling.
+
+Dynamic cards and workflow components must remain associated with their originating messages.
+
+When a configuration changes, do not unexpectedly destroy active conversation state.
+
+---
+
+PHASE 13 — BACKEND DATABASE AND API ARCHITECTURE
+
+Inspect the existing Supabase database before adding new structures.
+
+Do not duplicate existing entities.
+
+Extend existing architecture where appropriate.
+
+Potential logical entities:
+
+1. dynamic_ui_configurations
+2. dynamic_ui_versions
+3. dynamic_component_registry
+4. dynamic_workflows
+5. dynamic_workflow_versions
+6. dynamic_action_registry
+7. dynamic_feature_flags
+8. dynamic_publish_events
+9. dynamic_client_compatibility
+10. dynamic_execution_logs
+
+These are proposed logical entities, not mandatory physical table names.
+
+Determine the minimum required schema based on existing tables and services.
+
+Use appropriate:
+
+- Foreign keys.
+- Indexes.
+- Constraints.
+- RLS policies.
+- Version tracking.
+- Audit logs.
+- Timestamps.
+- Access permissions.
+
+Keep published configurations separate from drafts.
+
+Prefer authenticated Edge Functions or existing secure backend services for sensitive operations and configuration publication.
+
+Do not expose privileged service-role credentials in Android.
+
+---
+
+PHASE 14 — MANAGEMENT CONSOLE INTEGRATION
+
+Integrate Dynamic Update System management into the existing React Management Console.
+
+Create a dedicated section:
+
+Dynamic Update System
+
+Recommended modules:
+
+1. Dynamic UI Builder.
+2. Component Registry.
+3. Workflow Builder.
+4. Capability Registry.
+5. AI Response Configuration.
+6. Navigation Configuration.
+7. Feature Management.
+8. Version Management.
+9. Live Update Monitor.
+10. Configuration Validation.
+11. Rollback Management.
+12. Execution Logs.
+
+Administrators should be able to:
+
+- Create configurations.
+- Edit configurations.
+- Preview configurations.
+- Validate configurations.
+- Publish new versions.
+- Monitor client update status.
+- Roll back faulty versions.
+- Enable or disable supported features.
+- Manage workflow availability.
+
+Add a preview mode before publishing.
+
+All administrative changes must be logged.
+
+Enforce employee role permissions.
+
+---
+
+PHASE 15 — PERFORMANCE AND RELIABILITY
+
+The Dynamic UI system must be efficient.
+
+Implement:
+
+- Configuration caching.
+- Incremental update notifications.
+- Lazy loading.
+- Pagination.
+- Efficient component rendering.
+- Reusable UI components.
+- State restoration.
+- Background-safe synchronization.
+- Network retry with limits.
+- Timeout handling.
+- Graceful error states.
+- Compatibility checks.
+- Memory-efficient rendering.
+
+Avoid unnecessary full-screen refreshes.
+
+Avoid rebuilding the entire conversation whenever one configuration changes.
+
+Only update the affected component or workflow when possible.
+
+---
+
+PHASE 16 — SECURITY REQUIREMENTS
+
+This system must be designed with strict security boundaries.
+
+Mandatory protections:
+
+- Authenticated configuration access.
+- RLS.
+- Role-based administrative permissions.
+- Schema validation.
+- Strict component allowlisting.
+- URL allowlisting.
+- Deep-link validation.
+- No arbitrary code execution.
+- No arbitrary Android intent execution.
+- No remote DEX loading.
+- No remote executable scripts.
+- No untrusted HTML execution.
+- No direct privileged database access from the AI.
+- Server-side action authorization.
+- Sensitive input protection.
+- Audit logging.
+- Rate limiting.
+
+For password fields and sensitive workflows, never send confidential input to the AI model.
+
+Payment and wallet actions must continue using existing verified payment architecture.
+
+---
+
+PHASE 17 — COMPATIBILITY AND FALLBACK
+
+The Android application must declare its supported Dynamic UI schema version and component capabilities.
+
+The backend must not send unsupported component types or incompatible workflows to older app versions.
+
+If a new configuration contains unsupported functionality:
+
+- Preserve the previous valid configuration.
+- Skip the unsupported component safely.
+- Show an appropriate fallback if possible.
+- Record compatibility diagnostics.
+- Never crash the application.
+
+Keep older clients working until their supported versions are retired.
+
+---
+
+PHASE 18 — TESTING AND VALIDATION
+
+Perform comprehensive tests.
+
+UI Rendering Tests
+
+- Headings.
+- Bullet lists.
+- Numbered lists.
+- Nested lists.
+- Tables.
+- Buttons.
+- Links.
+- Match cards.
+- Payment cards.
+- Status cards.
+- Forms.
+- Long responses.
+- Empty data.
+- Invalid component payloads.
+
+Dynamic Update Tests
+
+- New configuration published.
+- Configuration changed.
+- Configuration disabled.
+- Configuration rolled back.
+- App offline during update.
+- App reopened after update.
+- Multiple updates received.
+- Invalid version received.
+- Unsupported component received.
+
+Navigation Tests
+
+- Chat to Match Details.
+- Match Details back to Chat.
+- Chat to Wallet.
+- Wallet back to Chat.
+- Chat to Profile.
+- Profile back to Chat.
+
+Verify conversation, scroll position and input draft preservation.
+
+Workflow Tests
+
+- Match discovery.
+- Match filtering.
+- Match details.
+- Join eligibility.
+- Guest restrictions.
+- Password change.
+- Account profile updates.
+- Support ticket creation.
+- Transaction status retrieval.
+
+Security Tests
+
+- Guest attempting restricted operations.
+- Cross-user data access.
+- Unauthorized capability execution.
+- Invalid deep links.
+- Prompt injection.
+- Malformed configuration.
+- Untrusted URLs.
+- Sensitive input leakage.
+
+---
+
+IMPLEMENTATION SEQUENCE
+
+Follow this sequence strictly.
+
+Stage 1 — Existing System Audit
+
+Read-only inspection of Android, Supabase and Management Console.
+
+Stage 2 — Architecture Design
+
+Define the Dynamic Update System protocol, component registry, workflow architecture and compatibility model.
+
+Stage 3 — Frontend Foundation
+
+Build the reusable Dynamic UI Renderer and component registry.
+
+Stage 4 — Navigation Integration
+
+Integrate the renderer with existing application navigation and state restoration.
+
+Stage 5 — Backend Configuration Engine
+
+Implement versioned configurations, publication, validation and update notifications.
+
+Stage 6 — Workflow and Capability Engine
+
+Implement authorized dynamic workflows, match discovery and supported application actions.
+
+Stage 7 — Friday AI Integration
+
+Connect structured AI responses to the Dynamic UI Renderer and authorized backend capabilities.
+
+Stage 8 — Management Console Integration
+
+Implement configuration, component, workflow and publishing management.
+
+Stage 9 — Security and Testing
+
+Perform integration, compatibility, security and regression tests.
+
+Stage 10 — Final Audit
+
+Verify that all existing Hyper eSports features remain functional.
+
+---
+
+FINAL ACCEPTANCE CRITERIA
+
+The implementation is complete only when the following conditions are verified:
+
+1. Backend configuration updates can change supported frontend presentation without APK updates.
+2. New knowledge can be published and immediately become available to Friday.
+3. New supported workflows can be introduced through backend configuration.
+4. Friday can dynamically present bullet lists, numbered lists, tables, cards and action buttons.
+5. Users can discover relevant matches through natural conversation.
+6. Actual database match results can be displayed as dynamic cards.
+7. Match Details navigation works without losing the conversation.
+8. Returning from another screen restores the previous chat state.
+9. Password and account workflows use secure authorized services.
+10. Guest restrictions remain enforced.
+11. Unsupported updates cannot crash the Android app.
+12. Configuration rollback works.
+13. Existing features remain intact.
+14. No privileged backend credentials are exposed.
+15. The system works reliably under network interruptions.
+
+FINAL VISION
+
+Build Hyper eSports Dynamic Update System as a reusable backend-driven frontend runtime.
+
+The Android application should provide the stable native foundation, while the backend controls supported content, presentation, workflows, configuration and authorized capabilities.
+
+The goal is not to update the app every time Friday learns something new. The goal is to make the app capable of understanding and representing new backend-driven experiences automatically, within its registered capabilities and security boundaries.

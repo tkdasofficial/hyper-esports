@@ -316,7 +316,12 @@ fun SettingsScreen(
                         HyperGroupedCard {
                             SettingsBlueprintNavRow(Icons.Filled.Badge, "Edit Player Details", onOpenPlayerDetails)
                             HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.elevatedSurface)
-                            SettingsBlueprintNavRow(Icons.AutoMirrored.Filled.HelpOutline, "Help & Support", onOpenSupport)
+                            SettingsBlueprintNavRow(
+                                icon = Icons.AutoMirrored.Filled.HelpOutline,
+                                label = "Support Assistant",
+                                subtitle = "Help & support chat, payment issues & bugs",
+                                onClick = onOpenSupport
+                            )
                             HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.elevatedSurface)
                             SettingsBlueprintNavRow(Icons.Filled.Description, "Terms & Conditions", onOpenTerms)
                             HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.elevatedSurface)
@@ -424,12 +429,13 @@ private fun SettingsBlueprintToggleRow(
 private fun SettingsBlueprintNavRow(
     icon: ImageVector,
     label: String,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    subtitle: String? = null
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(54.dp)
+            .height(if (subtitle != null) 62.dp else 54.dp)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -450,15 +456,27 @@ private fun SettingsBlueprintNavRow(
                 modifier = Modifier.size(16.dp)
             )
         }
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge.copy(
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.sp
-            ),
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f)
-        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                    color = HyperTheme.colors.mutedText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
         Icon(
             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
             contentDescription = null,

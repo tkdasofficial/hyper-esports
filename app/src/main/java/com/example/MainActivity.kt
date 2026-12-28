@@ -30,7 +30,7 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT)
         )
-        handleDeepLink(intent)
+        handleIncomingIntent(intent)
 
         setContent {
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -65,13 +65,24 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleDeepLink(intent)
+        handleIncomingIntent(intent)
     }
 
-    private fun handleDeepLink(intent: Intent?) {
-        val uri = intent?.data ?: return
-        // Consume immediately so Activity recreation / config changes cannot replay the link.
-        intent.data = null
-        viewModel.handleIncomingDeepLink(uri)
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        when (intent.action) {
+            Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> {
+                viewModel.handleIncomingShareIntent(intent)
+                // Clear action so Activity recreation does not replay the shared receipt
+                intent.action = Intent.ACTION_MAIN
+                intent.removeExtra(Intent.EXTRA_STREAM)
+                intent.removeExtra(Intent.EXTRA_TEXT)
+            }
+            else -> {
+                val uri = intent.data ?: return
+                intent.data = null
+                viewModel.handleIncomingDeepLink(uri)
+            }
+        }
     }
 }

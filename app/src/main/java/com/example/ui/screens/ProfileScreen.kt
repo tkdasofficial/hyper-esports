@@ -286,8 +286,8 @@ fun ProfileScreen(
                                 HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.elevatedSurface)
                                 ProfileToolRow(
                                     icon = Icons.AutoMirrored.Filled.HelpOutline,
-                                    title = "Help & Support",
-                                    subtitle = "FAQs and raise a support ticket",
+                                    title = "Support Assistant",
+                                    subtitle = "Help & support chat for orders, matches & bugs",
                                     onClick = onOpenSupport,
                                     testTag = "profile_support_link"
                                 )

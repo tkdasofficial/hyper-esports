@@ -67,14 +67,18 @@ import com.example.ui.screens.PlayerDetailsScreen
 import com.example.ui.screens.PrivacyPolicyScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.SearchScreen
+import com.example.data.dus.DusValidator
+import com.example.data.payment.PaymentEvidenceRoute
 import com.example.ui.screens.AiSupportChatScreen
+import com.example.ui.screens.PaymentEvidenceReceiverSheet
+import com.example.ui.screens.PaymentOrderScreen
 import com.example.ui.screens.SettingsScreen
-import com.example.ui.screens.SupportScreen
 import com.example.ui.screens.TeamDetailsScreen
 import com.example.ui.screens.TeamSettingsScreen
 import com.example.ui.screens.TeamsScreen
 import com.example.ui.screens.TermsScreen
 import com.example.ui.screens.TournamentDetailsScreen
+import com.example.ui.screens.TransactionDetailsScreen
 import com.example.ui.screens.WalletScreen
 import com.example.ui.viewmodel.HyperViewModel
 import com.example.util.LocalPerformanceProfile
@@ -100,9 +104,12 @@ object HyperRoutes {
     const val TEAM_DETAILS = "team_details/{teamId}"
     const val MY_TEAM = "my_team"
     const val TEAM_SETTINGS = "team_settings"
+    const val PAYMENT_ORDER = "payment_order"
+    const val TRANSACTION_DETAILS = "transaction_details/{orderId}"
 
     fun tournamentDetails(id: String) = "tournament_details/$id"
     fun teamDetails(id: String) = "team_details/$id"
+    fun transactionDetails(id: String) = "transaction_details/$id"
 }
 
 @Composable
@@ -255,8 +262,7 @@ private fun HyperAppShell(
             HyperRoutes.LEADERBOARD -> viewModel.refreshLeaderboard()
             HyperRoutes.PROFILE -> viewModel.refreshProfileStats()
             HyperRoutes.NOTIFICATIONS -> viewModel.refreshNotifications()
-            HyperRoutes.SUPPORT -> viewModel.refreshSupport()
-            HyperRoutes.AI_SUPPORT_CHAT -> viewModel.openAiSupportChat()
+            HyperRoutes.SUPPORT, HyperRoutes.AI_SUPPORT_CHAT -> viewModel.openAiSupportChat()
             HyperRoutes.TEAMS, HyperRoutes.MY_TEAM, HyperRoutes.TEAM_DETAILS -> viewModel.refreshTeams()
         }
     }
@@ -304,7 +310,7 @@ private fun HyperAppShell(
                 }
             }
             is AppDeepLink.Support -> {
-                navController.navigate(HyperRoutes.SUPPORT) {
+                navController.navigate(HyperRoutes.AI_SUPPORT_CHAT) {
                     launchSingleTop = true
                 }
             }
@@ -591,9 +597,63 @@ private fun HyperAppShell(
                         state = state,
                         onOpenProfile = { navController.navigate(HyperRoutes.PROFILE) },
                         onOpenNotifications = { navController.navigate(HyperRoutes.NOTIFICATIONS) },
-                        onRequestDeposit = viewModel::requestDeposit,
+                        onCreatePaymentOrder = viewModel::createPaymentOrder,
+                        onPaymentOrderReady = { order ->
+                            viewModel.openPaymentOrder(order)
+                            navController.navigate(HyperRoutes.PAYMENT_ORDER) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onOpenOrderDetails = { orderId ->
+                            navController.navigate(HyperRoutes.transactionDetails(orderId))
+                        },
                         onRequestWithdrawal = viewModel::requestWithdrawal,
                         onSelectTransactionFilter = viewModel::setTransactionFilter
+                    )
+                }
+
+                composable(HyperRoutes.PAYMENT_ORDER) {
+                    PaymentOrderScreen(
+                        order = state.activePaymentOrder,
+                        isBusy = state.isPaymentBusy,
+                        onBack = { navController.popBackStack() },
+                        onOpenHelp = {
+                            viewModel.setPendingSupportOrderId(state.activePaymentOrder?.id)
+                            navController.navigate(HyperRoutes.AI_SUPPORT_CHAT) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onOrderExpired = viewModel::markOrderExpiredLocally,
+                        onRestartOrder = viewModel::restartPaymentOrder,
+                        onRecordUpiSelection = viewModel::recordUpiSelection
+                    )
+                }
+
+                composable(
+                    route = HyperRoutes.TRANSACTION_DETAILS,
+                    arguments = listOf(navArgument("orderId") { type = NavType.StringType })
+                ) { entry ->
+                    val orderId = entry.arguments?.getString("orderId").orEmpty()
+                    val order = state.activePaymentOrder?.takeIf { it.id == orderId }
+                        ?: state.paymentOrders.find { it.id == orderId }
+                    TransactionDetailsScreen(
+                        order = order,
+                        isBusy = state.isPaymentBusy,
+                        onBack = { navController.popBackStack() },
+                        onRefreshOrder = viewModel::fetchOrderDetails,
+                        onOpenActivePaymentOrder = { active ->
+                            viewModel.openPaymentOrder(active)
+                            navController.navigate(HyperRoutes.PAYMENT_ORDER) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onRestartOrder = viewModel::restartPaymentOrder,
+                        onOpenSupportAssistant = { targetOrderId ->
+                            viewModel.setPendingSupportOrderId(targetOrderId)
+                            navController.navigate(HyperRoutes.AI_SUPPORT_CHAT) {
+                                launchSingleTop = true
+                            }
+                        }
                     )
                 }
 
@@ -643,7 +703,7 @@ private fun HyperAppShell(
                         },
                         onOpenSettings = { navController.navigate(HyperRoutes.SETTINGS) },
                         onOpenWallet = { navController.navigate(HyperRoutes.WALLET) },
-                        onOpenSupport = { navController.navigate(HyperRoutes.SUPPORT) },
+                        onOpenSupport = { navController.navigate(HyperRoutes.AI_SUPPORT_CHAT) },
                         onOpenTerms = { navController.navigate(HyperRoutes.TERMS) },
                         onOpenPrivacy = { navController.navigate(HyperRoutes.PRIVACY) },
                         onLogoutConfirmed = {
@@ -783,7 +843,7 @@ private fun HyperAppShell(
                         onUpdateNotificationPrefs = viewModel::updateNotificationPrefs,
                         onUpdateSecurityPrefs = viewModel::updateSecurityPrefs,
                         onOpenPlayerDetails = { navController.navigate(HyperRoutes.PLAYER_DETAILS) },
-                        onOpenSupport = { navController.navigate(HyperRoutes.SUPPORT) },
+                        onOpenSupport = { navController.navigate(HyperRoutes.AI_SUPPORT_CHAT) },
                         onOpenTerms = { navController.navigate(HyperRoutes.TERMS) },
                         onOpenPrivacy = { navController.navigate(HyperRoutes.PRIVACY) },
                         onLogoutConfirmed = {
@@ -797,11 +857,32 @@ private fun HyperAppShell(
                 }
 
                 composable(HyperRoutes.SUPPORT) {
-                    SupportScreen(
+                    AiSupportChatScreen(
                         state = state,
                         onBack = { navController.popBackStack() },
-                        onOpenAiChat = { navController.navigate(HyperRoutes.AI_SUPPORT_CHAT) },
-                        onSubmitTicket = viewModel::submitSupportTicket
+                        onSendMessage = viewModel::sendAiSupportMessage,
+                        onSubmitTicket = viewModel::submitSupportTicket,
+                        onSubmitBugReport = viewModel::submitBugReport,
+                        onSubmitExpiredEvidence = { order, file, utr, msg ->
+                            viewModel.submitPaymentEvidence(
+                                order = order,
+                                route = PaymentEvidenceRoute.AI_ASSISTED_GALLERY,
+                                evidenceItem = file,
+                                textPayload = null,
+                                userUtr = utr,
+                                userMessage = msg
+                            )
+                        },
+                        onMarkFormSubmitted = viewModel::markSupportFormSubmitted,
+                        onNavigateRoute = { route ->
+                            navigateIfAllowedSupportRoute(navController, route, state.dusConfig.allowedRoutes)
+                        },
+                        onSubmitFeedback = viewModel::submitAiFeedback,
+                        onClearChat = viewModel::clearAiSupportChat,
+                        onJoinMatch = viewModel::joinTournamentFromDus,
+                        onUpdatePassword = viewModel::updatePasswordViaDus,
+                        onDraftChanged = viewModel::updateAiChatDraft,
+                        onSaveScrollPosition = viewModel::saveAiChatScrollPosition
                     )
                 }
 
@@ -810,8 +891,28 @@ private fun HyperAppShell(
                         state = state,
                         onBack = { navController.popBackStack() },
                         onSendMessage = viewModel::sendAiSupportMessage,
+                        onSubmitTicket = viewModel::submitSupportTicket,
+                        onSubmitBugReport = viewModel::submitBugReport,
+                        onSubmitExpiredEvidence = { order, file, utr, msg ->
+                            viewModel.submitPaymentEvidence(
+                                order = order,
+                                route = PaymentEvidenceRoute.AI_ASSISTED_GALLERY,
+                                evidenceItem = file,
+                                textPayload = null,
+                                userUtr = utr,
+                                userMessage = msg
+                            )
+                        },
+                        onMarkFormSubmitted = viewModel::markSupportFormSubmitted,
+                        onNavigateRoute = { route ->
+                            navigateIfAllowedSupportRoute(navController, route, state.dusConfig.allowedRoutes)
+                        },
+                        onSubmitFeedback = viewModel::submitAiFeedback,
                         onClearChat = viewModel::clearAiSupportChat,
-                        onOpenTickets = { navController.popBackStack() }
+                        onJoinMatch = viewModel::joinTournamentFromDus,
+                        onUpdatePassword = viewModel::updatePasswordViaDus,
+                        onDraftChanged = viewModel::updateAiChatDraft,
+                        onSaveScrollPosition = viewModel::saveAiChatScrollPosition
                     )
                 }
 
@@ -873,6 +974,46 @@ private fun HyperAppShell(
                 viewModel.markNotificationPermissionPrompted()
             }
         )
+    }
+
+    // Global Android Sharesheet Receipt Receiver Sheet (Route A & Route B2)
+    val shareDraft = state.incomingShareDraft
+    if (state.isAuthenticated && shareDraft != null) {
+        val eligibleOrders = remember(state.paymentOrders) {
+            state.paymentOrders.filter { it.status.canSubmitShareEvidence }
+        }
+        PaymentEvidenceReceiverSheet(
+            draft = shareDraft,
+            eligibleOrders = eligibleOrders,
+            preselectedOrderId = state.preselectedShareOrderId,
+            onDismiss = viewModel::dismissIncomingShare,
+            onSubmit = { order, utr, note ->
+                viewModel.submitPaymentEvidence(
+                    order = order,
+                    route = PaymentEvidenceRoute.SHARE_RECEIPT,
+                    evidenceItem = shareDraft.primaryFile,
+                    textPayload = shareDraft.textPayload,
+                    userUtr = utr,
+                    userMessage = note
+                ).onSuccess {
+                    navController.navigate(HyperRoutes.transactionDetails(order.id)) {
+                        launchSingleTop = true
+                    }
+                }
+            }
+        )
+    }
+}
+
+private fun navigateIfAllowedSupportRoute(
+    navController: androidx.navigation.NavController,
+    rawRoute: String,
+    allowedStaticRoutes: Set<String>
+) {
+    val route = rawRoute.trim()
+    if (!DusValidator.isRouteAllowed(route, allowedStaticRoutes)) return
+    navController.navigate(route) {
+        launchSingleTop = true
     }
 }
 
