@@ -85,6 +85,8 @@ import androidx.core.graphics.drawable.toBitmap
 import com.example.data.payment.EvidenceSubmissionResult
 import com.example.data.payment.IncomingShareDraft
 import com.example.data.payment.InstalledUpiApp
+import com.example.data.dsu.DsuTimerManager
+import com.example.data.dsu.LocalDsuRuntime
 import com.example.data.payment.PaymentDisplayState
 import com.example.data.payment.PaymentEvidenceStorage
 import com.example.data.payment.PaymentOrder
@@ -320,39 +322,51 @@ fun PaymentOrderScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text(
-                                    text = "₹${String.format(Locale.US, "%.2f", order.amount)}",
-                                    style = MaterialTheme.typography.displaySmall.copy(
-                                        fontWeight = FontWeight.Black,
-                                        fontFeatureSettings = "tnum",
-                                        fontSize = 36.sp
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.testTag("payment_order_amount")
-                                )
+                                val dsu = LocalDsuRuntime.current
+                                val amountEl = dsu.element("payment_order.amount_display")
+                                val receiverNameEl = dsu.element("payment_order.receiver_name")
+                                val receiverUpiEl = dsu.element("payment_order.receiver_upi")
+                                val timerEl = dsu.element("payment_order.countdown_timer")
+                                val timerCfg = dsu.timer(DsuTimerManager.TIMER_PAYMENT_ORDER_EXPIRY)
 
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                if (amountEl.isVisible) {
                                     Text(
-                                        text = "PAYING TO",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 9.5.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            letterSpacing = 1.4.sp
-                                        ),
-                                        color = HyperTheme.colors.mutedText
-                                    )
-                                    Text(
-                                        text = order.receiverName,
-                                        style = MaterialTheme.typography.titleMedium.copy(
-                                            fontWeight = FontWeight.Bold
+                                        text = "₹${String.format(Locale.US, "%.2f", order.amount)}",
+                                        style = MaterialTheme.typography.displaySmall.copy(
+                                            fontWeight = FontWeight.Black,
+                                            fontFeatureSettings = "tnum",
+                                            fontSize = 36.sp
                                         ),
                                         color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.testTag("payment_order_receiver_name")
+                                        modifier = Modifier.testTag("payment_order_amount")
                                     )
-                                    val receiverUpi = order.upiId?.trim().orEmpty()
-                                    if (!isExpired && receiverUpi.isNotEmpty()) {
+                                }
+
+                                if (receiverNameEl.isVisible || receiverUpiEl.isVisible) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        if (receiverNameEl.isVisible) {
+                                            Text(
+                                                text = receiverNameEl.text("label", "PAYING TO"),
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontSize = 9.5.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    letterSpacing = 1.4.sp
+                                                ),
+                                                color = HyperTheme.colors.mutedText
+                                            )
+                                            Text(
+                                                text = order.receiverName,
+                                                style = MaterialTheme.typography.titleMedium.copy(
+                                                    fontWeight = FontWeight.Bold
+                                                ),
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.testTag("payment_order_receiver_name")
+                                            )
+                                        }
+                                        val receiverUpi = order.upiId?.trim().orEmpty()
+                                        if (receiverUpiEl.isVisible && !isExpired && receiverUpi.isNotEmpty()) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.Center,
@@ -387,59 +401,69 @@ fun PaymentOrderScreen(
                                                 )
                                             }
                                         }
+                                        }
                                     }
                                 }
 
                                 Spacer(modifier = Modifier.height(2.dp))
 
-                                val mins = remainingSeconds / 60
-                                val secs = remainingSeconds % 60
-                                val timerText = when (displayState) {
-                                    PaymentDisplayState.EXPIRED -> "EXPIRED"
-                                    PaymentDisplayState.PENDING -> "PENDING"
-                                    PaymentDisplayState.MANUAL_REVIEW -> "MANUAL REVIEW"
-                                    PaymentDisplayState.SUCCESS -> "SUCCESS"
-                                    PaymentDisplayState.REJECTED -> "REJECTED"
-                                    PaymentDisplayState.ACTIVE -> "Expires in ${String.format(Locale.US, "%02d:%02d", mins, secs)}"
-                                }
-                                Surface(
-                                    shape = CircleShape,
-                                    color = if (isExpired || order.status == PaymentOrderStatus.REJECTED) {
-                                        MaterialTheme.colorScheme.error.copy(alpha = 0.14f)
-                                    } else {
-                                        HyperTheme.colors.elevatedSurface
-                                    },
-                                    border = BorderStroke(
-                                        1.dp,
-                                        if (isExpired || order.status == PaymentOrderStatus.REJECTED) {
-                                            MaterialTheme.colorScheme.error.copy(alpha = 0.55f)
-                                        } else {
-                                            HyperTheme.colors.subtleDivider
-                                        }
+                                // CRITICAL PAYMENT INVARIANT: hiding the visual countdown NEVER pauses, extends, or disables server expiry.
+                                if (timerEl.isVisible && timerCfg.isVisible) {
+                                    val formattedClock = DsuTimerManager.formatRemaining(
+                                        remainingSeconds = remainingSeconds.toLong(),
+                                        format = timerCfg.displayFormat
                                     )
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    val prefix = timerEl.text("prefix", "Expires in")
+                                    val timerText = when (displayState) {
+                                        PaymentDisplayState.EXPIRED -> "EXPIRED"
+                                        PaymentDisplayState.PENDING -> "PENDING"
+                                        PaymentDisplayState.MANUAL_REVIEW -> "MANUAL REVIEW"
+                                        PaymentDisplayState.SUCCESS -> "SUCCESS"
+                                        PaymentDisplayState.REJECTED -> "REJECTED"
+                                        PaymentDisplayState.ACTIVE -> "$prefix $formattedClock"
+                                    }
+                                    val showTimerWarning = displayState == PaymentDisplayState.ACTIVE &&
+                                        timerCfg.warningEnabled &&
+                                        remainingSeconds <= timerCfg.warningThresholdSeconds
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = if (isExpired || order.status == PaymentOrderStatus.REJECTED || showTimerWarning) {
+                                            MaterialTheme.colorScheme.error.copy(alpha = 0.14f)
+                                        } else {
+                                            HyperTheme.colors.elevatedSurface
+                                        },
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (isExpired || order.status == PaymentOrderStatus.REJECTED || showTimerWarning) {
+                                                MaterialTheme.colorScheme.error.copy(alpha = 0.55f)
+                                            } else {
+                                                HyperTheme.colors.subtleDivider
+                                            }
+                                        )
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.Schedule,
-                                            contentDescription = null,
-                                            tint = if (isExpired) MaterialTheme.colorScheme.error
-                                            else MaterialTheme.colorScheme.onSurface,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                        Text(
-                                            text = timerText,
-                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                fontWeight = FontWeight.Bold,
-                                                fontFeatureSettings = "tnum"
-                                            ),
-                                            color = if (isExpired) MaterialTheme.colorScheme.error
-                                            else MaterialTheme.colorScheme.onSurface,
-                                            modifier = Modifier.testTag("payment_order_timer")
-                                        )
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Schedule,
+                                                contentDescription = null,
+                                                tint = if (isExpired || showTimerWarning) MaterialTheme.colorScheme.error
+                                                else MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Text(
+                                                text = timerText,
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontFeatureSettings = "tnum"
+                                                ),
+                                                color = if (isExpired || showTimerWarning) MaterialTheme.colorScheme.error
+                                                else MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.testTag("payment_order_timer")
+                                            )
+                                        }
                                     }
                                 }
 

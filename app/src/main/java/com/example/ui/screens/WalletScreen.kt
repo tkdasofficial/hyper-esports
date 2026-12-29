@@ -85,6 +85,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.dsu.LocalDsuRuntime
 import com.example.data.model.Transaction
 import com.example.data.model.TransactionStatus
 import com.example.data.model.TransactionType
@@ -131,6 +132,16 @@ fun WalletScreen(
     onSelectTransactionFilter: (TransactionType?) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val dsu = LocalDsuRuntime.current
+    val walletTitle = dsu.text("wallet.title", "text", "Wallet")
+    val walletBannerEl = dsu.element("wallet.maintenance_banner")
+    val balanceTotalEl = dsu.element("wallet.balance_total")
+    val addFundsEl = dsu.element("wallet.add_funds_button")
+    val withdrawEl = dsu.element("wallet.withdraw_button")
+    val depositBalanceEl = dsu.element("wallet.deposit_balance")
+    val winningBalanceEl = dsu.element("wallet.winning_balance")
+    val depositsPaused = dsu.emergency("suspend_deposits") != null
+    val withdrawalsPaused = dsu.emergency("suspend_withdrawals") != null
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -163,7 +174,7 @@ fun WalletScreen(
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             HyperPrimaryTopBar(
-                title = "Wallet",
+                title = walletTitle,
                 unreadNotificationsCount = state.unreadNotificationsCount,
                 onProfileClick = onOpenProfile,
                 onNotificationsClick = onOpenNotifications,
@@ -178,6 +189,31 @@ fun WalletScreen(
                     contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
+                    if (walletBannerEl.isVisible && !walletBannerEl.messageText.isNullOrBlank()) {
+                        item {
+                            Surface(
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                shape = MaterialTheme.shapes.medium,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp)
+                            ) {
+                                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                                    Text(
+                                        text = walletBannerEl.text("title", "Wallet Notice"),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                    Text(
+                                        text = walletBannerEl.messageText.orEmpty(),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     // Beveled Chamfered Balance Card
                     item {
                         ChamferedFrameSurface(
@@ -193,84 +229,98 @@ fun WalletScreen(
                                         .padding(horizontal = 16.dp, vertical = 16.dp),
                                     verticalArrangement = Arrangement.spacedBy(14.dp)
                                 ) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(
-                                            text = "TOTAL BALANCE",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = 9.5.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                letterSpacing = 1.4.sp
-                                            ),
-                                            color = HyperTheme.colors.mutedText
-                                        )
-                                        Text(
-                                            text = formatInr(state.wallet.totalBalance),
-                                            style = MaterialTheme.typography.displaySmall.copy(
-                                                fontWeight = FontWeight.Black,
-                                                fontFeatureSettings = "tnum",
-                                                fontSize = 32.sp
-                                            ),
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
+                                    if (balanceTotalEl.isVisible) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(
+                                                text = balanceTotalEl.text("label", "TOTAL BALANCE"),
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontSize = 9.5.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    letterSpacing = 1.4.sp
+                                                ),
+                                                color = HyperTheme.colors.mutedText
+                                            )
+                                            Text(
+                                                text = formatInr(state.wallet.totalBalance),
+                                                style = MaterialTheme.typography.displaySmall.copy(
+                                                    fontWeight = FontWeight.Black,
+                                                    fontFeatureSettings = "tnum",
+                                                    fontSize = 32.sp
+                                                ),
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
                                     }
 
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        HyperPrimaryButton(
-                                            text = "Add Funds",
-                                            leadingIcon = Icons.Filled.Add,
-                                            height = 42.dp,
-                                            enabled = !state.walletRestriction.isRestricted,
-                                            onClick = {
-                                                usageAccessGranted = UsageAccessHelper.isUsageAccessGranted(context)
-                                                if (usageAccessGranted) {
-                                                    showAddSheet = true
-                                                } else {
-                                                    showUsageAccessDialog = true
-                                                }
-                                            },
-                                            modifier = Modifier.weight(1f),
-                                            testTag = "wallet_add_money_button"
-                                        )
-                                        HyperSecondaryButton(
-                                            text = if (state.isWithdrawalBusy) "Submitting..." else "Withdraw",
-                                            leadingIcon = Icons.Filled.ArrowUpward,
-                                            height = 42.dp,
-                                            enabled = !state.isWithdrawalBusy && !state.walletRestriction.isRestricted,
-                                            onClick = { showWithdrawSheet = true },
-                                            modifier = Modifier.weight(1f),
-                                            testTag = "wallet_withdraw_button"
-                                        )
+                                        if (addFundsEl.isVisible) {
+                                            HyperPrimaryButton(
+                                                text = addFundsEl.text("label", "Add Funds"),
+                                                leadingIcon = Icons.Filled.Add,
+                                                height = 42.dp,
+                                                enabled = addFundsEl.isEnabled && !depositsPaused && !state.walletRestriction.isRestricted,
+                                                onClick = {
+                                                    usageAccessGranted = UsageAccessHelper.isUsageAccessGranted(context)
+                                                    if (usageAccessGranted) {
+                                                        showAddSheet = true
+                                                    } else {
+                                                        showUsageAccessDialog = true
+                                                    }
+                                                },
+                                                modifier = Modifier.weight(1f),
+                                                testTag = "wallet_add_money_button"
+                                            )
+                                        }
+                                        if (withdrawEl.isVisible) {
+                                            HyperSecondaryButton(
+                                                text = if (state.isWithdrawalBusy) "Submitting..." else withdrawEl.text("label", "Withdraw"),
+                                                leadingIcon = Icons.Filled.ArrowUpward,
+                                                height = 42.dp,
+                                                enabled = withdrawEl.isEnabled && !withdrawalsPaused && !state.isWithdrawalBusy && !state.walletRestriction.isRestricted,
+                                                onClick = { showWithdrawSheet = true },
+                                                modifier = Modifier.weight(1f),
+                                                testTag = "wallet_withdraw_button"
+                                            )
+                                        }
                                     }
                                 }
 
-                                HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.subtleDivider)
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(IntrinsicSize.Min)
-                                        .background(HyperTheme.colors.deepSurface.copy(alpha = 0.85f))
-                                ) {
-                                    SubBalanceCell(
-                                        label = "DEPOSIT",
-                                        value = formatInr(state.wallet.depositBalance),
-                                        accentWhite = false,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Box(
+                                if (depositBalanceEl.isVisible || winningBalanceEl.isVisible) {
+                                    HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.subtleDivider)
+                                    Row(
                                         modifier = Modifier
-                                            .width(1.dp)
-                                            .fillMaxHeight()
-                                            .background(HyperTheme.colors.subtleDivider)
-                                    )
-                                    SubBalanceCell(
-                                        label = "WINNINGS",
-                                        value = formatInr(state.wallet.winningBalance),
-                                        accentWhite = true,
-                                        modifier = Modifier.weight(1f)
-                                    )
+                                            .fillMaxWidth()
+                                            .height(IntrinsicSize.Min)
+                                            .background(HyperTheme.colors.deepSurface.copy(alpha = 0.85f))
+                                    ) {
+                                        if (depositBalanceEl.isVisible) {
+                                            SubBalanceCell(
+                                                label = depositBalanceEl.text("label", "DEPOSIT"),
+                                                value = formatInr(state.wallet.depositBalance),
+                                                accentWhite = false,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                        if (depositBalanceEl.isVisible && winningBalanceEl.isVisible) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(1.dp)
+                                                    .fillMaxHeight()
+                                                    .background(HyperTheme.colors.subtleDivider)
+                                            )
+                                        }
+                                        if (winningBalanceEl.isVisible) {
+                                            SubBalanceCell(
+                                                label = winningBalanceEl.text("label", "WINNINGS"),
+                                                value = formatInr(state.wallet.winningBalance),
+                                                accentWhite = true,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

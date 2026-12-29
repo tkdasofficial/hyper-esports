@@ -31,6 +31,8 @@ import com.example.data.ai.SupportBootstrap
 import com.example.data.ai.SupportFormType
 import com.example.data.dsu.DsuClientConfig
 import com.example.data.dsu.DsuRepository
+import com.example.data.dsu.DsuRuntimeManager
+import com.example.data.dsu.DsuRuntimeState
 import com.example.data.payment.EvidenceSubmissionResult
 import com.example.data.payment.EvidenceValidationResult
 import com.example.data.payment.IncomingEvidenceItem
@@ -209,6 +211,7 @@ data class HyperUiState(
     val supportBootstrap: SupportBootstrap = SupportBootstrap(),
     val pendingSupportOrderId: String? = null,
     val dsuConfig: DsuClientConfig = DsuClientConfig(),
+    val dsuRuntimeState: DsuRuntimeState = DsuRuntimeState(),
     val aiChatDraft: String = "",
     val aiChatScrollIndex: Int = 0,
     val aiChatScrollOffset: Int = 0,
@@ -290,6 +293,17 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
     private val supportRepo: SupportRepository = SupabaseSupportRepository(restClient, currentUserIdProvider)
     private val aiChatRepo: AiChatRepository = SupabaseAiChatRepository(restClient, currentUserIdProvider)
     private val dsuRepo = DsuRepository(application.applicationContext, restClient, { authRepo.getValidSessionToken() })
+    val dsuRuntimeManager = DsuRuntimeManager(
+        context = application.applicationContext,
+        restClient = restClient,
+        appVersionCode = runCatching {
+            val info = application.packageManager.getPackageInfo(application.packageName, 0)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode.toInt() else @Suppress("DEPRECATION") info.versionCode
+        }.getOrDefault(100),
+        appVersionName = runCatching {
+            application.packageManager.getPackageInfo(application.packageName, 0).versionName ?: "1.0.0"
+        }.getOrDefault("1.0.0")
+    )
     private val legalRepo = com.example.data.supabase.SupabaseLegalRepository(restClient)
     private val paymentRepo = SupabasePaymentRepository(application.applicationContext, restClient, currentUserIdProvider)
     private val performanceProfile: PerformanceProfile =
@@ -321,7 +335,18 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
     init {
         viewModelScope.launch {
             val cachedDsu = dsuRepo.loadCachedConfig()
-            _uiState.update { it.copy(dsuConfig = cachedDsu) }
+            val cachedBundle = dsuRuntimeManager.hydrateFromCache()
+            _uiState.update { it.copy(dsuConfig = cachedDsu, dsuRuntimeState = cachedBundle) }
+            // Keep periodic DSU recovery running in background to catch missed Realtime events
+            viewModelScope.launch {
+                dsuRuntimeManager.state.collect { rt ->
+                    _uiState.update { it.copy(dsuRuntimeState = rt) }
+                }
+            }
+            viewModelScope.launch {
+                dsuRuntimeManager.refreshBundle(force = true)
+                dsuRuntimeManager.runPeriodicSyncLoop()
+            }
             // Phase 1: Instant local shell hydration (~5ms) so header & bottom nav render immediately
             // right after the 1-second splash screen without waiting on network auth.
             val initial = prefsStore.sessionFlow.first()
@@ -382,6 +407,7 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
                         viewModelScope.launch {
                             val latestDsu = dsuRepo.fetchLatestConfig()
                             _uiState.update { it.copy(dsuConfig = latestDsu) }
+                            dsuRuntimeManager.refreshBundle(force = true)
                         }
                         if (HNCM.isInitialized()) {
                             HNCM.onAuthSessionReady(HNCMSyncTrigger.AUTH_RESTORED)
@@ -688,10 +714,19 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update { it.copy(supportBootstrap = boot) }
                 shouldBumpRevision = true
             }
-            if (tables.any { it in setOf("dynamic_ui_configurations", "dynamic_feature_flags", "dynamic_workflows", "legal_pages") }) {
+            if (tables.any {
+                    it in setOf(
+                        "dynamic_ui_configurations", "dynamic_feature_flags", "dynamic_workflows", "legal_pages",
+                        "dsu_config_bundles", "dsu_emergency_controls", "dsu_security_policies",
+                        "dsu_feature_definitions", "ui_element_configurations", "ui_timer_configurations",
+                        "dsu_navigation_items"
+                    )
+                }
+            ) {
                 val previousLegalMeta = _uiState.value.dsuConfig.legalPages
                 val latestDsu = dsuRepo.fetchLatestConfig()
                 _uiState.update { it.copy(dsuConfig = latestDsu) }
+                dsuRuntimeManager.refreshBundle(force = true)
                 if ("legal_pages" in tables || latestDsu.legalPages != previousLegalMeta) {
                     refreshLegalPage("TERMS_OF_SERVICE")
                     refreshLegalPage("PRIVACY_POLICY")

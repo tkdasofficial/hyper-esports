@@ -34,9 +34,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.example.data.dsu.LocalDsuRuntime
 import com.example.data.model.HomeQuickFilter
 import com.example.data.model.RegistrationResult
 import com.example.data.model.TournamentStatus
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import com.example.ui.components.HyperCapsuleChip
 import com.example.ui.components.HyperEmptyState
 import com.example.ui.components.HyperMotion
@@ -67,6 +70,11 @@ fun HomeScreen(
     onRetry: () -> Unit = {}
 ) {
     val perf = LocalPerformanceProfile.current
+    val dsu = LocalDsuRuntime.current
+    val homeTitle = dsu.text("home.title", "text", "Hyper eSports")
+    val announcementEl = dsu.element("home.announcement_banner")
+    val filterStripEl = dsu.element("home.filter_strip")
+    val emptyEl = dsu.element("home.empty_state")
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     var joinDialogResult by remember { mutableStateOf<RegistrationResult?>(null) }
@@ -94,7 +102,7 @@ fun HomeScreen(
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             HyperPrimaryTopBar(
-                title = "Hyper eSports",
+                title = homeTitle,
                 unreadNotificationsCount = state.unreadNotificationsCount,
                 onProfileClick = onOpenProfile,
                 onNotificationsClick = onOpenNotifications,
@@ -119,21 +127,50 @@ fun HomeScreen(
                     contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    if (announcementEl.isVisible && !announcementEl.messageText.isNullOrBlank()) {
+                        item(key = "home_announcement") {
+                            Surface(
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                shape = MaterialTheme.shapes.medium,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp)
+                            ) {
+                                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                                    announcementEl.title?.let { titleText ->
+                                        Text(
+                                            text = titleText,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                                        )
+                                    }
+                                    Text(
+                                        text = announcementEl.messageText.orEmpty(),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     // Quick filter strip
-                    item(key = "home_filters") {
-                        LazyRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            contentPadding = PaddingValues(horizontal = 12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            items(HomeQuickFilter.entries, key = { it.name }) { filter ->
-                                HyperCapsuleChip(
-                                    label = filter.label,
-                                    selected = state.selectedHomeFilter == filter,
-                                    onClick = { onSelectHomeFilter(filter) },
-                                    testTag = "home_filter_${filter.name.lowercase()}"
-                                )
+                    if (filterStripEl.isVisible) {
+                        item(key = "home_filters") {
+                            LazyRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentPadding = PaddingValues(horizontal = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                items(HomeQuickFilter.entries, key = { it.name }) { filter ->
+                                    HyperCapsuleChip(
+                                        label = filter.label,
+                                        selected = state.selectedHomeFilter == filter,
+                                        onClick = { if (filterStripEl.isEnabled) onSelectHomeFilter(filter) },
+                                        testTag = "home_filter_${filter.name.lowercase()}"
+                                    )
+                                }
                             }
                         }
                     }
@@ -160,13 +197,13 @@ fun HomeScreen(
                                 icon = Icons.Outlined.SportsEsports,
                                 title = when {
                                     state.dataError != null -> "Unable to Load Matches"
-                                    state.selectedHomeFilter == HomeQuickFilter.ALL -> "No Open Matches"
+                                    state.selectedHomeFilter == HomeQuickFilter.ALL -> emptyEl.text("title", "No Open Matches")
                                     else -> "No ${state.selectedHomeFilter.label} Matches"
                                 },
                                 description = when {
                                     state.dataError != null -> state.dataError
                                     state.selectedHomeFilter == HomeQuickFilter.ALL ->
-                                        "No published upcoming tournaments are available right now."
+                                        emptyEl.text("description", "No published upcoming tournaments are available right now.")
                                     else -> "Try another mode or show all available upcoming matches."
                                 },
                                 actionLabel = when {

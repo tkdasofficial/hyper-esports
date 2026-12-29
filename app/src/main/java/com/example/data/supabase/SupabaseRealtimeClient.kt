@@ -282,7 +282,14 @@ class SupabaseRealtimeClient(
             "dynamic_ui_configurations",
             "dynamic_feature_flags",
             "dynamic_workflows",
-            "legal_pages"
+            "legal_pages",
+            "dsu_config_bundles",
+            "dsu_emergency_controls",
+            "dsu_security_policies",
+            "dsu_feature_definitions",
+            "ui_element_configurations",
+            "ui_timer_configurations",
+            "dsu_navigation_items"
         )
 
         private fun defaultWebSocketClient(): OkHttpClient = OkHttpClient.Builder()

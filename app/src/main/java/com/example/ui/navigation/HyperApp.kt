@@ -25,9 +25,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,7 +73,11 @@ import com.example.ui.screens.PlayerDetailsScreen
 import com.example.ui.screens.PrivacyPolicyScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.SearchScreen
+import com.example.data.dsu.DsuEvalContext
+import com.example.data.dsu.DsuRuntimeHandle
 import com.example.data.dsu.DsuValidator
+import com.example.data.dsu.LocalDsuRuntime
+import com.example.ui.dsu.DynamicPageScreen
 import com.example.data.payment.EvidenceProcessingState
 import com.example.data.payment.PaymentEvidenceRoute
 import com.example.ui.components.PaymentProcessingOverlay
@@ -109,10 +118,12 @@ object HyperRoutes {
     const val TEAM_SETTINGS = "team_settings"
     const val PAYMENT_ORDER = "payment_order"
     const val TRANSACTION_DETAILS = "transaction_details/{orderId}"
+    const val DYNAMIC_PAGE = "dsu_page/{pageId}"
 
     fun tournamentDetails(id: String) = "tournament_details/$id"
     fun teamDetails(id: String) = "team_details/$id"
     fun transactionDetails(id: String) = "transaction_details/$id"
+    fun dynamicPage(pageId: String) = "dsu_page/$pageId"
 }
 
 @Composable
@@ -132,7 +143,25 @@ fun HyperApp(viewModel: HyperViewModel) {
             .background(MaterialTheme.colorScheme.background)
     ) {
         if (state.isInitialized) {
-            HyperAppShell(viewModel = viewModel, state = state)
+            val dsuContext = remember(
+                state.isAuthenticated,
+                state.currentTeamId,
+                state.isCurrentTeamLeader,
+                state.walletRestriction.isRestricted
+            ) {
+                DsuEvalContext(
+                    isAuthenticated = state.isAuthenticated,
+                    accountStatus = if (state.walletRestriction.isRestricted) "restricted" else "active",
+                    hasTeam = state.currentTeamId != null,
+                    isTeamLeader = state.isCurrentTeamLeader
+                )
+            }
+            val dsuHandle = remember(state.dsuRuntimeState, dsuContext) {
+                DsuRuntimeHandle(state = state.dsuRuntimeState, context = dsuContext)
+            }
+            CompositionLocalProvider(LocalDsuRuntime provides dsuHandle) {
+                HyperAppShell(viewModel = viewModel, state = state)
+            }
         }
 
         AnimatedVisibility(
@@ -340,11 +369,39 @@ private fun HyperAppShell(
         viewModel.consumePendingDeepLink()
     }
 
+    val dsu = LocalDsuRuntime.current
+    val globalMaint = dsu.globalMaintenance
+    val maintBannerEl = dsu.element("global.maintenance_banner")
+    val showMaintBanner = globalMaint != null || (maintBannerEl.isVisible && !maintBannerEl.messageText.isNullOrBlank())
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
+        if (showMaintBanner) {
+            Surface(
+                color = MaterialTheme.colorScheme.errorContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    Text(
+                        text = globalMaint?.title ?: maintBannerEl.title ?: "Maintenance Notice",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                    val msg = globalMaint?.message?.takeIf { it.isNotBlank() }
+                        ?: maintBannerEl.messageText.orEmpty()
+                    if (msg.isNotBlank()) {
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    }
+                }
+            }
+        }
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -955,6 +1012,26 @@ private fun HyperAppShell(
                         onBack = { navController.popBackStack() },
                         onOpenSupport = {
                             navController.navigate(HyperRoutes.SUPPORT) { launchSingleTop = true }
+                        }
+                    )
+                }
+
+                composable(
+                    route = HyperRoutes.DYNAMIC_PAGE,
+                    arguments = listOf(navArgument("pageId") { type = NavType.StringType })
+                ) { entry ->
+                    val pageId = entry.arguments?.getString("pageId").orEmpty()
+                    DynamicPageScreen(
+                        pageId = pageId,
+                        isAuthenticated = state.isAuthenticated,
+                        onBack = { navController.popBackStack() },
+                        onNavigateRoute = { rawRoute ->
+                            navigateIfAllowedSupportRoute(navController, rawRoute, state.dsuConfig.allowedRoutes)
+                        },
+                        onJoinMatch = viewModel::joinTournamentFromDsu,
+                        onUpdatePassword = viewModel::updatePasswordViaDsu,
+                        onToast = { msg ->
+                            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
                         }
                     )
                 }

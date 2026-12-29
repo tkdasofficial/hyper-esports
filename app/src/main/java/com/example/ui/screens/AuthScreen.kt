@@ -53,6 +53,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import com.example.data.dsu.DsuTimerManager
+import com.example.data.dsu.LocalDsuRuntime
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -234,28 +236,38 @@ private fun AuthWelcomeContent(
 
                         Spacer(modifier = Modifier.height(28.dp))
 
-                        HyperAuthButton(
-                            text = "Continue with Email",
-                            icon = Icons.Outlined.MailOutline,
-                            onClick = { if (!isLoading) onEmailClick() },
-                            testTag = "auth_email_button"
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        HyperAuthButton(
-                            text = if (isLoading) "Connecting to Google..." else "Continue with Google",
-                            iconContainerColor = Color.White,
-                            iconBorderColor = if (HyperTheme.colors.isDark) null else HyperTheme.colors.subtleDivider,
-                            onClick = { if (!isLoading) onGoogleClick() },
-                            testTag = "auth_google_button",
-                            leadingIcon = {
-                                Image(
-                                    painter = painterResource(id = R.drawable.ic_google_logo),
-                                    contentDescription = "Google",
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        )
+                        val dsu = LocalDsuRuntime.current
+                        val emailEl = dsu.element("auth.email_option")
+                        val googleEl = dsu.element("auth.google_option")
+
+                        if (emailEl.isVisible) {
+                            HyperAuthButton(
+                                text = emailEl.text("label", "Continue with Email"),
+                                icon = Icons.Outlined.MailOutline,
+                                onClick = { if (!isLoading && emailEl.isEnabled) onEmailClick() },
+                                testTag = "auth_email_button"
+                            )
+                        }
+                        if (emailEl.isVisible && googleEl.isVisible) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                        }
+                        if (googleEl.isVisible) {
+                            HyperAuthButton(
+                                text = if (isLoading) "Connecting to Google..." else googleEl.text("label", "Continue with Google"),
+                                iconContainerColor = Color.White,
+                                iconBorderColor = if (HyperTheme.colors.isDark) null else HyperTheme.colors.subtleDivider,
+                                onClick = { if (!isLoading && googleEl.isEnabled) onGoogleClick() },
+                                testTag = "auth_google_button",
+                                leadingIcon = {
+                                    Image(
+                                        painter = painterResource(id = R.drawable.ic_google_logo),
+                                        contentDescription = "Google",
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            )
+                        }
 
                         val welcomeNotice = errorMessage?.takeIf { it.isNotBlank() }
                             ?: bannerMessage?.takeIf { it.isNotBlank() }
@@ -508,20 +520,30 @@ private fun AuthOtpContent(
                                 style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                 color = HyperTheme.colors.mutedText
                             )
-                            TextButton(
-                                onClick = onResend,
-                                enabled = resendSeconds == 0 && !isLoading,
-                                modifier = Modifier.testTag("auth_resend_otp_button")
-                            ) {
-                                Text(
-                                    text = if (resendSeconds > 0) "Resend in ${resendSeconds}s" else "Resend OTP",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Black,
-                                        letterSpacing = 0.5.sp
-                                    ),
-                                    color = if (resendSeconds > 0) HyperTheme.colors.mutedText
-                                    else MaterialTheme.colorScheme.primary
-                                )
+                            val dsu = LocalDsuRuntime.current
+                            val otpTimerCfg = dsu.timer(DsuTimerManager.TIMER_OTP_RESEND_COOLDOWN)
+                            val otpTimerEl = dsu.element("auth.otp_resend_timer")
+                            if (otpTimerEl.isVisible && otpTimerCfg.isVisible) {
+                                TextButton(
+                                    onClick = onResend,
+                                    enabled = resendSeconds == 0 && !isLoading,
+                                    modifier = Modifier.testTag("auth_resend_otp_button")
+                                ) {
+                                    val resendLabel = if (resendSeconds > 0) {
+                                        "Resend in ${DsuTimerManager.formatRemaining(resendSeconds.toLong(), otpTimerCfg.displayFormat)}"
+                                    } else {
+                                        otpTimerEl.text("label", "Resend OTP")
+                                    }
+                                    Text(
+                                        text = resendLabel,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Black,
+                                            letterSpacing = 0.5.sp
+                                        ),
+                                        color = if (resendSeconds > 0) HyperTheme.colors.mutedText
+                                        else MaterialTheme.colorScheme.primary
+                                    )
+                                }
                             }
                         }
 

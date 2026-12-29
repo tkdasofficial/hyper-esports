@@ -43,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import com.example.data.dsu.LocalDsuRuntime
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -157,23 +158,39 @@ fun TournamentCard(
         formatCompactCardSchedule(tournament.scheduleText)
     }
 
+    val dsu = LocalDsuRuntime.current
+    val joinBtnEl = dsu.element("tournament_card.join_button")
+    val regsPaused = dsu.emergency("suspend_registrations") != null
+    val iconEl = dsu.element("tournament_card.game_icon")
+    val badgeEl = dsu.element("tournament_card.featured_badge")
+    val scheduleEl = dsu.element("tournament_card.schedule_pill")
+    val titleEl = dsu.element("tournament_card.title")
+    val taglineEl = dsu.element("tournament_card.tagline")
+    val modeEl = dsu.element("tournament_card.mode_pill")
+    val formatEl = dsu.element("tournament_card.format_pill")
+    val mapEl = dsu.element("tournament_card.map_pill")
+    val prizeEl = dsu.element("tournament_card.prize_pool")
+    val slotsEl = dsu.element("tournament_card.slots_progress")
+
     val canJoin = onJoinClick != null &&
         !isJoined &&
+        !regsPaused &&
+        joinBtnEl.isEnabled &&
         tournament.status == TournamentStatus.UPCOMING &&
         tournament.registrationOpen &&
         !tournament.isFull
 
     val entryLabel = if (tournament.entryFee <= 0) "FREE" else "₹${tournament.entryFee}"
     val ctaText = when {
-        canJoin -> "$entryLabel · JOIN"
-        isJoined -> "JOINED"
-        tournament.status == TournamentStatus.COMPLETED -> "VIEW"
-        tournament.status == TournamentStatus.CANCELLED -> "CLOSED"
-        tournament.status == TournamentStatus.LIVE -> "LIVE"
-        !tournament.registrationOpen -> "CLOSED"
-        tournament.isFull -> "FULL"
-        tournament.entryFee > 0 && tournament.status == TournamentStatus.UPCOMING -> "$entryLabel · VIEW"
-        else -> "VIEW"
+        canJoin -> "$entryLabel · ${joinBtnEl.text("join_suffix", "JOIN")}"
+        isJoined -> joinBtnEl.text("joined_label", "JOINED")
+        tournament.status == TournamentStatus.COMPLETED -> joinBtnEl.text("view_label", "VIEW")
+        tournament.status == TournamentStatus.CANCELLED -> joinBtnEl.text("closed_label", "CLOSED")
+        tournament.status == TournamentStatus.LIVE -> badgeEl.text("live_label", "LIVE")
+        !tournament.registrationOpen -> joinBtnEl.text("closed_label", "CLOSED")
+        tournament.isFull -> joinBtnEl.text("full_label", "FULL")
+        tournament.entryFee > 0 && tournament.status == TournamentStatus.UPCOMING -> "$entryLabel · ${joinBtnEl.text("view_label", "VIEW")}"
+        else -> joinBtnEl.text("view_label", "VIEW")
     }
 
     val borderColor = when {
@@ -238,15 +255,21 @@ fun TournamentCard(
                         modifier = Modifier.width(84.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        TournamentThumbnailBox(
-                            tournament = tournament,
-                            showFeaturedBadge = showFeaturedBadge
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        TournamentSchedulePill(
-                            compactSchedule = compactSchedule,
-                            scheduleBg = scheduleBg
-                        )
+                        if (iconEl.isVisible) {
+                            TournamentThumbnailBox(
+                                tournament = tournament,
+                                showFeaturedBadge = showFeaturedBadge && badgeEl.isVisible,
+                                liveBadgeLabel = badgeEl.text("live_label", "LIVE"),
+                                topBadgeLabel = badgeEl.text("top_label", "TOP")
+                            )
+                        }
+                        if (scheduleEl.isVisible) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            TournamentSchedulePill(
+                                compactSchedule = compactSchedule,
+                                scheduleBg = scheduleBg
+                            )
+                        }
                     }
 
                     TournamentInfoColumn(
@@ -280,22 +303,39 @@ fun TournamentCard(
             // while keeping the >= 48.dp CTA touch target without inflating row height.
             Layout(
                 content = {
-                    TournamentThumbnailBox(
-                        tournament = tournament,
-                        showFeaturedBadge = showFeaturedBadge
-                    )
-                    TournamentSchedulePill(
-                        compactSchedule = compactSchedule,
-                        scheduleBg = scheduleBg
-                    )
+                    if (iconEl.isVisible) {
+                        TournamentThumbnailBox(
+                            tournament = tournament,
+                            showFeaturedBadge = showFeaturedBadge && badgeEl.isVisible,
+                            liveBadgeLabel = badgeEl.text("live_label", "LIVE"),
+                            topBadgeLabel = badgeEl.text("top_label", "TOP")
+                        )
+                    } else {
+                        Spacer(modifier = Modifier.size(0.dp))
+                    }
+                    if (scheduleEl.isVisible) {
+                        TournamentSchedulePill(
+                            compactSchedule = compactSchedule,
+                            scheduleBg = scheduleBg
+                        )
+                    } else {
+                        Spacer(modifier = Modifier.size(0.dp))
+                    }
                     TournamentInfoColumn(
                         shortTitle = shortTitle,
                         tournament = tournament,
                         typeBadge = typeBadge,
                         badgeBg = badgeBg,
-                        formattedPrize = formattedPrize
+                        formattedPrize = formattedPrize,
+                        showTitle = titleEl.isVisible,
+                        showTagline = taglineEl.isVisible,
+                        showModePill = modeEl.isVisible,
+                        showFormatPill = formatEl.isVisible,
+                        showMapPill = mapEl.isVisible,
+                        showPrizePool = prizeEl.isVisible,
+                        prizeLabel = prizeEl.text("label", "PRIZE POOL")
                     )
-                    Row(
+                    if (slotsEl.isVisible) Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.semantics {
@@ -333,9 +373,13 @@ fun TournamentCard(
                             maxLines = 1,
                             softWrap = false
                         )
+                    } else {
+                        Spacer(modifier = Modifier.size(0.dp))
                     }
                     // Flush bottom-right corner-rounded CTA with >= 48.dp touch target
-                    Box(
+                    if (!joinBtnEl.isVisible) {
+                        Spacer(modifier = Modifier.size(0.dp))
+                    } else Box(
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .widthIn(min = 116.dp)
@@ -476,7 +520,9 @@ fun TournamentCard(
 @Composable
 private fun TournamentThumbnailBox(
     tournament: Tournament,
-    showFeaturedBadge: Boolean
+    showFeaturedBadge: Boolean,
+    liveBadgeLabel: String = "LIVE",
+    topBadgeLabel: String = "TOP"
 ) {
     Box(
         modifier = Modifier
@@ -537,7 +583,7 @@ private fun TournamentThumbnailBox(
                     .padding(horizontal = 6.dp, vertical = 2.dp)
             ) {
                 Text(
-                    text = if (tournament.status == TournamentStatus.LIVE) "LIVE" else "TOP",
+                    text = if (tournament.status == TournamentStatus.LIVE) liveBadgeLabel else topBadgeLabel,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.Black,
                         fontSize = 8.sp,
@@ -587,87 +633,106 @@ private fun TournamentInfoColumn(
     typeBadge: String,
     badgeBg: androidx.compose.ui.graphics.Color,
     formattedPrize: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showTitle: Boolean = true,
+    showTagline: Boolean = true,
+    showModePill: Boolean = true,
+    showFormatPill: Boolean = true,
+    showMapPill: Boolean = true,
+    showPrizePool: Boolean = true,
+    prizeLabel: String = "PRIZE POOL"
 ) {
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.Top
     ) {
-        Text(
-            text = shortTitle,
-            style = MaterialTheme.typography.titleLarge.copy(
-                fontSize = 18.5.sp,
-                fontWeight = FontWeight.ExtraBold,
-                lineHeight = 20.sp,
-                letterSpacing = (-0.35).sp
-            ),
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-
-        Spacer(modifier = Modifier.height(3.dp))
-
-        Text(
-            text = tournament.cardTagline,
-            style = MaterialTheme.typography.bodySmall.copy(
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
-                lineHeight = 13.sp
-            ),
-            color = HyperTheme.colors.mutedText,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-
-        Spacer(modifier = Modifier.height(9.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            CardPillTag(
-                text = tournament.gameMode.code,
-                backgroundColor = badgeBg
-            )
-            CardPillTag(
-                text = typeBadge,
-                backgroundColor = badgeBg
-            )
-            CardPillTag(
-                text = tournament.mapName.uppercase(Locale.US),
-                backgroundColor = badgeBg,
-                modifier = Modifier.weight(1f, fill = false)
+        if (showTitle) {
+            Text(
+                text = shortTitle,
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontSize = 18.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    lineHeight = 20.sp,
+                    letterSpacing = (-0.35).sp
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+        if (showTagline) {
+            Spacer(modifier = Modifier.height(3.dp))
             Text(
-                text = "PRIZE POOL",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.35.sp
+                text = tournament.cardTagline,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    lineHeight = 13.sp
                 ),
                 color = HyperTheme.colors.mutedText,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            Text(
-                text = "₹$formattedPrize",
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFeatureSettings = "tnum"
-                ),
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1
-            )
+        }
+
+        if (showModePill || showFormatPill || showMapPill) {
+            Spacer(modifier = Modifier.height(9.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (showModePill) {
+                    CardPillTag(
+                        text = tournament.gameMode.code,
+                        backgroundColor = badgeBg
+                    )
+                }
+                if (showFormatPill) {
+                    CardPillTag(
+                        text = typeBadge,
+                        backgroundColor = badgeBg
+                    )
+                }
+                if (showMapPill) {
+                    CardPillTag(
+                        text = tournament.mapName.uppercase(Locale.US),
+                        backgroundColor = badgeBg,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                }
+            }
+        }
+
+        if (showPrizePool) {
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = prizeLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.35.sp
+                    ),
+                    color = HyperTheme.colors.mutedText,
+                    maxLines = 1
+                )
+                Text(
+                    text = "₹$formattedPrize",
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1
+                )
+            }
         }
     }
 }

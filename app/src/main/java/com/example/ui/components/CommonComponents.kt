@@ -92,6 +92,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.data.dsu.LocalDsuRuntime
 import com.example.ui.theme.HyperTheme
 import com.example.util.LocalPerformanceProfile
 
@@ -208,6 +209,11 @@ fun HyperPrimaryTopBar(
     onSearchClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val dsu = LocalDsuRuntime.current
+    val profileEl = dsu.element("global.top_bar.profile_button")
+    val searchEl = dsu.element("global.top_bar.search_button")
+    val notifEl = dsu.element("global.top_bar.notifications_button")
+
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -220,15 +226,17 @@ fun HyperPrimaryTopBar(
                 .height(56.dp)
                 .padding(horizontal = 6.dp)
         ) {
-            HyperCircleIconButton(
-                icon = Icons.Filled.Person,
-                contentDescription = "Profile",
-                onClick = onProfileClick,
-                containerColor = HyperTheme.colors.cardSurface,
-                iconTint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.align(Alignment.CenterStart),
-                testTag = "primary_header_profile_button"
-            )
+            if (profileEl.isVisible) {
+                HyperCircleIconButton(
+                    icon = Icons.Filled.Person,
+                    contentDescription = profileEl.text("content_description", "Profile"),
+                    onClick = { if (profileEl.isEnabled) onProfileClick() },
+                    containerColor = HyperTheme.colors.cardSurface,
+                    iconTint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.align(Alignment.CenterStart),
+                    testTag = "primary_header_profile_button"
+                )
+            }
 
             Text(
                 text = title,
@@ -243,32 +251,34 @@ fun HyperPrimaryTopBar(
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .padding(horizontal = if (showSearch) 104.dp else 64.dp)
+                    .padding(horizontal = if (showSearch && searchEl.isVisible) 104.dp else 64.dp)
             )
 
             Row(
                 modifier = Modifier.align(Alignment.CenterEnd),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (showSearch && onSearchClick != null) {
+                if (showSearch && onSearchClick != null && searchEl.isVisible) {
                     HyperCircleIconButton(
                         icon = Icons.Filled.Search,
-                        contentDescription = "Search tournaments",
-                        onClick = onSearchClick,
+                        contentDescription = searchEl.text("content_description", "Search tournaments"),
+                        onClick = { if (searchEl.isEnabled) onSearchClick() },
                         containerColor = HyperTheme.colors.cardSurface,
                         iconTint = MaterialTheme.colorScheme.onSurface,
                         testTag = "home_search_button"
                     )
                 }
-                HyperCircleIconButton(
-                    icon = Icons.Filled.Notifications,
-                    contentDescription = "Notifications",
-                    onClick = onNotificationsClick,
-                    containerColor = HyperTheme.colors.cardSurface,
-                    iconTint = MaterialTheme.colorScheme.onSurface,
-                    showBadgeDot = unreadNotificationsCount > 0,
-                    testTag = "primary_header_notifications_button"
-                )
+                if (notifEl.isVisible) {
+                    HyperCircleIconButton(
+                        icon = Icons.Filled.Notifications,
+                        contentDescription = notifEl.text("content_description", "Notifications"),
+                        onClick = { if (notifEl.isEnabled) onNotificationsClick() },
+                        containerColor = HyperTheme.colors.cardSurface,
+                        iconTint = MaterialTheme.colorScheme.onSurface,
+                        showBadgeDot = unreadNotificationsCount > 0,
+                        testTag = "primary_header_notifications_button"
+                    )
+                }
             }
         }
         HorizontalDivider(thickness = 1.dp, color = HyperTheme.colors.subtleDivider)
@@ -355,6 +365,15 @@ fun HyperBottomBar(
 ) {
     val profile = LocalPerformanceProfile.current
     val animate = profile.enableComplexAnimations
+    val dsu = LocalDsuRuntime.current
+    val orderedTabs = remember(dsu.state) {
+        val tabByRoute = BottomNavTab.entries.associateBy { it.route }
+        val configured = dsu.bottomNavItems().mapNotNull { nav ->
+            val tab = tabByRoute[nav.route] ?: return@mapNotNull null
+            tab to nav
+        }
+        configured.ifEmpty { BottomNavTab.entries.map { it to null } }
+    }
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -370,8 +389,10 @@ fun HyperBottomBar(
                 .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            BottomNavTab.entries.forEach { tab ->
+            orderedTabs.forEach { (tab, navCfg) ->
                 val selected = currentRoute == tab.route
+                val tabEnabled = navCfg?.availability != com.example.data.dsu.DsuAvailabilityState.DISABLED
+                val tabContentDesc = navCfg?.label?.takeIf { it.isNotBlank() } ?: tab.contentDescription
                 val interactionSource = remember { MutableInteractionSource() }
                 val targetBg = if (selected) HyperTheme.colors.navActiveItem else Color.Transparent
                 val targetTint = if (selected) HyperTheme.colors.navActiveIcon else HyperTheme.colors.navInactiveIcon
@@ -406,6 +427,7 @@ fun HyperBottomBar(
                             .hyperPressScale(interactionSource = interactionSource, pressedScale = 0.86f)
                             .clip(CircleShape)
                             .clickable(
+                                enabled = tabEnabled,
                                 interactionSource = interactionSource,
                                 indication = androidx.compose.material3.ripple(bounded = true),
                                 role = Role.Tab,
@@ -441,7 +463,7 @@ fun HyperBottomBar(
                         ) {
                             Icon(
                                 imageVector = tab.icon,
-                                contentDescription = tab.contentDescription,
+                                contentDescription = tabContentDesc,
                                 tint = iconTint,
                                 modifier = Modifier.size(20.dp)
                             )
