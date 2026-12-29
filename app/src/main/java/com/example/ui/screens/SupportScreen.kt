@@ -58,6 +58,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.dsu.DsuFilterCatalog
+import com.example.data.dsu.LocalDsuRuntime
 import com.example.data.model.SupportTicket
 import com.example.data.model.SupportTicketStatus
 import com.example.data.validation.Validators
@@ -83,8 +85,15 @@ fun SupportScreen(
     onSubmitTicket: suspend (subject: String, category: String, message: String) -> Result<SupportTicket>
 ) {
     val scope = rememberCoroutineScope()
-    val categories = listOf("Tournament", "Payment & Wallet", "Account")
-    var selectedCategory by remember { mutableStateOf(categories.first()) }
+    val dsu = LocalDsuRuntime.current
+    val categoryGroup = dsu.filterGroup(DsuFilterCatalog.GROUP_SUPPORT_CATEGORIES)
+    val categories = remember(categoryGroup, dsu.context.appVersionCode, dsu.context.localeCode) {
+        categoryGroup.visibleOptions(dsu.context.appVersionCode)
+            .filter { it.isEnabled }
+            .map { it.rule.supportCategory?.takeIf { s -> s.isNotBlank() } ?: it.displayLabel(dsu.context.localeCode) }
+            .ifEmpty { listOf("Tournament", "Payment & Wallet", "Account") }
+    }
+    var selectedCategory by remember(categories) { mutableStateOf(categories.first()) }
     var subject by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var subjectErr by remember { mutableStateOf<String?>(null) }

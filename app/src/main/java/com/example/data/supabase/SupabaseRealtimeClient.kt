@@ -289,7 +289,9 @@ class SupabaseRealtimeClient(
             "dsu_feature_definitions",
             "ui_element_configurations",
             "ui_timer_configurations",
-            "dsu_navigation_items"
+            "dsu_navigation_items",
+            "ui_filter_groups",
+            "ui_filter_options"
         )
 
         private fun defaultWebSocketClient(): OkHttpClient = OkHttpClient.Builder()

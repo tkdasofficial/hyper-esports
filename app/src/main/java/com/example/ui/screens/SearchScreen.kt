@@ -70,6 +70,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.dsu.DsuFilterCatalog
+import com.example.data.dsu.LocalDsuRuntime
 import com.example.data.model.GameMode
 import com.example.data.model.MatchRule
 import com.example.data.model.MatchType
@@ -131,7 +133,13 @@ fun SearchScreen(
     val joinedIds = remember(state.registrations) {
         state.registrations.map { it.tournamentId }.toSet()
     }
-    val availableMatchTypes = state.filter.gameMode?.supportedMatchTypes() ?: MatchType.entries
+    val dsu = LocalDsuRuntime.current
+    val gameModeGroup = dsu.filterGroup(DsuFilterCatalog.GROUP_SEARCH_GAME_MODE)
+    val matchTypeGroup = dsu.filterGroup(DsuFilterCatalog.GROUP_SEARCH_MATCH_TYPE)
+    val specialFormatGroup = dsu.filterGroup(DsuFilterCatalog.GROUP_SEARCH_SPECIAL_FORMAT)
+    val matchRuleGroup = dsu.filterGroup(DsuFilterCatalog.GROUP_SEARCH_MATCH_RULE)
+    val statusGroup = dsu.filterGroup(DsuFilterCatalog.GROUP_SEARCH_STATUS)
+    val locale = dsu.context.localeCode
     val results = state.filteredTournaments
     val activeCount = state.filter.activeFilterCount
     val filtersHighlighted = activeCount > 0 || showFilters
@@ -332,44 +340,91 @@ fun SearchScreen(
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    RefineFilterGroup("GAME MODE") {
-                                        HyperCapsuleChip("Any", state.filter.gameMode == null, { onSelectGameMode(null) })
-                                        GameMode.entries.forEach { mode ->
-                                            HyperCapsuleChip(mode.code, state.filter.gameMode == mode, { onSelectGameMode(mode) })
-                                        }
-                                    }
-                                    RefineFilterGroup("MATCH TYPE") {
-                                        HyperCapsuleChip("Any", state.filter.matchType == null, { onSelectMatchType(null) })
-                                        availableMatchTypes.forEach { type ->
-                                            HyperCapsuleChip(type.label, state.filter.matchType == type, { onSelectMatchType(type) })
-                                        }
-                                    }
-                                    if (state.filter.gameMode == GameMode.CS || state.filter.gameMode == GameMode.LW) {
-                                        RefineFilterGroup("SPECIAL FORMAT") {
-                                            val validFormats = if (state.filter.gameMode == GameMode.CS) {
-                                                SpecialFormat.entries
-                                            } else {
-                                                listOf(SpecialFormat.STANDARD, SpecialFormat.ONE_VS_ONE, SpecialFormat.TWO_VS_TWO)
-                                            }
-                                            validFormats.forEach { fmt ->
-                                                HyperCapsuleChip(fmt.label, state.filter.specialFormat == fmt, { onSelectSpecialFormat(fmt) })
+                                    if (gameModeGroup.isVisible) {
+                                        val opts = gameModeGroup.visibleOptions(dsu.context.appVersionCode)
+                                        if (opts.isNotEmpty()) {
+                                            RefineFilterGroup(gameModeGroup.displayName.substringAfter("— ").uppercase()) {
+                                                opts.forEach { opt ->
+                                                    val mode = if (opt.rule.all) null else opt.rule.toGameModeOrNull()
+                                                    if (opt.rule.all || mode != null) {
+                                                        HyperCapsuleChip(
+                                                            label = opt.displayLabel(locale),
+                                                            selected = state.filter.gameMode == mode,
+                                                            onClick = { if (gameModeGroup.isEnabled && opt.isEnabled) onSelectGameMode(mode) }
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
                                     }
-                                    RefineFilterGroup("RULE") {
-                                        HyperCapsuleChip("Any", state.filter.matchRule == null, { onSelectMatchRule(null) })
-                                        MatchRule.entries.forEach { rule ->
-                                            HyperCapsuleChip(rule.label, state.filter.matchRule == rule, { onSelectMatchRule(rule) })
+                                    if (matchTypeGroup.isVisible) {
+                                        val opts = matchTypeGroup.visibleOptions(dsu.context.appVersionCode)
+                                            .filter { it.rule.all || it.rule.isCompatibleWithGameMode(state.filter.gameMode) }
+                                        if (opts.isNotEmpty()) {
+                                            RefineFilterGroup(matchTypeGroup.displayName.substringAfter("— ").uppercase()) {
+                                                opts.forEach { opt ->
+                                                    val type = if (opt.rule.all) null else opt.rule.toMatchTypeOrNull()
+                                                    val allowed = type == null || state.filter.gameMode == null ||
+                                                        type in state.filter.gameMode.supportedMatchTypes()
+                                                    if (allowed && (opt.rule.all || type != null)) {
+                                                        HyperCapsuleChip(
+                                                            label = opt.displayLabel(locale),
+                                                            selected = state.filter.matchType == type,
+                                                            onClick = { if (matchTypeGroup.isEnabled && opt.isEnabled) onSelectMatchType(type) }
+                                                        )
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
-                                    RefineFilterGroup("STATUS") {
-                                        HyperCapsuleChip("Any", state.filter.status == null, { onSelectStatus(null) })
-                                        listOf(
-                                            TournamentStatus.UPCOMING,
-                                            TournamentStatus.LIVE,
-                                            TournamentStatus.COMPLETED
-                                        ).forEach { st ->
-                                            HyperCapsuleChip(st.label, state.filter.status == st, { onSelectStatus(st) })
+                                    if (specialFormatGroup.isVisible && (state.filter.gameMode == GameMode.CS || state.filter.gameMode == GameMode.LW)) {
+                                        val opts = specialFormatGroup.visibleOptions(dsu.context.appVersionCode)
+                                            .filter { it.rule.isCompatibleWithGameMode(state.filter.gameMode) }
+                                        if (opts.isNotEmpty()) {
+                                            RefineFilterGroup(specialFormatGroup.displayName.substringAfter("— ").uppercase()) {
+                                                opts.forEach { opt ->
+                                                    val fmt = opt.rule.toSpecialFormatOrNull() ?: return@forEach
+                                                    HyperCapsuleChip(
+                                                        label = opt.displayLabel(locale),
+                                                        selected = state.filter.specialFormat == fmt,
+                                                        onClick = { if (specialFormatGroup.isEnabled && opt.isEnabled) onSelectSpecialFormat(fmt) }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (matchRuleGroup.isVisible) {
+                                        val opts = matchRuleGroup.visibleOptions(dsu.context.appVersionCode)
+                                        if (opts.isNotEmpty()) {
+                                            RefineFilterGroup(matchRuleGroup.displayName.substringAfter("— ").uppercase()) {
+                                                opts.forEach { opt ->
+                                                    val rule = if (opt.rule.all) null else opt.rule.toMatchRuleOrNull()
+                                                    if (opt.rule.all || rule != null) {
+                                                        HyperCapsuleChip(
+                                                            label = opt.displayLabel(locale),
+                                                            selected = state.filter.matchRule == rule,
+                                                            onClick = { if (matchRuleGroup.isEnabled && opt.isEnabled) onSelectMatchRule(rule) }
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (statusGroup.isVisible) {
+                                        val opts = statusGroup.visibleOptions(dsu.context.appVersionCode)
+                                        if (opts.isNotEmpty()) {
+                                            RefineFilterGroup(statusGroup.displayName.substringAfter("— ").uppercase()) {
+                                                opts.forEach { opt ->
+                                                    val st = if (opt.rule.all) null else opt.rule.toTournamentStatusOrNull()
+                                                    if (opt.rule.all || st != null) {
+                                                        HyperCapsuleChip(
+                                                            label = opt.displayLabel(locale),
+                                                            selected = state.filter.status == st,
+                                                            onClick = { if (statusGroup.isEnabled && opt.isEnabled) onSelectStatus(st) }
+                                                        )
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }

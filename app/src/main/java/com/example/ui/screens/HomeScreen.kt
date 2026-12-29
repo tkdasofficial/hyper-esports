@@ -34,8 +34,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.example.data.dsu.DsuFilterCatalog
 import com.example.data.dsu.LocalDsuRuntime
-import com.example.data.model.HomeQuickFilter
 import com.example.data.model.RegistrationResult
 import com.example.data.model.TournamentStatus
 import androidx.compose.material3.Surface
@@ -63,7 +63,7 @@ fun HomeScreen(
     onOpenSearch: () -> Unit,
     onOpenNotifications: () -> Unit,
     onOpenProfile: () -> Unit,
-    onSelectHomeFilter: (HomeQuickFilter) -> Unit,
+    onSelectHomeFilter: (String) -> Unit,
     @Suppress("UNUSED_PARAMETER") onAdRedirect: (String) -> Unit,
     onViewTournament: (String) -> Unit,
     onJoinTournament: suspend (String) -> RegistrationResult,
@@ -75,6 +75,22 @@ fun HomeScreen(
     val announcementEl = dsu.element("home.announcement_banner")
     val filterStripEl = dsu.element("home.filter_strip")
     val emptyEl = dsu.element("home.empty_state")
+    val homeFilterGroup = dsu.filterGroup(DsuFilterCatalog.GROUP_HOME_QUICK)
+    val homeFilterOptions = remember(homeFilterGroup, dsu.context.appVersionCode) {
+        homeFilterGroup.visibleOptions(dsu.context.appVersionCode)
+    }
+    val defaultHomeOption = remember(homeFilterOptions, homeFilterGroup.defaultOptionId) {
+        homeFilterOptions.firstOrNull { it.optionId == homeFilterGroup.defaultOptionId }
+            ?: homeFilterOptions.firstOrNull { it.isDefault }
+            ?: homeFilterOptions.firstOrNull()
+    }
+    val activeHomeOption = remember(homeFilterOptions, state.selectedHomeFilterId, defaultHomeOption) {
+        homeFilterOptions.firstOrNull { it.optionId == state.selectedHomeFilterId }
+            ?: defaultHomeOption
+    }
+    val isDefaultFilterSelected = activeHomeOption == null ||
+        activeHomeOption.rule.all ||
+        activeHomeOption.optionId == defaultHomeOption?.optionId
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     var joinDialogResult by remember { mutableStateOf<RegistrationResult?>(null) }
@@ -85,13 +101,13 @@ fun HomeScreen(
     }
 
     // Strictly Upcoming + open slot available + not already booked
-    val availableTournaments = remember(state.tournaments, joinedIds, state.selectedHomeFilter) {
+    val availableTournaments = remember(state.tournaments, joinedIds, activeHomeOption) {
         state.tournaments.filter { t ->
             t.status == TournamentStatus.UPCOMING &&
                 t.registrationOpen &&
                 !t.isFull &&
                 t.id !in joinedIds &&
-                state.selectedHomeFilter.matches(t)
+                (activeHomeOption?.rule?.matchesTournament(t) ?: true)
         }
     }
 
@@ -154,8 +170,8 @@ fun HomeScreen(
                         }
                     }
 
-                    // Quick filter strip
-                    if (filterStripEl.isVisible) {
+                    // Quick filter strip (backend-driven via ui_filter_groups / ui_filter_options)
+                    if (filterStripEl.isVisible && homeFilterGroup.isVisible && homeFilterOptions.isNotEmpty()) {
                         item(key = "home_filters") {
                             LazyRow(
                                 modifier = Modifier.fillMaxWidth(),
@@ -163,12 +179,13 @@ fun HomeScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                items(HomeQuickFilter.entries, key = { it.name }) { filter ->
+                                items(homeFilterOptions, key = { it.optionId }) { option ->
+                                    val canTap = filterStripEl.isEnabled && homeFilterGroup.isEnabled && option.isEnabled
                                     HyperCapsuleChip(
-                                        label = filter.label,
-                                        selected = state.selectedHomeFilter == filter,
-                                        onClick = { if (filterStripEl.isEnabled) onSelectHomeFilter(filter) },
-                                        testTag = "home_filter_${filter.name.lowercase()}"
+                                        label = option.displayLabel(dsu.context.localeCode),
+                                        selected = activeHomeOption?.optionId == option.optionId,
+                                        onClick = { if (canTap) onSelectHomeFilter(option.optionId) },
+                                        testTag = "home_filter_${option.optionId.lowercase()}"
                                     )
                                 }
                             }
@@ -197,24 +214,24 @@ fun HomeScreen(
                                 icon = Icons.Outlined.SportsEsports,
                                 title = when {
                                     state.dataError != null -> "Unable to Load Matches"
-                                    state.selectedHomeFilter == HomeQuickFilter.ALL -> emptyEl.text("title", "No Open Matches")
-                                    else -> "No ${state.selectedHomeFilter.label} Matches"
+                                    isDefaultFilterSelected -> emptyEl.text("title", "No Open Matches")
+                                    else -> "No ${activeHomeOption?.displayLabel(dsu.context.localeCode).orEmpty()} Matches"
                                 },
                                 description = when {
                                     state.dataError != null -> state.dataError
-                                    state.selectedHomeFilter == HomeQuickFilter.ALL ->
+                                    isDefaultFilterSelected ->
                                         emptyEl.text("description", "No published upcoming tournaments are available right now.")
                                     else -> "Try another mode or show all available upcoming matches."
                                 },
                                 actionLabel = when {
                                     state.dataError != null -> "Retry"
-                                    state.selectedHomeFilter != HomeQuickFilter.ALL -> "Show All"
+                                    !isDefaultFilterSelected -> "Show All"
                                     else -> null
                                 },
                                 onActionClick = when {
                                     state.dataError != null -> onRetry
-                                    state.selectedHomeFilter != HomeQuickFilter.ALL -> {
-                                        { onSelectHomeFilter(HomeQuickFilter.ALL) }
+                                    !isDefaultFilterSelected -> {
+                                        { onSelectHomeFilter(defaultHomeOption?.optionId ?: "ALL") }
                                     }
                                     else -> null
                                 },

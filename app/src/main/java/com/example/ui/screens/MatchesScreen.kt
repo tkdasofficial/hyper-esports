@@ -55,6 +55,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.dsu.DsuFilterCatalog
+import com.example.data.dsu.LocalDsuRuntime
 import com.example.data.model.MatchesFilter
 import com.example.data.model.Tournament
 import com.example.data.model.TournamentRegistration
@@ -90,6 +92,12 @@ fun MatchesScreen(
     onExploreTournaments: () -> Unit
 ) {
     val perf = LocalPerformanceProfile.current
+    val dsu = LocalDsuRuntime.current
+    val matchesFilterGroup = dsu.filterGroup(DsuFilterCatalog.GROUP_MATCHES_STATUS)
+    val matchesFilterOptions = remember(matchesFilterGroup, dsu.context.appVersionCode) {
+        matchesFilterGroup.visibleOptions(dsu.context.appVersionCode)
+    }
+    val filterStripEl = dsu.element("matches.filter_strip")
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
 
@@ -139,21 +147,33 @@ fun MatchesScreen(
                         .fillMaxSize()
                         .widthIn(max = 1152.dp)
                 ) {
-                    // 3 compact filter chips
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        MatchesFilter.entries.forEach { filter ->
-                            HyperCapsuleChip(
-                                label = filter.label,
-                                selected = state.selectedMatchesFilter == filter,
-                                onClick = { onSelectFilter(filter) },
-                                testTag = "matches_filter_${filter.name.lowercase()}"
-                            )
+                    // Filter chips (backend-driven via ui_filter_groups / ui_filter_options)
+                    if (filterStripEl.isVisible && matchesFilterGroup.isVisible && matchesFilterOptions.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            matchesFilterOptions.forEach { opt ->
+                                val mappedFilter = when (opt.rule.toTournamentStatusOrNull()) {
+                                    TournamentStatus.UPCOMING -> MatchesFilter.UPCOMING
+                                    TournamentStatus.LIVE -> MatchesFilter.ONGOING
+                                    TournamentStatus.COMPLETED -> MatchesFilter.COMPLETED
+                                    else -> runCatching { MatchesFilter.valueOf(opt.optionId.uppercase()) }.getOrNull()
+                                } ?: return@forEach
+                                HyperCapsuleChip(
+                                    label = opt.displayLabel(dsu.context.localeCode),
+                                    selected = state.selectedMatchesFilter == mappedFilter,
+                                    onClick = {
+                                        if (filterStripEl.isEnabled && matchesFilterGroup.isEnabled && opt.isEnabled) {
+                                            onSelectFilter(mappedFilter)
+                                        }
+                                    },
+                                    testTag = "matches_filter_${opt.optionId.lowercase()}"
+                                )
+                            }
                         }
                     }
 

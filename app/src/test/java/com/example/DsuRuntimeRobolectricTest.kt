@@ -109,4 +109,32 @@ class DsuRuntimeRobolectricTest {
         assertEquals(64, h1.length)
         assertEquals(h1, h2)
     }
+
+    @Test
+    fun store_savesAndLoadsLiveFilterCatalogAtomically() {
+        val raw = JSONObject()
+            .put(
+                "home_quick_filters",
+                JSONObject()
+                    .put("group_id", "home_quick_filters")
+                    .put("screen_id", "home")
+                    .put("display_name", "Home Quick Filters")
+                    .put(
+                        "options",
+                        org.json.JSONArray().put(
+                            JSONObject()
+                                .put("option_id", "FREE_ENTRY")
+                                .put("label", "Free Entry")
+                                .put("display_order", 1)
+                                .put("rule", JSONObject().put("free_only", true))
+                        )
+                    )
+            )
+            .toString()
+
+        assertTrue(store.saveLiveFilters(raw))
+        val loaded = store.loadLiveFilters()
+        assertEquals(1, loaded["home_quick_filters"]?.visibleOptions()?.size)
+        assertEquals("Free Entry", loaded["home_quick_filters"]?.visibleOptions()?.first()?.label)
+    }
 }

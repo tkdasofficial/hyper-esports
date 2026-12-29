@@ -323,4 +323,71 @@ class DsuFoundationUnitTest {
         assertEquals(3, report.shippedTimers)
         assertEquals(1, report.futureTimers)
     }
+
+    @Test
+    fun filterCatalog_parsesSanitizesAndMatchesRemoteRules() {
+        val rawJson = JSONObject()
+            .put(
+                "home_quick_filters",
+                JSONObject()
+                    .put("group_id", "home_quick_filters")
+                    .put("screen_id", "home")
+                    .put("display_name", "Home Quick Filters")
+                    .put("default_option_id", "ALL")
+                    .put("is_visible", true)
+                    .put("is_enabled", true)
+                    .put(
+                        "options",
+                        JSONArray()
+                            .put(
+                                JSONObject()
+                                    .put("option_id", "ALL")
+                                    .put("label", "All")
+                                    .put("display_order", 1)
+                                    .put("is_default", true)
+                                    .put("rule", JSONObject().put("all", true))
+                            )
+                            .put(
+                                JSONObject()
+                                    .put("option_id", "UNDER_50")
+                                    .put("label", "Under ₹50")
+                                    .put("display_order", 2)
+                                    .put("rule", JSONObject().put("max_entry_fee", 50).put("game_mode", "BR"))
+                            )
+                            .put(
+                                JSONObject()
+                                    .put("option_id", "BAD_SCRIPT")
+                                    .put("label", "<script>alert(1)</script>")
+                                    .put("display_order", 3)
+                                    .put("rule", JSONObject().put("free_only", true))
+                            )
+                    )
+            )
+
+        val parsed = com.example.data.dsu.DsuFilterCatalog.parseCatalog(rawJson)
+        val home = parsed["home_quick_filters"]
+        assertNotNull(home)
+        // Unsafe script label rejected cleanly
+        assertEquals(listOf("ALL", "UNDER_50"), home!!.visibleOptions().map { it.optionId })
+
+        val rule = home.visibleOptions().first { it.optionId == "UNDER_50" }.rule
+        val cheapBr = com.example.data.model.Tournament(
+            id = "t1", title = "Cheap BR", gameMode = com.example.data.model.GameMode.BR,
+            matchType = com.example.data.model.MatchType.SQUAD, status = com.example.data.model.TournamentStatus.UPCOMING,
+            entryFee = 30, prizePool = 500, totalSlots = 48, filledSlots = 10, scheduleText = "Today",
+            mapName = "Bermuda", description = "", rules = emptyList(), prizeDistribution = emptyList()
+        )
+        val priceyBr = cheapBr.copy(id = "t2", entryFee = 100)
+        val cheapCs = cheapBr.copy(id = "t3", gameMode = com.example.data.model.GameMode.CS)
+        assertTrue(rule.matchesTournament(cheapBr))
+        assertFalse(rule.matchesTournament(priceyBr))
+        assertFalse(rule.matchesTournament(cheapCs))
+
+        // Game-mode compatibility respected for Search filters
+        val squadRule = com.example.data.dsu.DsuFilterCatalog.builtInDefaults["search_match_type_filters"]!!
+            .options.first { it.optionId == "SQUAD" }.rule
+        assertTrue(squadRule.isCompatibleWithGameMode(com.example.data.model.GameMode.BR))
+        assertTrue(squadRule.isCompatibleWithGameMode(com.example.data.model.GameMode.CS))
+        assertFalse(squadRule.isCompatibleWithGameMode(com.example.data.model.GameMode.LW))
+    }
 }

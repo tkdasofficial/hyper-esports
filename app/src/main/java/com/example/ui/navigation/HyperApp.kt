@@ -618,7 +618,7 @@ private fun HyperAppShell(
                                 onOpenSearch = { viewModel.setSearchActive(true) },
                                 onOpenNotifications = { navController.navigate(HyperRoutes.NOTIFICATIONS) },
                                 onOpenProfile = { navController.navigate(HyperRoutes.PROFILE) },
-                                onSelectHomeFilter = viewModel::setHomeFilter,
+                                onSelectHomeFilter = viewModel::setHomeFilterId,
                                 onAdRedirect = { route ->
                                     runCatching { navController.navigate(route) }
                                 },

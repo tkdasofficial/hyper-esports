@@ -158,7 +158,7 @@ data class HyperUiState(
     val prefillGoogleName: String? = null,
     val tournaments: List<Tournament> = emptyList(),
     val filter: TournamentFilter = TournamentFilter(),
-    val selectedHomeFilter: HomeQuickFilter = HomeQuickFilter.ALL,
+    val selectedHomeFilterId: String = "ALL",
     val isSearchActive: Boolean = false,
     val registrations: List<TournamentRegistration> = emptyList(),
     val selectedMatchesFilter: MatchesFilter = MatchesFilter.UPCOMING,
@@ -712,6 +712,11 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
             if (tables.any { it in setOf("support_channels", "support_kb_rules", "ai_knowledge_articles") }) {
                 val boot = aiChatRepo.fetchBootstrap()
                 _uiState.update { it.copy(supportBootstrap = boot) }
+                shouldBumpRevision = true
+            }
+            val hasFilterChange = tables.any { it == "ui_filter_groups" || it == "ui_filter_options" }
+            if (hasFilterChange) {
+                dsuRuntimeManager.refreshFilterCatalog()
                 shouldBumpRevision = true
             }
             if (tables.any {
@@ -1538,8 +1543,8 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(isSearchActive = active) }
     }
 
-    fun setHomeFilter(filter: HomeQuickFilter) {
-        _uiState.update { it.copy(selectedHomeFilter = filter) }
+    fun setHomeFilterId(filterId: String) {
+        _uiState.update { it.copy(selectedHomeFilterId = filterId) }
     }
 
     fun updateSearchQuery(query: String) {
@@ -2662,7 +2667,7 @@ class HyperViewModel(application: Application) : AndroidViewModel(application) {
                     isAuthLoading = false,
                     isSearchActive = false,
                     filter = TournamentFilter(),
-                    selectedHomeFilter = HomeQuickFilter.ALL,
+                    selectedHomeFilterId = "ALL",
                     selectedMatchesFilter = MatchesFilter.UPCOMING,
                     selectedTransactionFilter = null,
                     leaderboardCategory = LeaderboardCategory.OVERALL,

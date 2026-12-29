@@ -490,7 +490,8 @@ data class DsuBundlePayload(
     val contentAssets: Map<String, DsuContentAsset> = emptyMap(),
     val workflows: List<DsuWorkflowSpec> = emptyList(),
     val supportedComponents: Set<String> = DsuValidator.SUPPORTED_COMPONENTS,
-    val capabilityIds: Set<String> = emptySet()
+    val capabilityIds: Set<String> = emptySet(),
+    val filters: Map<String, DsuFilterGroup> = emptyMap()
 )
 
 @Immutable
@@ -525,11 +526,19 @@ data class DsuRuntimeState(
     val lastErrorCode: String? = null,
     val payload: DsuBundlePayload = DsuBundlePayload(),
     val liveEmergencyControls: List<DsuEmergencyControl> = emptyList(),
+    val liveFilters: Map<String, DsuFilterGroup> = emptyMap(),
     val snapshotVersions: List<Int> = emptyList()
 ) {
     val activeEmergencies: List<DsuEmergencyControl>
         get() = (if (liveEmergencyControls.isNotEmpty()) liveEmergencyControls else payload.emergencyControls)
             .filter { it.isActive }
+
+    val effectiveFilters: Map<String, DsuFilterGroup>
+        get() = when {
+            liveFilters.isNotEmpty() -> liveFilters
+            payload.filters.isNotEmpty() -> payload.filters
+            else -> DsuFilterCatalog.builtInDefaults
+        }
 }
 
 @Immutable

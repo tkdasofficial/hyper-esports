@@ -57,6 +57,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.dsu.DsuFilterCatalog
+import com.example.data.dsu.LocalDsuRuntime
 import com.example.data.model.AppNotification
 import com.example.data.model.NotificationCategory
 import com.example.data.model.NotificationGroup
@@ -148,16 +150,32 @@ fun NotificationsScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        HyperCapsuleChip("All", selectedCategory == null, { selectedCategory = null })
-                        NotificationCategory.entries.forEach { cat ->
-                            HyperCapsuleChip(cat.label, selectedCategory == cat, { selectedCategory = cat })
+                    val dsu = LocalDsuRuntime.current
+                    val notifGroup = dsu.filterGroup(DsuFilterCatalog.GROUP_NOTIFICATIONS_CATEGORY)
+                    val notifOptions = remember(notifGroup, dsu.context.appVersionCode) {
+                        notifGroup.visibleOptions(dsu.context.appVersionCode)
+                    }
+                    if (notifGroup.isVisible && notifOptions.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            notifOptions.forEach { opt ->
+                                val cat = if (opt.rule.all) null else opt.rule.toNotificationCategoryOrNull()
+                                if (opt.rule.all || cat != null) {
+                                    HyperCapsuleChip(
+                                        label = opt.displayLabel(dsu.context.localeCode),
+                                        selected = selectedCategory == cat,
+                                        onClick = {
+                                            if (notifGroup.isEnabled && opt.isEnabled) selectedCategory = cat
+                                        },
+                                        testTag = "notifications_filter_${opt.optionId.lowercase()}"
+                                    )
+                                }
+                            }
                         }
                     }
                 }

@@ -189,9 +189,37 @@ class DsuBundleStore(context: Context) {
         return env
     }
 
+    @Synchronized
+    fun saveLiveFilters(rawJson: String): Boolean {
+        if (rawJson.isBlank() || rawJson.toByteArray(Charsets.UTF_8).size > DSU_MAX_PAYLOAD_BYTES) return false
+        return runCatching {
+            val file = AtomicFile(File(storeDir, FILTERS_FILE_NAME))
+            val stream = file.startWrite()
+            try {
+                stream.write(rawJson.toByteArray(Charsets.UTF_8))
+                file.finishWrite(stream)
+            } catch (t: Throwable) {
+                file.failWrite(stream)
+                throw t
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    @Synchronized
+    fun loadLiveFilters(): Map<String, DsuFilterGroup> {
+        return runCatching {
+            val file = AtomicFile(File(storeDir, FILTERS_FILE_NAME))
+            val bytes = file.readFully()
+            if (bytes.isEmpty() || bytes.size > DSU_MAX_PAYLOAD_BYTES) return emptyMap()
+            DsuFilterCatalog.parseCatalog(JSONObject(String(bytes, Charsets.UTF_8)))
+        }.getOrDefault(emptyMap())
+    }
+
     companion object {
         private const val STORE_DIR_NAME = "dsu_bundles"
         private const val ACTIVE_FILE_NAME = "active_lkg.json"
+        private const val FILTERS_FILE_NAME = "live_filters.json"
         private const val META_PREFS_NAME = "hyper_dsu_v2_meta"
         private const val KEY_INSTALL_HASH = "anon_install_hash"
         private val SNAPSHOT_REGEX = Regex("^snapshot_v(\\d+)\\.json$")

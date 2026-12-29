@@ -85,6 +85,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.dsu.DsuFilterCatalog
 import com.example.data.dsu.LocalDsuRuntime
 import com.example.data.model.Transaction
 import com.example.data.model.TransactionStatus
@@ -438,26 +439,33 @@ fun WalletScreen(
                         }
                     }
 
-                    // Filter Chips
-                    item {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                                .padding(horizontal = 12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            HyperCapsuleChip(
-                                label = "All",
-                                selected = state.selectedTransactionFilter == null,
-                                onClick = { onSelectTransactionFilter(null) }
-                            )
-                            TransactionType.entries.forEach { type ->
-                                HyperCapsuleChip(
-                                    label = type.label.replace("Tournament ", ""),
-                                    selected = state.selectedTransactionFilter == type,
-                                    onClick = { onSelectTransactionFilter(type) }
-                                )
+                    // Filter Chips (backend-driven via ui_filter_groups / ui_filter_options)
+                    val txFilterGroup = dsu.filterGroup(DsuFilterCatalog.GROUP_WALLET_TRANSACTIONS)
+                    val txFilterOptions = txFilterGroup.visibleOptions(dsu.context.appVersionCode)
+                    if (txFilterGroup.isVisible && txFilterOptions.isNotEmpty() && dsu.isVisible("wallet.transaction_filters")) {
+                        item {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                txFilterOptions.forEach { opt ->
+                                    val txType = if (opt.rule.all) null else opt.rule.toTransactionTypeOrNull()
+                                    if (opt.rule.all || txType != null) {
+                                        HyperCapsuleChip(
+                                            label = opt.displayLabel(dsu.context.localeCode),
+                                            selected = state.selectedTransactionFilter == txType,
+                                            onClick = {
+                                                if (txFilterGroup.isEnabled && opt.isEnabled && dsu.isEnabled("wallet.transaction_filters")) {
+                                                    onSelectTransactionFilter(txType)
+                                                }
+                                            },
+                                            testTag = "wallet_filter_${opt.optionId.lowercase()}"
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

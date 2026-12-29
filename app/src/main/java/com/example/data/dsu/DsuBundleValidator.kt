@@ -102,6 +102,7 @@ object DsuBundleValidator {
         val emergencies = parseEmergencyControls(root.optJSONArray("emergency_controls"))
         val assets = parseAssets(root.optJSONObject("content_assets"))
         val workflows = parseWorkflows(root.optJSONArray("workflows"))
+        val filters = DsuFilterCatalog.parseCatalog(root.optJSONObject("filters"))
 
         val capSet = mutableSetOf<String>()
         val capArr = root.optJSONArray("capabilities")
@@ -130,7 +131,8 @@ object DsuBundleValidator {
             contentAssets = assets,
             workflows = workflows,
             supportedComponents = legacyConfig.supportedComponents,
-            capabilityIds = capSet
+            capabilityIds = capSet,
+            filters = filters
         )
     }
 

@@ -50,6 +50,7 @@ class DsuRuntimeManager(
      * recovery from prior snapshot if primary file is corrupted.
      */
     suspend fun hydrateFromCache(): DsuRuntimeState = withContext(Dispatchers.IO) {
+        val cachedFilters = store.loadLiveFilters()
         val recovered = store.loadActiveOrRecoverSnapshot(appVersionCode, androidApi)
         if (recovered != null) {
             val (env, snap) = recovered
@@ -65,13 +66,42 @@ class DsuRuntimeManager(
                     lastSyncedAtEpochMs = snap.savedAtEpochMs,
                     payload = payload,
                     liveEmergencyControls = env.liveEmergencyControls,
+                    liveFilters = cachedFilters,
                     snapshotVersions = store.listSnapshotVersions()
                 )
                 _state.value = next
                 return@withContext next
             }
         }
+        if (cachedFilters.isNotEmpty()) {
+            val next = _state.value.copy(liveFilters = cachedFilters, isFromCache = true)
+            _state.value = next
+            return@withContext next
+        }
         _state.value
+    }
+
+    /**
+     * Fetches the live published filter catalog from Supabase (`get_dsu_filter_catalog`),
+     * caches it atomically for offline startup, and updates [state] immediately.
+     */
+    suspend fun refreshFilterCatalog(): Map<String, DsuFilterGroup> = withContext(Dispatchers.IO) {
+        val params = JSONObject()
+            .put("p_screen_id", JSONObject.NULL)
+            .put("p_app_version_code", appVersionCode)
+        when (val result = restClient.rpcPublicObject("get_dsu_filter_catalog", params)) {
+            is SupabaseResult.Success -> {
+                val obj = result.data ?: return@withContext _state.value.effectiveFilters
+                val parsed = DsuFilterCatalog.parseCatalog(obj)
+                if (parsed.isNotEmpty()) {
+                    store.saveLiveFilters(obj.toString())
+                    _state.value = _state.value.copy(liveFilters = parsed)
+                    return@withContext parsed
+                }
+                _state.value.effectiveFilters
+            }
+            is SupabaseResult.Failure -> _state.value.effectiveFilters
+        }
     }
 
     /**
@@ -159,14 +189,17 @@ class DsuRuntimeManager(
                     lastErrorCode = null,
                     payload = payload,
                     liveEmergencyControls = liveEmergencies,
+                    liveFilters = current.liveFilters,
                     snapshotVersions = store.listSnapshotVersions()
                 )
                 _state.value = next
                 recordSyncOutcome("applied", verification.status, null, env.bundleVersion, previousVersion)
-                next
+                refreshFilterCatalog()
+                _state.value
             }
             is SupabaseResult.Failure -> {
                 consecutiveFailures += 1
+                refreshFilterCatalog()
                 _state.value
             }
         }
@@ -359,6 +392,14 @@ data class DsuRuntimeHandle(
 
     fun emergency(controlType: String): DsuEmergencyControl? =
         DsuRuntimeManager.activeEmergencyForScope(state, controlType)
+
+    fun filterGroup(groupId: String): DsuFilterGroup =
+        state.effectiveFilters[groupId]
+            ?: DsuFilterCatalog.builtInDefaults[groupId]
+            ?: DsuFilterGroup(groupId = groupId, screenId = "", displayName = groupId)
+
+    fun filterOptions(groupId: String): List<DsuFilterOption> =
+        filterGroup(groupId).visibleOptions(context.appVersionCode)
 }
 
 val LocalDsuRuntime = staticCompositionLocalOf { DsuRuntimeHandle() }
